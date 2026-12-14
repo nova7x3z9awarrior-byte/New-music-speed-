@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,14 +47,15 @@ import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -118,7 +123,6 @@ fun SideDrawerContent(
     onAddMusicFolder: () -> Unit,
     onOpenNowPlaying: () -> Unit,
     onOpenFullSettings: () -> Unit,
-    onResetEffects: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAppAccent.current
@@ -126,7 +130,7 @@ fun SideDrawerContent(
 
     Column(
         modifier = modifier
-            .width(276.dp)
+            .width(270.dp)
             .fillMaxHeight()
             .background(SurfaceDrawer)
             .border(1.dp, BorderDrawer)
@@ -165,7 +169,7 @@ fun SideDrawerContent(
                     painter = painterResource(id = R.drawable.app_logo),
                     contentDescription = "Music Speed Logo",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(36.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -270,17 +274,6 @@ fun SideDrawerContent(
             onClick = {
                 onCloseDrawer()
                 onOpenFullSettings()
-            }
-        )
-
-        DrawerItem(
-            label = "Reset Tempo, Pitch & Reverb",
-            icon = Icons.Outlined.RestartAlt,
-            highlightAccent = true,
-            testTagName = "drawer_reset_effects_button",
-            onClick = {
-                onCloseDrawer()
-                onResetEffects()
             }
         )
 
@@ -522,6 +515,7 @@ fun SongOptionsBottomSheet(
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onExportTrack: () -> Unit,
+    onShareTrack: () -> Unit,
     onShowInfo: () -> Unit,
     onRenameFile: (() -> Unit)?,
     onDeleteFile: (() -> Unit)?,
@@ -529,7 +523,7 @@ fun SongOptionsBottomSheet(
     onDismiss: () -> Unit
 ) {
     val accent = LocalAppAccent.current
-    BottomSheetContainer(onDismiss = onDismiss) {
+    FloatingBottomSheetContainer(onDismiss = onDismiss) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -561,36 +555,44 @@ fun SongOptionsBottomSheet(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         HorizontalDivider(thickness = 1.dp, color = DividerColor)
         Spacer(modifier = Modifier.height(6.dp))
 
-        SheetActionRow(label = "Play Now", icon = Icons.Outlined.PlayArrow, accent = true, onClick = onPlayNow)
-        SheetActionRow(label = "Play Next", icon = Icons.Outlined.PlaylistPlay, onClick = onPlayNext)
-        SheetActionRow(label = "Add to Queue", icon = Icons.Outlined.QueueMusic, onClick = onAddToQueue)
-        SheetActionRow(label = "Add to Playlist", icon = Icons.Outlined.PlaylistAdd, onClick = onAddToPlaylist)
-        SheetActionRow(label = "Export with Effects", icon = Icons.Outlined.FileDownload, onClick = onExportTrack)
-        SheetActionRow(label = "Track Info", icon = Icons.Outlined.Info, onClick = onShowInfo)
-        if (onRenameFile != null) {
-            SheetActionRow(
-                label = if (track.isRecorded) "Rename Recording" else "Rename File",
-                icon = Icons.Outlined.DriveFileRenameOutline,
-                onClick = onRenameFile
-            )
-        }
-        if (onDeleteFile != null) {
-            SheetActionRow(
-                label = if (track.isRecorded) "Delete Recording" else "Delete Exported File",
-                icon = Icons.Outlined.DeleteOutline,
-                onClick = onDeleteFile
-            )
-        }
-        if (onRemoveFromList != null) {
-            SheetActionRow(
-                label = if (isInsidePlaylist) "Remove from Playlist" else "Remove from Library",
-                icon = Icons.Outlined.DeleteOutline,
-                onClick = onRemoveFromList
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 310.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            SheetActionRow(label = "Play Now", icon = Icons.Outlined.PlayArrow, accent = true, onClick = onPlayNow)
+            SheetActionRow(label = "Play Next", icon = Icons.Outlined.PlaylistPlay, onClick = onPlayNext)
+            SheetActionRow(label = "Add to Queue", icon = Icons.Outlined.QueueMusic, onClick = onAddToQueue)
+            SheetActionRow(label = "Add to Playlist", icon = Icons.Outlined.PlaylistAdd, onClick = onAddToPlaylist)
+            SheetActionRow(label = "Share Audio", icon = Icons.Outlined.Share, testTagName = "song_option_share", onClick = onShareTrack)
+            SheetActionRow(label = "Export with Effects", icon = Icons.Outlined.FileDownload, onClick = onExportTrack)
+            SheetActionRow(label = "Track Info", icon = Icons.Outlined.Info, onClick = onShowInfo)
+            if (onRenameFile != null) {
+                SheetActionRow(
+                    label = if (track.isRecorded) "Rename Recording" else "Rename File",
+                    icon = Icons.Outlined.DriveFileRenameOutline,
+                    onClick = onRenameFile
+                )
+            }
+            if (onDeleteFile != null) {
+                SheetActionRow(
+                    label = if (track.isRecorded) "Delete Recording" else "Delete Exported File",
+                    icon = Icons.Outlined.DeleteOutline,
+                    onClick = onDeleteFile
+                )
+            }
+            if (onRemoveFromList != null) {
+                SheetActionRow(
+                    label = if (isInsidePlaylist) "Remove from Playlist" else "Remove from Library",
+                    icon = Icons.Outlined.DeleteOutline,
+                    onClick = onRemoveFromList
+                )
+            }
         }
     }
 }
@@ -600,6 +602,7 @@ private fun SheetActionRow(
     label: String,
     icon: ImageVector,
     accent: Boolean = false,
+    testTagName: String? = null,
     onClick: () -> Unit
 ) {
     val accentColors = LocalAppAccent.current
@@ -607,8 +610,9 @@ private fun SheetActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
+            .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 11.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -616,13 +620,13 @@ private fun SheetActionRow(
             imageVector = icon,
             contentDescription = null,
             tint = if (accent) accentColors.primary else TextSecondary,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(19.dp)
         )
         Text(
             text = label,
             fontFamily = PlusJakartaSansFont,
             fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
-            fontSize = 14.5.sp,
+            fontSize = 14.sp,
             color = if (accent) accentColors.primary else TextPrimary
         )
     }
@@ -1271,6 +1275,56 @@ private fun InfoLine(label: String, value: String) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun FloatingBottomSheetContainer(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val slideOffset = remember { Animatable(220f) }
+    val alphaAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        slideOffset.animateTo(0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+    }
+    LaunchedEffect(Unit) {
+        alphaAnim.animateTo(1f, animationSpec = spring(stiffness = Spring.StiffnessMedium))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f * alphaAnim.value))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .graphicsLayer {
+                    translationY = slideOffset.value
+                    alpha = alphaAnim.value
+                }
+                .clip(RoundedCornerShape(22.dp))
+                .background(SurfaceSheet)
+                .border(1.dp, BorderSubtle, RoundedCornerShape(22.dp))
+                .clickable(enabled = false) {}
+                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(TextDim)
+                    .align(Alignment.CenterHorizontally)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            content()
+        }
     }
 }
 

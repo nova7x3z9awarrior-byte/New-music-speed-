@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -235,6 +236,55 @@ fun LibraryScreen(
                             }
                         )
                         HorizontalDivider(thickness = 1.dp, color = DividerColor)
+                        if (displayState.searchedTracks.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Play All",
+                                        fontFamily = PlusJakartaSansFont,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextSecondary
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PlayArrow,
+                                        contentDescription = null,
+                                        tint = accent.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    libMenuExpanded = false
+                                    onPlayAll(displayState.searchedTracks)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Shuffle All",
+                                        fontFamily = PlusJakartaSansFont,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextSecondary
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Shuffle,
+                                        contentDescription = null,
+                                        tint = accent.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    libMenuExpanded = false
+                                    onShuffleAll(displayState.searchedTracks)
+                                }
+                            )
+                            HorizontalDivider(thickness = 1.dp, color = DividerColor)
+                        }
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -365,6 +415,7 @@ fun LibraryScreen(
                 val isSelected = tab == state.activeTab
                 Column(
                     modifier = Modifier
+                        .width(IntrinsicSize.Max)
                         .testTag("tab_${tab.label.lowercase()}")
                         .clickable { onSelectTab(tab) }
                         .padding(top = 8.dp),
@@ -382,8 +433,8 @@ fun LibraryScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
+                            .fillMaxWidth()
                             .height(3.dp)
-                            .width(if (isSelected) 42.dp else 0.dp)
                             .background(if (isSelected) accent.primary else BgMain)
                     )
                 }
@@ -419,20 +470,13 @@ fun LibraryScreen(
                             onLoadLocalAudio = onLoadLocalAudio
                         )
                     } else {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            PlayShuffleActionBar(
-                                trackCount = searchedTracks.size,
-                                onPlayAll = { onPlayAll(searchedTracks) },
-                                onShuffleAll = { onShuffleAll(searchedTracks) }
-                            )
-                            TrackListColumn(
-                                tracks = searchedTracks,
-                                currentTrackId = state.currentTrack?.id,
-                                bottomPadding = bottomInsetPadding,
-                                onTrackClick = { track -> onTrackClick(track, searchedTracks) },
-                                onTrackMoreClick = onTrackMoreClick
-                            )
-                        }
+                        TrackListColumn(
+                            tracks = searchedTracks,
+                            currentTrackId = state.currentTrack?.id,
+                            bottomPadding = bottomInsetPadding,
+                            onTrackClick = { track -> onTrackClick(track, searchedTracks) },
+                            onTrackMoreClick = onTrackMoreClick
+                        )
                     }
                 }
 
@@ -444,7 +488,10 @@ fun LibraryScreen(
                             DrillDownHeader(
                                 title = selectedPlaylist.name,
                                 countLabel = "${playlistTracks.size} tracks",
-                                onBack = { onSelectPlaylist(null) }
+                                onBack = { onSelectPlaylist(null) },
+                                onShuffleAll = if (playlistTracks.isNotEmpty()) {
+                                    { onShuffleAll(playlistTracks) }
+                                } else null
                             )
                             if (playlistTracks.isEmpty()) {
                                 EmptyTabNotice(
@@ -452,11 +499,6 @@ fun LibraryScreen(
                                     subtitle = if (query.isNotEmpty()) "Try a different search." else "Tap the 3-dots on any song to add it here."
                                 )
                             } else {
-                                PlayShuffleActionBar(
-                                    trackCount = playlistTracks.size,
-                                    onPlayAll = { onPlayAll(playlistTracks) },
-                                    onShuffleAll = { onShuffleAll(playlistTracks) }
-                                )
                                 TrackListColumn(
                                     tracks = playlistTracks,
                                     currentTrackId = state.currentTrack?.id,
@@ -697,83 +739,6 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun PlayShuffleActionBar(
-    trackCount: Int,
-    onPlayAll: () -> Unit,
-    onShuffleAll: () -> Unit
-) {
-    val accent = LocalAppAccent.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(BgMain)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = "$trackCount tracks",
-            fontFamily = ChakraPetchFont,
-            fontSize = 12.sp,
-            color = TextMuted
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SurfaceIcon)
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onPlayAll)
-                    .testTag("play_all_button")
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.PlayArrow,
-                    contentDescription = "Play All",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "Play All",
-                    fontFamily = PlusJakartaSansFont,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
-                    color = TextPrimary
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(accent.tint)
-                    .border(1.dp, accent.border, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onShuffleAll)
-                    .testTag("shuffle_all_button")
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Shuffle,
-                    contentDescription = "Shuffle All",
-                    tint = accent.primary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = "Shuffle",
-                    fontFamily = PlusJakartaSansFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    color = accent.primary
-                )
-            }
-        }
-    }
-    HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
-}
-
-@Composable
 private fun SortOrderDialog(
     currentSortOrder: SortOrder,
     onSelect: (SortOrder) -> Unit,
@@ -929,7 +894,10 @@ private fun GroupedTracksView(
             DrillDownHeader(
                 title = selectedGroup,
                 countLabel = "${tracks.size} tracks",
-                onBack = { onSelectGroup(null) }
+                onBack = { onSelectGroup(null) },
+                onShuffleAll = if (tracks.isNotEmpty()) {
+                    { onShuffleAll(tracks) }
+                } else null
             )
             if (tracks.isEmpty()) {
                 EmptyTabNotice(
@@ -937,11 +905,6 @@ private fun GroupedTracksView(
                     subtitle = if (hasQuery) "Try a different search term or go back." else "No audio files remain in this group."
                 )
             } else {
-                PlayShuffleActionBar(
-                    trackCount = tracks.size,
-                    onPlayAll = { onPlayAll(tracks) },
-                    onShuffleAll = { onShuffleAll(tracks) }
-                )
                 TrackListColumn(
                     tracks = tracks,
                     currentTrackId = currentTrackId,
@@ -1021,7 +984,8 @@ private fun GroupRowItem(
 private fun DrillDownHeader(
     title: String,
     countLabel: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onShuffleAll: (() -> Unit)? = null
 ) {
     val accent = LocalAppAccent.current
     Row(
@@ -1043,7 +1007,7 @@ private fun DrillDownHeader(
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 fontFamily = PlusJakartaSansFont,
@@ -1059,6 +1023,21 @@ private fun DrillDownHeader(
                 fontSize = 12.sp,
                 color = TextMuted
             )
+        }
+        if (onShuffleAll != null) {
+            SharpIconButton(
+                onClick = onShuffleAll,
+                contentDescriptionText = "Shuffle tracks",
+                testTagName = "shuffle_all_button",
+                touchSize = 48.dp
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Shuffle,
+                    contentDescription = null,
+                    tint = accent.primary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
     }
     HorizontalDivider(thickness = 1.dp, color = DividerColor)

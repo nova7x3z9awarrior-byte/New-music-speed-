@@ -26,12 +26,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +59,7 @@ import com.example.ui.theme.DividerColor
 import com.example.ui.theme.DividerSubtle
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.PlusJakartaSansFont
+import com.example.ui.theme.ReverbSwitchBorder
 import com.example.ui.theme.SurfaceIcon
 import com.example.ui.theme.SurfaceInput
 import com.example.ui.theme.SurfaceSheet
@@ -479,12 +484,30 @@ private fun SettingsToggleRow(
     testTagName: String
 ) {
     val accent = LocalAppAccent.current
+    val bgColor by animateColorAsState(
+        targetValue = if (checked) accent.primary else TrackBg,
+        label = "settingBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) accent.primary else ReverbSwitchBorder,
+        label = "settingBorder"
+    )
+    val knobColor by animateColorAsState(
+        targetValue = if (checked) BgMain else TextMuted,
+        label = "settingKnob"
+    )
+    val knobOffset by animateDpAsState(
+        targetValue = if (checked) 23.dp else 5.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "settingKnobOffset"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
             .testTag(testTagName)
-            .padding(vertical = 2.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -504,16 +527,22 @@ private fun SettingsToggleRow(
                 color = TextMuted
             )
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = BgMain,
-                checkedTrackColor = accent.primary,
-                uncheckedThumbColor = TextMuted,
-                uncheckedTrackColor = TrackBg
+        Box(
+            modifier = Modifier
+                .size(width = 48.dp, height = 28.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(bgColor)
+                .border(2.dp, borderColor, RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = knobOffset)
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(knobColor)
             )
-        )
+        }
     }
 }
 

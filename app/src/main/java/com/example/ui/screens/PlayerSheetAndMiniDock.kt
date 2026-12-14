@@ -461,6 +461,21 @@ fun FullPlayerScreen(
                         DropdownMenuItem(
                             text = {
                                 Text(
+                                    text = if (state.linkTempoAndPitch) "Unlink Tempo & Pitch" else "Link Tempo & Pitch",
+                                    fontFamily = PlusJakartaSansFont,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (state.linkTempoAndPitch) accent.primary else TextSecondary
+                                )
+                            },
+                            onClick = {
+                                topMenuExpanded = false
+                                onToggleLinkTempoPitch()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
                                     text = "Reset All",
                                     fontFamily = PlusJakartaSansFont,
                                     fontSize = 13.5.sp,
@@ -545,20 +560,17 @@ fun FullPlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "Tempo",
                         fontFamily = ChakraPetchFont,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 17.sp,
                         letterSpacing = 0.4.sp,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        modifier = Modifier.align(Alignment.CenterStart)
                     )
 
                     Text(
@@ -571,6 +583,7 @@ fun FullPlayerScreen(
                             fontFeatureSettings = "tnum"
                         ),
                         modifier = Modifier
+                            .align(Alignment.Center)
                             .clip(RoundedCornerShape(8.dp))
                             .testTag("tempo_value_button")
                             .clickable(onClick = onTempoReset)
@@ -581,7 +594,8 @@ fun FullPlayerScreen(
                         onClick = onTempoReset,
                         contentDescriptionText = "Reset Tempo to 100%",
                         testTagName = "tempo_reset_button",
-                        touchSize = 48.dp
+                        touchSize = 48.dp,
+                        modifier = Modifier.align(Alignment.CenterEnd)
                     ) {
                         ResetCircleIcon(color = TextSecondary, size = 17.dp)
                     }
@@ -630,16 +644,13 @@ fun FullPlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.align(Alignment.CenterStart)
                     ) {
                         Text(
                             text = "Pitch",
@@ -649,33 +660,17 @@ fun FullPlayerScreen(
                             letterSpacing = 0.4.sp,
                             color = TextPrimary
                         )
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (state.linkTempoAndPitch) accent.tint else SurfaceIcon)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (state.linkTempoAndPitch) accent.border else BorderSubtle,
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                                .testTag("link_tempo_pitch_button")
-                                .clickable(onClick = onToggleLinkTempoPitch)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        SharpIconButton(
+                            onClick = onToggleLinkTempoPitch,
+                            contentDescriptionText = if (state.linkTempoAndPitch) "Unlink Tempo and Pitch" else "Link Tempo and Pitch",
+                            testTagName = "link_tempo_pitch_button",
+                            touchSize = 48.dp
                         ) {
                             Icon(
                                 imageVector = if (state.linkTempoAndPitch) Icons.Outlined.Link else Icons.Outlined.LinkOff,
-                                contentDescription = "Link Tempo and Pitch",
-                                tint = if (state.linkTempoAndPitch) accent.primary else TextSubtle,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = if (state.linkTempoAndPitch) "Linked" else "Link",
-                                fontFamily = PlusJakartaSansFont,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                color = if (state.linkTempoAndPitch) accent.primary else TextSubtle
+                                contentDescription = null,
+                                tint = if (state.linkTempoAndPitch) accent.primary else TextSubtle.copy(alpha = 0.65f),
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -690,6 +685,7 @@ fun FullPlayerScreen(
                             fontFeatureSettings = "tnum"
                         ),
                         modifier = Modifier
+                            .align(Alignment.Center)
                             .clip(RoundedCornerShape(8.dp))
                             .testTag("pitch_value_button")
                             .clickable(onClick = onPitchReset)
@@ -700,7 +696,8 @@ fun FullPlayerScreen(
                         onClick = onPitchReset,
                         contentDescriptionText = "Reset Pitch to 0.00",
                         testTagName = "pitch_reset_button",
-                        touchSize = 48.dp
+                        touchSize = 48.dp,
+                        modifier = Modifier.align(Alignment.CenterEnd)
                     ) {
                         ResetCircleIcon(color = TextSecondary, size = 17.dp)
                     }

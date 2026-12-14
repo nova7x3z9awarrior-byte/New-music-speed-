@@ -2,7 +2,9 @@ package com.example
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -14,30 +16,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,15 +47,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -89,14 +78,9 @@ import com.example.ui.screens.TrackInfoDialog
 import com.example.ui.screens.fractionToPitch
 import com.example.ui.screens.fractionToTempo
 import com.example.ui.theme.BgMain
-import com.example.ui.theme.ChakraPetchFont
 import com.example.ui.theme.MusicSpeedTheme
-import com.example.ui.theme.PlusJakartaSansFont
-import com.example.ui.theme.SplashBg
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
@@ -122,7 +106,6 @@ fun MusicSpeedAppRoot(
     val displayState by viewModel.libraryDisplayState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    var showSplash by remember { mutableStateOf(true) }
     var permissionsPrompted by remember { mutableStateOf(false) }
     var launchingExternalFlow by remember { mutableStateOf(false) }
 
@@ -201,14 +184,8 @@ fun MusicSpeedAppRoot(
     LaunchedEffect(Unit) {
         val granted = hasAudioPermission()
         viewModel.onPermissionStatusUpdated(granted)
-        delay(850L)
-        showSplash = false
-    }
-
-    LaunchedEffect(showSplash) {
-        if (!showSplash && !permissionsPrompted) {
+        if (!permissionsPrompted) {
             permissionsPrompted = true
-            val granted = hasAudioPermission()
             if (!granted) {
                 launchingExternalFlow = true
                 audioPermissionLauncher.launch(audioReadPermission)
@@ -591,8 +568,7 @@ fun MusicSpeedAppRoot(
                             folderPickerLauncher.launch(null)
                         },
                         onOpenNowPlaying = { openPlayerAnimated() },
-                        onOpenFullSettings = { settingsScreenOpen = true },
-                        onResetEffects = { viewModel.resetAllEffects() }
+                        onOpenFullSettings = { settingsScreenOpen = true }
                     )
                 }
 
@@ -671,6 +647,15 @@ fun MusicSpeedAppRoot(
                         onExportTrack = {
                             optionsTrack = null
                             exportTargetTrack = currentOptionsTrack
+                        },
+                        onShareTrack = {
+                            optionsTrack = null
+                            launchingExternalFlow = true
+                            val launched = shareAudioTrack(context, currentOptionsTrack)
+                            if (!launched) {
+                                launchingExternalFlow = false
+                                viewModel.showToast("Unable to share this audio file")
+                            }
                         },
                         onShowInfo = {
                             optionsTrack = null
@@ -788,54 +773,38 @@ fun MusicSpeedAppRoot(
                     FloatingToastBanner(message = state.toastMessage.orEmpty())
                 }
             }
-
-            // Layer 5: Branded Splash Screen with Exact User Logo on #05080D
-            AnimatedVisibility(
-                visible = showSplash,
-                enter = EnterTransition.None,
-                exit = fadeOut(animationSpec = tween(durationMillis = 350))
-            ) {
-                SplashScreenOverlay()
-            }
         }
     }
 }
 
-@Composable
-private fun SplashScreenOverlay() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SplashBg)
-            .testTag("splash_screen_overlay"),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.app_logo),
-                contentDescription = "Music Speed Logo",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(188.dp)
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "Music Speed",
-                fontFamily = ChakraPetchFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 24.sp,
-                letterSpacing = 0.8.sp,
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Real-Time Pitch & Tempo",
-                fontFamily = PlusJakartaSansFont,
-                fontSize = 12.5.sp,
-                color = TextMuted
-            )
+private fun shareAudioTrack(context: Context, track: AudioTrackItem): Boolean {
+    return try {
+        val rawUri = Uri.parse(track.uri)
+        val shareUri: Uri = when (rawUri.scheme) {
+            "content" -> rawUri
+            "file", null -> {
+                val path = rawUri.path ?: track.uri
+                val file = File(path)
+                if (!file.exists()) return false
+                FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file
+                )
+            }
+            else -> rawUri
         }
+        val mime = track.mimeType.takeIf { it.startsWith("audio/") } ?: "audio/*"
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, shareUri)
+            putExtra(Intent.EXTRA_SUBJECT, track.title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Share ${track.title}")
+        context.startActivity(chooser)
+        true
+    } catch (_: Throwable) {
+        false
     }
 }

@@ -105,6 +105,57 @@ class DspAudioProcessorTest {
     }
 
     @Test
+    fun timePitchProcessor_pitchDownAndTempoDownProduceCleanSignal() {
+        val sampleRate = 44100
+        val inputFrames = sampleRate
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val chunkSizeFrames = 2048
+
+        fun runCase(tempo: Float, pitchSt: Float, mode: DspQualityMode): Pair<Double, Double> {
+            val proc = NaturalTimePitchAudioProcessor()
+            proc.configure(format)
+            proc.flush()
+            proc.setQualityMode(mode)
+            proc.setTempo(tempo)
+            proc.setPitchSemitones(pitchSt)
+
+            val input = generateStereoSinePcm16(sampleRate, inputFrames, freqHz = 220.0)
+            val output = mutableListOf<Short>()
+            while (input.hasRemaining()) {
+                val bytes = minOf(input.remaining(), chunkSizeFrames * 4)
+                val slice = input.slice().order(ByteOrder.nativeOrder())
+                slice.limit(bytes)
+                input.position(input.position() + bytes)
+                proc.queueInput(slice)
+                output.addAll(drainProcessor(proc))
+            }
+            proc.queueEndOfStream()
+            output.addAll(drainProcessor(proc))
+
+            val ratio = (output.size / 2.0) / inputFrames
+            var sumSq = 0.0
+            for (s in output) {
+                val v = s / 32768.0
+                sumSq += v * v
+            }
+            val rms = kotlin.math.sqrt(sumSq / output.size.coerceAtLeast(1))
+            return ratio to rms
+        }
+
+        val (pitchDownRatio, pitchDownRms) = runCase(1.0f, -5.0f, DspQualityMode.SMOOTH_LOW_END)
+        assertTrue("Expected ~1.0x duration for -5st at 100% tempo, got $pitchDownRatio", pitchDownRatio in 0.88..1.12)
+        assertTrue("Expected strong clean RMS on pitch-down, got $pitchDownRms", pitchDownRms > 0.20)
+
+        val (tempoDownRatio, tempoDownRms) = runCase(0.65f, 0.0f, DspQualityMode.SMOOTH_LOW_END)
+        assertTrue("Expected ~1.54x duration for 65% tempo, got $tempoDownRatio", tempoDownRatio in 1.38..1.72)
+        assertTrue("Expected strong clean RMS on tempo-down, got $tempoDownRms", tempoDownRms > 0.20)
+
+        val (comboRatio, comboRms) = runCase(0.75f, -4.0f, DspQualityMode.HIGH_PRECISION)
+        assertTrue("Expected ~1.33x duration for 75% tempo & -4st, got $comboRatio", comboRatio in 1.18..1.48)
+        assertTrue("Expected strong clean RMS on combined slow+low, got $comboRms", comboRms > 0.20)
+    }
+
+    @Test
     fun reverbProcessor_producesCleanStereoOutputForAllPresets() {
         val format = AudioProcessor.AudioFormat(44100, 2, C.ENCODING_PCM_16BIT)
         val reverb = FreeverbAudioProcessor()
