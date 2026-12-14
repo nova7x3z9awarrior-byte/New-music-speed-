@@ -1,0 +1,6 @@
+{
+  "name": "Music Speed",
+  "description": "Real-time natural pitch, tempo, and reverb audio player engineered for smooth playback on all devices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

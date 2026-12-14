@@ -1,0 +1,332 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.audio.DspQualityMode
+import com.example.audio.ReverbPreset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "music_speed_prefs")
+
+class AppSettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val SLIDER_THICKNESS = floatPreferencesKey("slider_thickness")
+        val DSP_QUALITY_MODE = stringPreferencesKey("dsp_quality_mode")
+        val REMEMBER_PER_TRACK = booleanPreferencesKey("remember_per_track")
+        val LINK_TEMPO_PITCH = booleanPreferencesKey("link_tempo_pitch")
+        val SEEK_STEP_SECONDS = intPreferencesKey("seek_step_seconds")
+        val PITCH_STEP_SEMITONES = floatPreferencesKey("pitch_step_semitones")
+        val BACKGROUND_PLAYBACK = booleanPreferencesKey("background_playback")
+        val PAUSE_ON_UNPLUG = booleanPreferencesKey("pause_on_unplug")
+        val AUTO_DETECT_SONGS = booleanPreferencesKey("auto_detect_songs")
+        val MUSIC_FILES_ONLY = booleanPreferencesKey("music_files_only")
+        val MIN_DURATION_SEC = intPreferencesKey("min_duration_sec")
+        val SORT_ORDER = stringPreferencesKey("sort_order")
+        val ACCENT_THEME = stringPreferencesKey("accent_theme")
+        val GLOBAL_TEMPO = floatPreferencesKey("global_tempo")
+        val GLOBAL_PITCH = floatPreferencesKey("global_pitch")
+        val GLOBAL_REVERB_ENABLED = booleanPreferencesKey("global_reverb_enabled")
+        val GLOBAL_REVERB_PRESET = stringPreferencesKey("global_reverb_preset")
+        val IMPORTED_TRACKS_JSON = stringPreferencesKey("imported_tracks_json")
+        val PLAYLISTS_JSON = stringPreferencesKey("playlists_json")
+        val TRACK_PRESETS_JSON = stringPreferencesKey("track_presets_json")
+    }
+
+    private val importedTracksFile = File(context.filesDir, "imported_tracks.json")
+    private val fileWriteMutex = Mutex()
+    private val importedTracksFlow = MutableStateFlow(loadImportedTracksFromFile())
+    @Volatile
+    private var legacyMigrationChecked = false
+
+    val preferencesFlow: Flow<AppPreferences> = combine(
+        context.dataStore.data,
+        importedTracksFlow
+    ) { prefs, fileTracks ->
+        val legacyJson = prefs[Keys.IMPORTED_TRACKS_JSON]
+        val resolvedImportedTracks = if (!legacyMigrationChecked && !legacyJson.isNullOrBlank() && legacyJson != "[]" && fileTracks.isEmpty()) {
+            val migrated = decodeTracks(legacyJson)
+            legacyMigrationChecked = true
+            if (migrated.isNotEmpty()) {
+                writeImportedTracksFileSync(migrated)
+                importedTracksFlow.value = migrated
+            }
+            migrated
+        } else {
+            legacyMigrationChecked = true
+            fileTracks
+        }
+
+        AppPreferences(
+            sliderThicknessDp = prefs[Keys.SLIDER_THICKNESS] ?: 5f,
+            dspQualityMode = DspQualityMode.fromName(prefs[Keys.DSP_QUALITY_MODE] ?: ""),
+            rememberPerTrackEffects = prefs[Keys.REMEMBER_PER_TRACK] ?: false,
+            linkTempoAndPitch = prefs[Keys.LINK_TEMPO_PITCH] ?: false,
+            seekStepSeconds = prefs[Keys.SEEK_STEP_SECONDS] ?: 10,
+            pitchStepSemitones = prefs[Keys.PITCH_STEP_SEMITONES] ?: 0.10f,
+            backgroundPlaybackEnabled = prefs[Keys.BACKGROUND_PLAYBACK] ?: true,
+            pauseOnHeadsetUnplug = prefs[Keys.PAUSE_ON_UNPLUG] ?: true,
+            autoDetectNewSongs = prefs[Keys.AUTO_DETECT_SONGS] ?: true,
+            musicFilesOnly = prefs[Keys.MUSIC_FILES_ONLY] ?: false,
+            minTrackDurationSec = prefs[Keys.MIN_DURATION_SEC] ?: 1,
+            sortOrder = SortOrder.fromName(prefs[Keys.SORT_ORDER] ?: ""),
+            accentTheme = AppAccentTheme.fromName(prefs[Keys.ACCENT_THEME] ?: ""),
+            globalTempoPercent = prefs[Keys.GLOBAL_TEMPO] ?: 100f,
+            globalPitchSemitones = prefs[Keys.GLOBAL_PITCH] ?: 0f,
+            globalReverbEnabled = prefs[Keys.GLOBAL_REVERB_ENABLED] ?: false,
+            globalReverbPreset = ReverbPreset.fromLabel(prefs[Keys.GLOBAL_REVERB_PRESET] ?: "Room"),
+            importedTracks = resolvedImportedTracks,
+            playlists = decodePlaylists(prefs[Keys.PLAYLISTS_JSON] ?: "[]"),
+            trackPresets = decodeTrackPresets(prefs[Keys.TRACK_PRESETS_JSON] ?: "{}")
+        )
+    }
+
+    suspend fun setSliderThickness(dp: Float) {
+        context.dataStore.edit { it[Keys.SLIDER_THICKNESS] = dp }
+    }
+
+    suspend fun setDspQualityMode(mode: DspQualityMode) {
+        context.dataStore.edit { it[Keys.DSP_QUALITY_MODE] = mode.name }
+    }
+
+    suspend fun setRememberPerTrackEffects(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.REMEMBER_PER_TRACK] = enabled }
+    }
+
+    suspend fun setLinkTempoAndPitch(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LINK_TEMPO_PITCH] = enabled }
+    }
+
+    suspend fun setSeekStepSeconds(seconds: Int) {
+        context.dataStore.edit { it[Keys.SEEK_STEP_SECONDS] = seconds }
+    }
+
+    suspend fun setPitchStepSemitones(step: Float) {
+        context.dataStore.edit { it[Keys.PITCH_STEP_SEMITONES] = step }
+    }
+
+    suspend fun setBackgroundPlaybackEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BACKGROUND_PLAYBACK] = enabled }
+    }
+
+    suspend fun setPauseOnHeadsetUnplug(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PAUSE_ON_UNPLUG] = enabled }
+    }
+
+    suspend fun setAutoDetectNewSongs(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_DETECT_SONGS] = enabled }
+    }
+
+    suspend fun setMusicFilesOnly(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.MUSIC_FILES_ONLY] = enabled }
+    }
+
+    suspend fun setMinTrackDurationSec(sec: Int) {
+        context.dataStore.edit { it[Keys.MIN_DURATION_SEC] = sec }
+    }
+
+    suspend fun setSortOrder(order: SortOrder) {
+        context.dataStore.edit { it[Keys.SORT_ORDER] = order.name }
+    }
+
+    suspend fun setAccentTheme(theme: AppAccentTheme) {
+        context.dataStore.edit { it[Keys.ACCENT_THEME] = theme.name }
+    }
+
+    suspend fun saveGlobalDsp(
+        tempoPercent: Float,
+        pitchSemitones: Float,
+        reverbEnabled: Boolean,
+        reverbPreset: ReverbPreset
+    ) {
+        context.dataStore.edit {
+            it[Keys.GLOBAL_TEMPO] = tempoPercent
+            it[Keys.GLOBAL_PITCH] = pitchSemitones
+            it[Keys.GLOBAL_REVERB_ENABLED] = reverbEnabled
+            it[Keys.GLOBAL_REVERB_PRESET] = reverbPreset.label
+        }
+    }
+
+    suspend fun saveImportedTracks(tracks: List<AudioTrackItem>) {
+        fileWriteMutex.withLock {
+            withContext(Dispatchers.IO) {
+                writeImportedTracksFileSync(tracks)
+            }
+            importedTracksFlow.value = tracks
+            context.dataStore.edit {
+                if (it.contains(Keys.IMPORTED_TRACKS_JSON)) {
+                    it.remove(Keys.IMPORTED_TRACKS_JSON)
+                }
+            }
+        }
+    }
+
+    suspend fun savePlaylists(playlists: List<PlaylistItem>) {
+        context.dataStore.edit {
+            it[Keys.PLAYLISTS_JSON] = encodePlaylists(playlists)
+        }
+    }
+
+    suspend fun saveTrackPresets(presets: Map<String, TrackDspPreset>) {
+        context.dataStore.edit {
+            it[Keys.TRACK_PRESETS_JSON] = encodeTrackPresets(presets)
+        }
+    }
+
+    private fun loadImportedTracksFromFile(): List<AudioTrackItem> {
+        return try {
+            if (!importedTracksFile.exists()) return emptyList()
+            decodeTracks(importedTracksFile.readText())
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun writeImportedTracksFileSync(tracks: List<AudioTrackItem>) {
+        try {
+            val tmpFile = File(context.filesDir, "imported_tracks.json.tmp")
+            tmpFile.writeText(encodeTracks(tracks))
+            if (!tmpFile.renameTo(importedTracksFile)) {
+                importedTracksFile.writeText(encodeTracks(tracks))
+                tmpFile.delete()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun encodeTracks(tracks: List<AudioTrackItem>): String {
+        val arr = JSONArray()
+        tracks.forEach { t ->
+            arr.put(JSONObject().apply {
+                put("id", t.id)
+                put("title", t.title)
+                put("artist", t.artist)
+                put("album", t.album)
+                put("folderName", t.folderName)
+                put("uri", t.uri)
+                put("durationMs", t.durationMs)
+                put("dateAddedSec", t.dateAddedSec)
+                put("isRecorded", t.isRecorded)
+                put("isImported", t.isImported)
+                put("isExported", t.isExported)
+                if (!t.albumArtUri.isNullOrBlank()) put("albumArtUri", t.albumArtUri)
+                put("mimeType", t.mimeType)
+                put("sizeBytes", t.sizeBytes)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodeTracks(json: String): List<AudioTrackItem> {
+        return try {
+            val arr = JSONArray(json)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val art = o.optString("albumArtUri", "").takeIf { it.isNotBlank() }
+                    add(
+                        AudioTrackItem(
+                            id = o.optString("id"),
+                            title = o.optString("title"),
+                            artist = o.optString("artist", "<unknown artist>"),
+                            album = o.optString("album", "Imported"),
+                            folderName = o.optString("folderName", "Imported"),
+                            uri = o.optString("uri"),
+                            durationMs = o.optLong("durationMs", 0L),
+                            dateAddedSec = o.optLong("dateAddedSec", 0L),
+                            isRecorded = o.optBoolean("isRecorded", false),
+                            isImported = o.optBoolean("isImported", true),
+                            isExported = o.optBoolean("isExported", false),
+                            albumArtUri = art,
+                            mimeType = o.optString("mimeType", ""),
+                            sizeBytes = o.optLong("sizeBytes", 0L)
+                        )
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun encodePlaylists(playlists: List<PlaylistItem>): String {
+        val arr = JSONArray()
+        playlists.forEach { p ->
+            arr.put(JSONObject().apply {
+                put("id", p.id)
+                put("name", p.name)
+                put("trackIds", JSONArray(p.trackIds))
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodePlaylists(json: String): List<PlaylistItem> {
+        return try {
+            val arr = JSONArray(json)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val idsArr = o.optJSONArray("trackIds") ?: JSONArray()
+                    val ids = List(idsArr.length()) { idx -> idsArr.optString(idx) }
+                    add(PlaylistItem(id = o.optString("id"), name = o.optString("name"), trackIds = ids))
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun encodeTrackPresets(presets: Map<String, TrackDspPreset>): String {
+        val root = JSONObject()
+        presets.forEach { (k, v) ->
+            root.put(k, JSONObject().apply {
+                put("tempo", v.tempoPercent.toDouble())
+                put("pitch", v.pitchSemitones.toDouble())
+                put("reverb", v.reverbEnabled)
+                put("preset", v.reverbPreset.label)
+            })
+        }
+        return root.toString()
+    }
+
+    private fun decodeTrackPresets(json: String): Map<String, TrackDspPreset> {
+        return try {
+            val root = JSONObject(json)
+            buildMap {
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val o = root.getJSONObject(k)
+                    put(
+                        k,
+                        TrackDspPreset(
+                            tempoPercent = o.optDouble("tempo", 100.0).toFloat(),
+                            pitchSemitones = o.optDouble("pitch", 0.0).toFloat(),
+                            reverbEnabled = o.optBoolean("reverb", false),
+                            reverbPreset = ReverbPreset.fromLabel(o.optString("preset", "Room"))
+                        )
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+}

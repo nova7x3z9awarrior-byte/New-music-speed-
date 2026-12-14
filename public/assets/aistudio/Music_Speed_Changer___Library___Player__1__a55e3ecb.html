@@ -1,0 +1,1814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Music Speed Changer — Library & Player</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-main: #0b0e11;
+      --bg-bar: #080a0c;
+      --surface-icon: #161b21;
+      --divider: #171c22;
+      --track-bg: #222830;
+      --accent: #c6f600;
+      --accent-hover: #d4ff1a;
+      --accent-tint: rgba(198, 246, 0, 0.14);
+      --text-primary: #f1f5f9;
+      --text-muted: #8a94a0;
+      --slider-height: 5px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #06080a;
+      color: var(--text-primary);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow-x: hidden;
+    }
+
+    .font-pixel-soft {
+      font-family: 'Chakra Petch', 'Plus Jakarta Sans', sans-serif;
+      letter-spacing: 0.025em;
+    }
+
+    .font-song-title {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      letter-spacing: -0.01em;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 420px;
+      min-height: 100dvh;
+      background-color: var(--bg-main);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    @media (min-width: 520px) {
+      .app-shell {
+        min-height: 720px;
+        max-height: 840px;
+        height: 90dvh;
+        border-radius: 28px;
+        border: 1px solid #1b2128;
+      }
+    }
+
+    .section-divider {
+      border-bottom: 1px solid var(--divider);
+    }
+
+    /* Views */
+    .view-screen {
+      touch-action: pan-y;
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--bg-main);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+
+    .player-view {
+      transform: translateY(100%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 25;
+      justify-content: space-between;
+    }
+
+    .player-view.open {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Custom Scrollbar */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Thicker Sleek Slider with Larger Dot Thumb */
+    .sleek-slider-wrap {
+      position: relative;
+      flex: 1;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .sleek-track {
+      position: relative;
+      width: 100%;
+      height: var(--slider-height);
+      background-color: var(--track-bg);
+      border-radius: 999px;
+      overflow: visible;
+      transition: height 0.15s ease;
+    }
+
+    .sleek-slider-wrap:hover .sleek-track,
+    .sleek-slider-wrap.dragging .sleek-track {
+      height: calc(var(--slider-height) + 1px);
+    }
+
+    .sleek-center-tick {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 2px;
+      height: 11px;
+      background-color: #46505e;
+      border-radius: 2px;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .sleek-fill {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      background-color: var(--accent);
+      border-radius: 999px;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .sleek-thumb {
+      position: absolute;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 16px;
+      height: 16px;
+      background-color: var(--accent);
+      border: 2.5px solid var(--bg-main);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 3;
+      transition: transform 0.14s ease, background-color 0.15s ease;
+    }
+
+    .sleek-slider-wrap:hover .sleek-thumb,
+    .sleek-slider-wrap.dragging .sleek-thumb {
+      background-color: var(--accent-hover);
+      transform: translate(-50%, -50%) scale(1.18);
+    }
+
+    /* Thicker Seekbar with Larger Dot Thumb */
+    .seekbar-wrap {
+      position: relative;
+      flex: 1;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .seekbar-track {
+      position: relative;
+      width: 100%;
+      height: 6px;
+      background-color: var(--track-bg);
+      border-radius: 999px;
+    }
+
+    .seekbar-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 100%;
+      background-color: var(--accent);
+      border-radius: 999px;
+      pointer-events: none;
+    }
+
+    .seekbar-thumb {
+      position: absolute;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 16px;
+      height: 16px;
+      background-color: var(--accent);
+      border: 2.5px solid var(--bg-bar);
+      border-radius: 50%;
+      pointer-events: none;
+      transition: transform 0.14s ease, background-color 0.15s ease;
+    }
+
+    .seekbar-wrap:hover .seekbar-thumb,
+    .seekbar-wrap.dragging .seekbar-thumb {
+      background-color: var(--accent-hover);
+      transform: translate(-50%, -50%) scale(1.18);
+    }
+
+    /* Custom Reverb Toggle Switch matching 1000050467.png */
+    .reverb-switch {
+      width: 48px;
+      height: 28px;
+      border-radius: 9px;
+      background-color: #222830;
+      border: 2px solid #48525e;
+      position: relative;
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .reverb-switch.active {
+      background-color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .reverb-knob {
+      position: absolute;
+      top: 50%;
+      left: 3px;
+      transform: translateY(-50%);
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      background-color: #8a94a0;
+      transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s ease;
+    }
+
+    .reverb-switch.active .reverb-knob {
+      transform: translate(20px, -50%);
+      background-color: var(--bg-main);
+    }
+
+    /* Icon Button */
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      transition: background-color 0.15s ease, transform 0.1s ease, color 0.15s ease;
+      cursor: pointer;
+    }
+
+    .icon-btn:hover {
+      background-color: rgba(255, 255, 255, 0.06);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.92);
+    }
+
+    /* Rounded-Square Lime Play Button */
+    .play-btn {
+      width: 60px;
+      height: 60px;
+      border-radius: 16px;
+      background-color: var(--accent);
+      color: #0b0e11;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.15s ease, transform 0.12s ease;
+      cursor: pointer;
+    }
+
+    .play-btn:hover {
+      background-color: var(--accent-hover);
+    }
+
+    .play-btn:active {
+      transform: scale(0.94);
+    }
+
+    /* Side Drawer & Bottom Sheet */
+    .sheet-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 40;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .sheet-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .bottom-sheet {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #101419;
+      border-top: 1px solid #1e252d;
+      border-radius: 22px 22px 0 0;
+      padding: 18px 20px 32px;
+      z-index: 50;
+      transform: translateY(100%);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .bottom-sheet.open {
+      transform: translateY(0);
+    }
+
+    .side-drawer {
+      touch-action: pan-y;
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 270px;
+      background: #0e1216;
+      border-right: 1px solid #1b222a;
+      z-index: 55;
+      transform: translateX(-100%);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+      padding: 24px 14px 32px;
+    }
+
+    .side-drawer.open {
+      transform: translateX(0);
+    }
+
+    /* Toast */
+    .toast {
+      position: absolute;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: #161b21;
+      border: 1px solid #262e38;
+      color: #f1f5f9;
+      padding: 7px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 70;
+      white-space: nowrap;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- Toast notification -->
+    <div class="toast" id="toast">Reset to default</div>
+
+    <!-- Hidden audio file input -->
+    <input type="file" id="audioFileInput" accept="audio/*" class="hidden" />
+
+    <!-- ==================== HOME / LIBRARY VIEW ==================== -->
+    <div id="libraryView" class="view-screen">
+      <!-- Library Top Bar -->
+      <header class="flex items-center justify-between px-3.5 pt-4 pb-2.5">
+        <div class="flex items-center gap-3">
+          <button id="drawerBtn" class="icon-btn w-9 h-9 text-gray-200" title="Menu & Settings">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+              <line x1="4" y1="7" x2="20" y2="7"></line>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <line x1="4" y1="17" x2="20" y2="17"></line>
+            </svg>
+          </button>
+          <h1 class="font-pixel-soft text-[20px] font-semibold text-gray-100">Library</h1>
+        </div>
+
+        <div class="flex items-center gap-1 relative">
+          <button id="searchToggleBtn" class="icon-btn w-9 h-9 text-gray-200" title="Search Songs">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+            </svg>
+          </button>
+
+          <button id="libMenuBtn" class="icon-btn w-9 h-9 text-gray-200" title="Library Options">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="10.5" y="4" width="3" height="3" transform="rotate(45 12 5.5)"></rect>
+              <rect x="10.5" y="10.5" width="3" height="3" transform="rotate(45 12 12)"></rect>
+              <rect x="10.5" y="17" width="3" height="3" transform="rotate(45 12 18.5)"></rect>
+            </svg>
+          </button>
+
+          <!-- Library Dropdown -->
+          <div id="libMenu" class="hidden absolute right-0 top-11 w-52 bg-[#13171d] border border-[#222933] rounded-xl py-1.5 z-50 text-[13px]">
+            <button id="libLoadAudioBtn" class="w-full text-left px-4 py-2.5 hover:bg-white/5 flex items-center gap-2.5 text-gray-200 font-medium">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#c6f600" stroke-width="2" stroke-linecap="square"><path d="M21 15v4H3v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Load Local Audio
+            </button>
+            <button id="libOpenPlayerBtn" class="w-full text-left px-4 py-2.5 hover:bg-white/5 flex items-center gap-2.5 text-gray-200 font-medium">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#c6f600" stroke-width="2" stroke-linecap="square"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              Open Player
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Collapsible Search Bar -->
+      <div id="searchBarWrap" class="hidden px-4 pb-2.5">
+        <div class="flex items-center gap-2 bg-[#14191f] border border-[#222933] rounded-xl px-3 py-2">
+          <input id="searchInput" type="text" placeholder="Search tracks..." class="bg-transparent text-sm text-gray-100 placeholder-gray-500 outline-none flex-1 font-song-title" />
+          <button id="clearSearchBtn" class="text-xs text-gray-400 hover:text-[#c6f600]">Clear</button>
+        </div>
+      </div>
+
+      <!-- Category Tabs -->
+      <nav class="flex items-center gap-5 px-4 border-b border-[#171c22] overflow-x-auto no-scrollbar">
+        <button data-tab="Songs" class="lib-tab font-pixel-soft text-[14.5px] font-semibold py-2.5 text-[#c6f600] border-b-[3px] border-[#c6f600] whitespace-nowrap">Songs</button>
+        <button data-tab="Playlists" class="lib-tab font-pixel-soft text-[14.5px] font-medium py-2.5 text-gray-400 hover:text-gray-200 border-b-[3px] border-transparent whitespace-nowrap">Playlists</button>
+        <button data-tab="Albums" class="lib-tab font-pixel-soft text-[14.5px] font-medium py-2.5 text-gray-400 hover:text-gray-200 border-b-[3px] border-transparent whitespace-nowrap">Albums</button>
+        <button data-tab="Artists" class="lib-tab font-pixel-soft text-[14.5px] font-medium py-2.5 text-gray-400 hover:text-gray-200 border-b-[3px] border-transparent whitespace-nowrap">Artists</button>
+        <button data-tab="Other" class="lib-tab font-pixel-soft text-[14.5px] font-medium py-2.5 text-gray-400 hover:text-gray-200 border-b-[3px] border-transparent whitespace-nowrap">Other</button>
+      </nav>
+
+      <!-- Library Song List -->
+      <div id="libraryList" class="flex-1 overflow-y-auto no-scrollbar divide-y divide-[#14181e]"></div>
+
+      <!-- Persistent Mini-Player Dock -->
+      <div id="miniPlayer" class="bg-[#080a0c] border-t border-[#171c22] relative cursor-pointer pb-4">
+        <!-- Thin lime progress bar on top edge -->
+        <div class="w-full h-[2.5px] bg-[#1c2129]">
+          <div id="miniProgressFill" class="h-full bg-[#c6f600]" style="width: 1%;"></div>
+        </div>
+        <div class="flex items-center justify-between px-3.5 py-2.5">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="w-10 h-10 rounded-xl bg-[#161b21] flex items-center justify-center text-[#c6f600] flex-shrink-0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                <path d="M9 17V5l11-2v12"></path>
+                <rect x="4" y="15" width="5" height="5" rx="1"></rect>
+                <rect x="15" y="13" width="5" height="5" rx="1"></rect>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div id="miniTitle" class="font-song-title text-[14px] font-semibold text-gray-100 truncate">20261207_172146</div>
+              <div id="miniMeta" class="font-pixel-soft text-[11px] text-[#c6f600]">95% • -0.90</div>
+            </div>
+          </div>
+
+          <button id="miniPlayBtn" class="w-10 h-10 rounded-xl bg-[#c6f600] text-[#0b0e11] flex items-center justify-center hover:bg-[#d4ff1a] transition-colors flex-shrink-0" title="Play / Pause">
+            <svg id="miniPlayIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" class="ml-0.5">
+              <path d="M7 4v16l13-8z"/>
+            </svg>
+            <svg id="miniPauseIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" class="hidden">
+              <path d="M6 19h4.5V5H6v14zm7.5-14v14H18V5h-4.5z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== PLAYER VIEW ==================== -->
+    <div id="playerView" class="view-screen player-view">
+      <!-- Top Header -->
+      <header class="flex items-center justify-between px-4 pt-4 pb-3.5 section-divider relative">
+        <div class="flex items-center gap-3 min-w-0">
+          <button id="collapseBtn" class="icon-btn w-9 h-9 text-gray-300" title="Back to Library">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square" stroke-linejoin="miter">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+
+          <button id="uploadQuickBtn" class="w-10 h-10 rounded-xl bg-[#161b21] flex items-center justify-center text-[#c6f600] hover:bg-[#1d242c] transition-colors flex-shrink-0" title="Load your own audio file">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <path d="M9 17V5l11-2v12"></path>
+              <rect x="4" y="15" width="5" height="5" rx="1"></rect>
+              <rect x="15" y="13" width="5" height="5" rx="1"></rect>
+            </svg>
+          </button>
+
+          <div class="min-w-0">
+            <div id="trackTitle" class="font-song-title text-[16px] font-semibold text-gray-100 truncate">20261207_172146</div>
+            <div id="audioModeBadge" class="text-[11px] text-[#c6f600] hidden">Custom Audio Loaded</div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1 relative">
+          <button id="headerQueueBtn" class="icon-btn w-9 h-9 text-gray-300" title="Playlist / Queue">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <line x1="4" y1="6" x2="20" y2="6"></line>
+              <line x1="4" y1="12" x2="14" y2="12"></line>
+              <line x1="4" y1="18" x2="11" y2="18"></line>
+              <path d="M17 13v7m0 0l-2.5-2.5M17 20l2.5-2.5"></path>
+            </svg>
+          </button>
+
+          <button id="menuBtn" class="icon-btn w-9 h-9 text-gray-300" title="Options">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="10.5" y="4" width="3" height="3" transform="rotate(45 12 5.5)"></rect>
+              <rect x="10.5" y="10.5" width="3" height="3" transform="rotate(45 12 12)"></rect>
+              <rect x="10.5" y="17" width="3" height="3" transform="rotate(45 12 18.5)"></rect>
+            </svg>
+          </button>
+
+          <!-- Dropdown Menu -->
+          <div id="topMenu" class="hidden absolute right-0 top-11 w-56 bg-[#13171d] border border-[#222933] rounded-xl py-1.5 z-50 text-[13px]">
+            <button id="menuLoadAudio" class="w-full text-left px-4 py-2.5 hover:bg-white/5 flex items-center gap-2.5 text-gray-200 font-medium">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#c6f600" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M21 15v4H3v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Load MP3 / WAV
+            </button>
+            <button id="menuResetAll" class="w-full text-left px-4 py-2.5 hover:bg-white/5 flex items-center gap-2.5 text-gray-200 font-medium">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#c6f600" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+              Reset All
+            </button>
+            <div class="my-1 border-t border-[#1e252d]"></div>
+            <div class="px-4 py-1.5 text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Bar Thickness</div>
+            <div class="px-3 pb-1.5 flex gap-1.5">
+              <button data-thickness="3px" class="thickness-opt flex-1 py-1 rounded-md text-xs bg-white/5 hover:bg-white/10 text-gray-300 font-medium">3px</button>
+              <button data-thickness="5px" class="thickness-opt flex-1 py-1 rounded-md text-xs bg-[#c6f600]/15 text-[#c6f600] border border-[#c6f600]/40 font-semibold">5px</button>
+              <button data-thickness="7px" class="thickness-opt flex-1 py-1 rounded-md text-xs bg-white/5 hover:bg-white/10 text-gray-300 font-medium">7px</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Flat Controls Stack -->
+      <main class="flex-1 flex flex-col justify-start">
+        <!-- Tempo Control -->
+        <section class="px-5 py-5 section-divider">
+          <div class="flex items-center justify-between mb-3">
+            <span class="font-pixel-soft text-[17px] font-semibold text-gray-100">Tempo</span>
+            <button id="tempoValueBtn" class="font-pixel-soft text-[17px] font-bold text-[#c6f600] hover:text-[#d4ff1a] transition-colors tabular-nums" title="Click to reset Tempo to 100%">95%</button>
+            <button id="tempoResetBtn" class="icon-btn w-8 h-8 text-gray-300" title="Reset Tempo (100%)">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <button id="tempoMinusBtn" class="icon-btn w-8 h-8 text-gray-300" title="Decrease Tempo (-1%)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+
+            <div class="sleek-slider-wrap" id="tempoSlider" role="slider" aria-label="Tempo" aria-valuemin="25" aria-valuemax="200" aria-valuenow="95">
+              <div class="sleek-track">
+                <div class="sleek-center-tick" title="100% Neutral"></div>
+                <div class="sleek-fill" id="tempoFill"></div>
+                <div class="sleek-thumb" id="tempoThumb"></div>
+              </div>
+            </div>
+
+            <button id="tempoPlusBtn" class="icon-btn w-8 h-8 text-gray-300" title="Increase Tempo (+1%)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+          </div>
+        </section>
+
+        <!-- Pitch Control -->
+        <section class="px-5 py-5 section-divider">
+          <div class="flex items-center justify-between mb-3">
+            <span class="font-pixel-soft text-[17px] font-semibold text-gray-100">Pitch</span>
+            <button id="pitchValueBtn" class="font-pixel-soft text-[17px] font-bold text-[#c6f600] hover:text-[#d4ff1a] transition-colors tabular-nums" title="Click to reset Pitch to 0.00">-0.90</button>
+            <button id="pitchResetBtn" class="icon-btn w-8 h-8 text-gray-300" title="Reset Pitch (0.00)">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <button id="pitchMinusBtn" class="icon-btn w-8 h-8 text-gray-300" title="Decrease Pitch (-0.10)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+
+            <div class="sleek-slider-wrap" id="pitchSlider" role="slider" aria-label="Pitch" aria-valuemin="-12" aria-valuemax="12" aria-valuenow="-0.9">
+              <div class="sleek-track">
+                <div class="sleek-center-tick" title="0.00 Neutral"></div>
+                <div class="sleek-fill" id="pitchFill"></div>
+                <div class="sleek-thumb" id="pitchThumb"></div>
+              </div>
+            </div>
+
+            <button id="pitchPlusBtn" class="icon-btn w-8 h-8 text-gray-300" title="Increase Pitch (+0.10)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+          </div>
+        </section>
+
+        <!-- Reverb Control -->
+        <section class="px-5 py-4 section-divider relative">
+          <div class="flex items-center justify-between">
+            <button id="reverbPresetBtn" class="flex items-center gap-2.5 font-pixel-soft text-[17px] font-semibold text-gray-100 hover:text-[#c6f600] transition-colors">
+              <span>Reverb</span>
+              <span id="reverbPresetTag" class="text-[13px] text-[#c6f600] font-medium hidden">Room</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" class="text-gray-400">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+
+            <div class="flex items-center gap-4">
+              <button id="reverbToggle" class="reverb-switch" role="switch" aria-checked="false" aria-label="Toggle Reverb">
+                <span class="reverb-knob"></span>
+              </button>
+
+              <button id="reverbResetBtn" class="icon-btn w-8 h-8 text-gray-300" title="Reset Reverb">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <polyline points="21 3 21 9 15 9" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Reverb Preset Popover -->
+          <div id="reverbPopover" class="hidden absolute left-5 top-13 w-48 bg-[#13171d] border border-[#222933] rounded-xl py-1.5 z-40 text-[13px]">
+            <div class="px-3.5 py-1 text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Reverb Space</div>
+            <button data-preset="Room" class="reverb-preset-opt w-full text-left px-3.5 py-2 hover:bg-white/5 text-[#c6f600] font-medium flex justify-between"><span>Room</span><span>✓</span></button>
+            <button data-preset="Hall" class="reverb-preset-opt w-full text-left px-3.5 py-2 hover:bg-white/5 text-gray-300 font-medium flex justify-between"><span>Hall</span><span></span></button>
+            <button data-preset="Plate" class="reverb-preset-opt w-full text-left px-3.5 py-2 hover:bg-white/5 text-gray-300 font-medium flex justify-between"><span>Plate</span><span></span></button>
+            <button data-preset="Cathedral" class="reverb-preset-opt w-full text-left px-3.5 py-2 hover:bg-white/5 text-gray-300 font-medium flex justify-between"><span>Cathedral</span><span></span></button>
+          </div>
+        </section>
+      </main>
+
+      <!-- Bottom Playback & Transport -->
+      <footer class="px-4 pb-8 pt-4 bg-[#080a0c] border-t border-[#14191f]">
+        <!-- Seekbar Row -->
+        <div class="flex items-center gap-3 mb-5">
+          <span id="currentTimeLabel" class="font-pixel-soft text-[14px] text-gray-300 tabular-nums w-11 text-left">00:01</span>
+
+          <div class="seekbar-wrap" id="seekbar">
+            <div class="seekbar-track">
+              <div class="seekbar-fill" id="seekbarFill"></div>
+              <div class="seekbar-thumb" id="seekbarThumb"></div>
+            </div>
+          </div>
+
+          <span id="totalTimeLabel" class="font-pixel-soft text-[14px] text-gray-300 tabular-nums w-11 text-right">02:06</span>
+        </div>
+
+        <!-- Transport Controls -->
+        <div class="flex items-center justify-between px-1 mb-5">
+          <button id="repeatBtn" class="icon-btn w-10 h-10 text-gray-300 relative" title="Play Through / Repeat Mode">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <polyline points="17 2 21 6 17 10"></polyline>
+              <path d="M3 11V6h18"></path>
+              <polyline points="7 22 3 18 7 14"></polyline>
+              <path d="M21 13v5H3"></path>
+            </svg>
+            <span id="repeatOneBadge" class="hidden absolute -top-0.5 -right-0.5 text-[9px] font-bold bg-[#c6f600] text-[#0b0e11] rounded px-1 leading-tight">1</span>
+          </button>
+
+          <button id="prevTrackBtn" class="icon-btn w-10 h-10 text-gray-200" title="Previous Track">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <polygon points="19 20 9 12 19 4 19 20"></polygon>
+              <line x1="5" y1="19" x2="5" y2="5"></line>
+            </svg>
+          </button>
+
+          <button id="rewindBtn" class="icon-btn w-10 h-10 text-gray-200" title="Rewind 10s">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <polygon points="11 19 2 12 11 5 11 19"></polygon>
+              <polygon points="22 19 13 12 22 5 22 19"></polygon>
+            </svg>
+          </button>
+
+          <button id="playPauseBtn" class="play-btn" title="Play / Pause">
+            <svg id="playIcon" width="30" height="30" viewBox="0 0 24 24" fill="currentColor" class="ml-0.5">
+              <path d="M7 4v16l13-8z"/>
+            </svg>
+            <svg id="pauseIcon" width="30" height="30" viewBox="0 0 24 24" fill="currentColor" class="hidden">
+              <path d="M6 19h4.5V5H6v14zm7.5-14v14H18V5h-4.5z"/>
+            </svg>
+          </button>
+
+          <button id="forwardBtn" class="icon-btn w-10 h-10 text-gray-200" title="Forward 10s">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <polygon points="13 19 22 12 13 5 13 19"></polygon>
+              <polygon points="2 19 11 12 2 5 2 19"></polygon>
+            </svg>
+          </button>
+
+          <button id="nextTrackBtn" class="icon-btn w-10 h-10 text-gray-200" title="Next Track">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <polygon points="5 4 15 12 5 20 5 4"></polygon>
+              <line x1="19" y1="5" x2="19" y2="19"></line>
+            </svg>
+          </button>
+
+          <button id="shuffleBtn" class="icon-btn w-10 h-10 text-gray-300" title="Shuffle">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <polyline points="16 3 21 3 21 8"></polyline>
+              <line x1="4" y1="20" x2="21" y2="3"></line>
+              <polyline points="21 16 21 21 16 21"></polyline>
+              <line x1="15" y1="15" x2="21" y2="21"></line>
+              <line x1="4" y1="4" x2="9" y2="9"></line>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Playing Next Line -->
+        <div class="flex justify-center">
+          <button id="playingNextBtn" class="inline-flex items-center justify-center gap-2 font-song-title text-[12.5px] font-medium text-[#c6f600] hover:text-[#d4ff1a] transition-colors py-1">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <path d="M14 2H6v20h12V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+            <span id="playingNextLabel">Next: 20261207_170542</span>
+          </button>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ==================== OVERLAYS: SIDE DRAWER & QUEUE SHEET ==================== -->
+    <div id="sheetBackdrop" class="sheet-backdrop"></div>
+
+    <!-- Side Drawer (Matching 1000050469.jpg + Lime Theme) -->
+    <aside id="sideDrawer" class="side-drawer overflow-y-auto no-scrollbar">
+      <div class="flex flex-col items-center pt-3 pb-4 px-2">
+        <div class="w-12 h-12 rounded-2xl bg-[#161b21] flex items-center justify-center text-[#c6f600] mb-3">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+            <path d="M9 17V5l11-2v12"></path>
+            <rect x="4" y="15" width="5" height="5" rx="1"></rect>
+            <rect x="15" y="13" width="5" height="5" rx="1"></rect>
+          </svg>
+        </div>
+        <div class="w-full text-left px-2">
+          <div class="font-pixel-soft text-[16px] font-semibold text-gray-100">Music Speed</div>
+          <div id="drawerSongSub" class="font-song-title text-[12px] text-gray-400 truncate mt-0.5">20261207_172146</div>
+        </div>
+      </div>
+
+      <nav class="space-y-1 flex-1 mt-1">
+        <button id="drawerLibraryBtn" class="w-full text-left px-3.5 py-2.5 rounded-xl bg-[#c6f600]/15 text-[#c6f600] font-song-title text-[14px] font-semibold flex items-center gap-3.5">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <rect x="3" y="4" width="14" height="14" rx="2"></rect>
+            <path d="M7 21h12a2 2 0 0 0 2-2V7"></path>
+          </svg>
+          Library
+        </button>
+
+        <button id="drawerFoldersBtn" class="w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-white/5 text-gray-200 font-song-title text-[14px] font-medium flex items-center gap-3.5">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <path d="M3 6h6l2 2h10v11H3z"></path>
+          </svg>
+          Folders
+        </button>
+
+        <button id="drawerPlaylistsBtn" class="w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-white/5 text-gray-200 font-song-title text-[14px] font-medium flex items-center gap-3.5">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <line x1="4" y1="6" x2="18" y2="6"></line>
+            <line x1="4" y1="11" x2="14" y2="11"></line>
+            <line x1="4" y1="16" x2="11" y2="16"></line>
+            <path d="M16 12v6m0 0a2 2 0 1 1-2-2"></path>
+          </svg>
+          Playlists
+        </button>
+
+        <button id="drawerRecorderBtn" class="w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-white/5 text-gray-200 font-song-title text-[14px] font-medium flex items-center gap-3.5">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <rect x="9" y="3" width="6" height="10" rx="3"></rect>
+            <path d="M5 10a7 7 0 0 0 14 0"></path>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+          Audio Recorder
+        </button>
+
+        <button id="drawerLoadBtn" class="w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-white/5 text-gray-200 font-song-title text-[14px] font-medium flex items-center gap-3.5">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <path d="M14 2H6v20h12V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+          </svg>
+          Audio Picker
+        </button>
+
+        <button id="drawerScanBtn" class="w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-white/5 text-gray-200 font-song-title text-[14px] font-medium flex items-center gap-3.5">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+          Scan Device Library
+        </button>
+
+        <button id="drawerAddFolderBtn" class="w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-white/5 text-gray-200 font-song-title text-[14px] font-medium flex items-center gap-3.5">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+            <path d="M3 6h6l2 2h10v11H3z"></path>
+            <line x1="12" y1="11" x2="12" y2="16"></line>
+            <line x1="9.5" y1="13.5" x2="14.5" y2="13.5"></line>
+          </svg>
+          Add Music Folder
+        </button>
+
+        <div class="my-2 border-t border-[#1a2028]"></div>
+
+        <button id="drawerSettingsToggle" class="w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-white/5 text-gray-200 font-song-title text-[14px] font-medium flex items-center justify-between">
+          <span class="flex items-center gap-3.5">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M2 12h3m14 0h3M4.9 19.1l2.1-2.1m10-10l2.1-2.1"></path>
+            </svg>
+            Settings
+          </span>
+          <span class="text-xs text-gray-400">▾</span>
+        </button>
+
+        <div id="drawerSettingsPanel" class="hidden pl-3 pr-1 pt-1 pb-2 space-y-2.5">
+          <div>
+            <div class="text-[11px] text-gray-400 mb-1.5">Slider Bar Thickness</div>
+            <div class="flex gap-1.5">
+              <button data-thickness="3px" class="thickness-opt flex-1 py-1.5 rounded-lg text-xs bg-white/5 hover:bg-white/10 text-gray-300 font-medium">3px</button>
+              <button data-thickness="5px" class="thickness-opt flex-1 py-1.5 rounded-lg text-xs bg-[#c6f600]/15 text-[#c6f600] border border-[#c6f600]/40 font-semibold">5px</button>
+              <button data-thickness="7px" class="thickness-opt flex-1 py-1.5 rounded-lg text-xs bg-white/5 hover:bg-white/10 text-gray-300 font-medium">7px</button>
+            </div>
+          </div>
+          <button id="drawerPlayerBtn" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-gray-200 text-xs font-medium">
+            Open Now Playing
+          </button>
+          <button id="drawerResetBtn" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-[#c6f600] text-xs font-medium">
+            Reset Tempo, Pitch & Reverb
+          </button>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Queue / Playlist Bottom Sheet -->
+    <div id="queueSheet" class="bottom-sheet">
+      <div class="w-10 h-1 bg-gray-600 rounded-full mx-auto mb-4"></div>
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-pixel-soft text-base font-semibold text-gray-100">Up Next Queue</h2>
+        <button id="addTrackSheetBtn" class="text-xs font-semibold text-[#c6f600] hover:underline">+ Load Audio</button>
+      </div>
+      <div id="queueList" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <script>
+    // --- State ---
+    const tracks = [
+      { id: 0, title: '20261207_172146', artist: '<unknown artist>', duration: 126 },
+      { id: 1, title: '20261207_170542', artist: '<unknown artist>', duration: 158 },
+      { id: 2, title: '20261207_165033', artist: '<unknown artist>', duration: 142 },
+      { id: 3, title: '20261206_152354', artist: '<unknown artist>', duration: 184 },
+      { id: 4, title: '20261201_122536', artist: '<unknown artist>', duration: 115 },
+      { id: 5, title: '20261130_212227', artist: '<unknown artist>', duration: 203 },
+      { id: 6, title: '20261130_211409', artist: '<unknown artist>', duration: 167 },
+      { id: 7, title: '20261130_120752', artist: '<unknown artist>', duration: 139 },
+      { id: 8, title: '20261129_144529', artist: '<unknown artist>', duration: 174 }
+    ];
+
+    const state = {
+      currentTrackIndex: 0,
+      currentTime: 1,
+      isPlaying: false,
+      tempo: 95,
+      pitch: -0.90,
+      reverbEnabled: false,
+      reverbPreset: 'Room',
+      shuffle: false,
+      repeatMode: 'all',
+      customAudioUrl: null,
+      activeTab: 'Songs',
+      searchQuery: '',
+      playerOpen: false
+    };
+
+    // --- DOM Elements ---
+    const toastEl = document.getElementById('toast');
+    const playerView = document.getElementById('playerView');
+    const libraryList = document.getElementById('libraryList');
+    const searchToggleBtn = document.getElementById('searchToggleBtn');
+    const searchBarWrap = document.getElementById('searchBarWrap');
+    const searchInput = document.getElementById('searchInput');
+    const clearSearchBtn = document.getElementById('clearSearchBtn');
+    const libMenuBtn = document.getElementById('libMenuBtn');
+    const libMenu = document.getElementById('libMenu');
+    const libLoadAudioBtn = document.getElementById('libLoadAudioBtn');
+    const libOpenPlayerBtn = document.getElementById('libOpenPlayerBtn');
+
+    const miniPlayer = document.getElementById('miniPlayer');
+    const miniTitle = document.getElementById('miniTitle');
+    const miniMeta = document.getElementById('miniMeta');
+    const miniPlayBtn = document.getElementById('miniPlayBtn');
+    const miniPlayIcon = document.getElementById('miniPlayIcon');
+    const miniPauseIcon = document.getElementById('miniPauseIcon');
+    const miniProgressFill = document.getElementById('miniProgressFill');
+
+    const trackTitleEl = document.getElementById('trackTitle');
+    const audioModeBadge = document.getElementById('audioModeBadge');
+    const playingNextLabel = document.getElementById('playingNextLabel');
+
+    const tempoValueBtn = document.getElementById('tempoValueBtn');
+    const tempoResetBtn = document.getElementById('tempoResetBtn');
+    const tempoMinusBtn = document.getElementById('tempoMinusBtn');
+    const tempoPlusBtn = document.getElementById('tempoPlusBtn');
+    const tempoSlider = document.getElementById('tempoSlider');
+    const tempoFill = document.getElementById('tempoFill');
+    const tempoThumb = document.getElementById('tempoThumb');
+
+    const pitchValueBtn = document.getElementById('pitchValueBtn');
+    const pitchResetBtn = document.getElementById('pitchResetBtn');
+    const pitchMinusBtn = document.getElementById('pitchMinusBtn');
+    const pitchPlusBtn = document.getElementById('pitchPlusBtn');
+    const pitchSlider = document.getElementById('pitchSlider');
+    const pitchFill = document.getElementById('pitchFill');
+    const pitchThumb = document.getElementById('pitchThumb');
+
+    const reverbToggle = document.getElementById('reverbToggle');
+    const reverbResetBtn = document.getElementById('reverbResetBtn');
+    const reverbPresetBtn = document.getElementById('reverbPresetBtn');
+    const reverbPresetTag = document.getElementById('reverbPresetTag');
+    const reverbPopover = document.getElementById('reverbPopover');
+
+    const currentTimeLabel = document.getElementById('currentTimeLabel');
+    const totalTimeLabel = document.getElementById('totalTimeLabel');
+    const seekbar = document.getElementById('seekbar');
+    const seekbarFill = document.getElementById('seekbarFill');
+    const seekbarThumb = document.getElementById('seekbarThumb');
+
+    const playPauseBtn = document.getElementById('playPauseBtn');
+    const playIcon = document.getElementById('playIcon');
+    const pauseIcon = document.getElementById('pauseIcon');
+    const repeatBtn = document.getElementById('repeatBtn');
+    const repeatOneBadge = document.getElementById('repeatOneBadge');
+    const prevTrackBtn = document.getElementById('prevTrackBtn');
+    const nextTrackBtn = document.getElementById('nextTrackBtn');
+    const rewindBtn = document.getElementById('rewindBtn');
+    const forwardBtn = document.getElementById('forwardBtn');
+    const shuffleBtn = document.getElementById('shuffleBtn');
+
+    const menuBtn = document.getElementById('menuBtn');
+    const topMenu = document.getElementById('topMenu');
+    const menuLoadAudio = document.getElementById('menuLoadAudio');
+    const menuResetAll = document.getElementById('menuResetAll');
+    const uploadQuickBtn = document.getElementById('uploadQuickBtn');
+    const audioFileInput = document.getElementById('audioFileInput');
+
+    const headerQueueBtn = document.getElementById('headerQueueBtn');
+    const playingNextBtn = document.getElementById('playingNextBtn');
+    const sheetBackdrop = document.getElementById('sheetBackdrop');
+    const queueSheet = document.getElementById('queueSheet');
+    const queueList = document.getElementById('queueList');
+    const addTrackSheetBtn = document.getElementById('addTrackSheetBtn');
+
+    const drawerBtn = document.getElementById('drawerBtn');
+    const sideDrawer = document.getElementById('sideDrawer');
+    const drawerLibraryBtn = document.getElementById('drawerLibraryBtn');
+    const drawerPlayerBtn = document.getElementById('drawerPlayerBtn');
+    const drawerLoadBtn = document.getElementById('drawerLoadBtn');
+    const drawerResetBtn = document.getElementById('drawerResetBtn');
+
+    // --- Web Audio Engine ---
+    let audioCtx = null;
+    let synthTimer = null;
+    let audioEl = null;
+    let mediaSource = null;
+    let convolverNode = null;
+    let dryGain = null;
+    let wetGain = null;
+
+    const baseNotes = [261.63, 311.13, 392.00, 466.16, 392.00, 311.13, 293.66, 349.23];
+    let noteStep = 0;
+
+    function createImpulseResponse(ctx, seconds, decay) {
+      const rate = ctx.sampleRate;
+      const length = Math.floor(rate * seconds);
+      const impulse = ctx.createBuffer(2, length, rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < length; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+        }
+      }
+      return impulse;
+    }
+
+    function ensureAudioCtx() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+        dryGain = audioCtx.createGain();
+        wetGain = audioCtx.createGain();
+        convolverNode = audioCtx.createConvolver();
+        convolverNode.buffer = createImpulseResponse(audioCtx, 1.8, 2.5);
+
+        dryGain.connect(audioCtx.destination);
+        convolverNode.connect(wetGain);
+        wetGain.connect(audioCtx.destination);
+        updateAudioEffects();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function updateAudioEffects() {
+      if (!audioCtx) return;
+      const presetMap = {
+        Room: { sec: 1.0, decay: 3.0, wet: 0.35 },
+        Hall: { sec: 2.2, decay: 2.2, wet: 0.5 },
+        Plate: { sec: 1.5, decay: 2.6, wet: 0.45 },
+        Cathedral: { sec: 3.4, decay: 1.7, wet: 0.6 }
+      };
+      const cfg = presetMap[state.reverbPreset] || presetMap.Room;
+      if (wetGain && dryGain) {
+        wetGain.gain.setTargetAtTime(state.reverbEnabled ? cfg.wet : 0, audioCtx.currentTime, 0.04);
+        dryGain.gain.setTargetAtTime(state.reverbEnabled ? 0.85 : 1.0, audioCtx.currentTime, 0.04);
+      }
+      if (audioEl) {
+        audioEl.playbackRate = state.tempo / 100;
+      }
+    }
+
+    function updateReverbImpulse() {
+      if (!audioCtx || !convolverNode) return;
+      const presetMap = {
+        Room: [1.0, 3.0],
+        Hall: [2.2, 2.2],
+        Plate: [1.5, 2.6],
+        Cathedral: [3.4, 1.7]
+      };
+      const [sec, decay] = presetMap[state.reverbPreset] || [1.2, 2.5];
+      convolverNode.buffer = createImpulseResponse(audioCtx, sec, decay);
+      updateAudioEffects();
+    }
+
+    function playSynthPulse() {
+      if (!state.isPlaying || state.customAudioUrl) return;
+      ensureAudioCtx();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const pitchMultiplier = Math.pow(2, state.pitch / 12);
+      const freq = baseNotes[noteStep % baseNotes.length] * pitchMultiplier;
+      noteStep++;
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+
+      const dur = Math.max(0.18, 0.42 * (100 / state.tempo));
+      gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.09, audioCtx.currentTime + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+
+      osc.connect(gain);
+      gain.connect(dryGain);
+      gain.connect(convolverNode);
+
+      osc.start();
+      osc.stop(audioCtx.currentTime + dur + 0.02);
+
+      const nextInterval = Math.max(180, Math.round(450 * (100 / state.tempo)));
+      synthTimer = setTimeout(playSynthPulse, nextInterval);
+    }
+
+    // --- Helpers ---
+    let toastTimeout = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => toastEl.classList.remove('show'), 1700);
+    }
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+    }
+
+    // --- Navigation ---
+    function openPlayer() {
+      state.playerOpen = true;
+      playerView.classList.add('open');
+      closeOverlays();
+    }
+
+    function closePlayer() {
+      state.playerOpen = false;
+      playerView.classList.remove('open');
+      closeOverlays();
+    }
+
+    // --- Library Rendering ---
+    function renderLibrary() {
+      libraryList.innerHTML = '';
+
+      if (state.activeTab !== 'Songs') {
+        const empty = document.createElement('div');
+        empty.className = 'flex flex-col items-center justify-center py-16 px-6 text-center';
+        empty.innerHTML = `
+          <div class="w-12 h-12 rounded-xl bg-[#161b21] flex items-center justify-center text-[#c6f600] mb-3">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M9 17V5l11-2v12"></path><rect x="4" y="15" width="5" height="5" rx="1"></rect><rect x="15" y="13" width="5" height="5" rx="1"></rect></svg>
+          </div>
+          <div class="font-pixel-soft text-sm font-semibold text-gray-200 mb-1">${state.activeTab}</div>
+          <div class="text-xs text-gray-500">All ${tracks.length} tracks are listed under Songs.</div>
+        `;
+        libraryList.appendChild(empty);
+        return;
+      }
+
+      const q = state.searchQuery.trim().toLowerCase();
+      const filtered = tracks.filter(t => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
+
+      if (filtered.length === 0) {
+        libraryList.innerHTML = '<div class="py-12 text-center text-xs text-gray-500">No matching tracks found</div>';
+        return;
+      }
+
+      filtered.forEach(t => {
+        const isCurrent = t.id === state.currentTrackIndex;
+        const row = document.createElement('div');
+        row.className = `flex items-center justify-between px-4 py-3 cursor-pointer transition-colors ${isCurrent ? 'bg-[#c6f600]/[0.06]' : 'hover:bg-white/[0.03]'}`;
+        row.innerHTML = `
+          <div class="flex items-center gap-3.5 min-w-0 flex-1">
+            <div class="w-12 h-12 rounded-xl bg-[#161b21] flex items-center justify-center flex-shrink-0 ${isCurrent ? 'text-[#c6f600]' : 'text-gray-400'}">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+                <path d="M9 17V5l11-2v12"></path>
+                <rect x="4" y="15" width="5" height="5" rx="1"></rect>
+                <rect x="15" y="13" width="5" height="5" rx="1"></rect>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="font-song-title text-[15px] font-medium truncate ${isCurrent ? 'text-[#c6f600]' : 'text-gray-100'}">${t.title}</div>
+              <div class="font-song-title text-[12.5px] text-gray-400 truncate mt-0.5">${t.artist.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>
+            </div>
+          </div>
+          <button class="song-more-btn icon-btn w-9 h-9 text-gray-400 flex-shrink-0" title="Open in Player">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="10.5" y="4" width="3" height="3" transform="rotate(45 12 5.5)"></rect>
+              <rect x="10.5" y="10.5" width="3" height="3" transform="rotate(45 12 12)"></rect>
+              <rect x="10.5" y="17" width="3" height="3" transform="rotate(45 12 18.5)"></rect>
+            </svg>
+          </button>
+        `;
+        row.addEventListener('click', () => {
+          selectTrack(t.id, true);
+          openPlayer();
+        });
+        libraryList.appendChild(row);
+      });
+    }
+
+    // --- Render Functions ---
+    function renderSliders() {
+      let tempoPct;
+      if (state.tempo <= 100) {
+        tempoPct = ((state.tempo - 25) / 75) * 50;
+      } else {
+        tempoPct = 50 + ((state.tempo - 100) / 100) * 50;
+      }
+      tempoPct = Math.max(0, Math.min(100, tempoPct));
+      tempoThumb.style.left = tempoPct + '%';
+
+      const tempoLeft = Math.min(50, tempoPct);
+      const tempoWidth = Math.abs(tempoPct - 50);
+      tempoFill.style.left = tempoLeft + '%';
+      tempoFill.style.width = tempoWidth + '%';
+
+      tempoValueBtn.textContent = `${Math.round(state.tempo)}%`;
+      tempoSlider.setAttribute('aria-valuenow', Math.round(state.tempo));
+
+      const pitchPct = Math.max(0, Math.min(100, ((state.pitch + 12) / 24) * 100));
+      pitchThumb.style.left = pitchPct + '%';
+
+      const pitchLeft = Math.min(50, pitchPct);
+      const pitchWidth = Math.abs(pitchPct - 50);
+      pitchFill.style.left = pitchLeft + '%';
+      pitchFill.style.width = pitchWidth + '%';
+
+      const formattedPitch = (state.pitch > 0 ? '+' : '') + state.pitch.toFixed(2);
+      pitchValueBtn.textContent = formattedPitch;
+      pitchSlider.setAttribute('aria-valuenow', state.pitch.toFixed(2));
+
+      miniMeta.textContent = `${Math.round(state.tempo)}% • ${formattedPitch}`;
+    }
+
+    function renderReverb() {
+      reverbToggle.classList.toggle('active', state.reverbEnabled);
+      reverbToggle.setAttribute('aria-checked', String(state.reverbEnabled));
+      if (state.reverbEnabled) {
+        reverbPresetTag.textContent = state.reverbPreset;
+        reverbPresetTag.classList.remove('hidden');
+      } else {
+        reverbPresetTag.classList.add('hidden');
+      }
+      document.querySelectorAll('.reverb-preset-opt').forEach(btn => {
+        const isSelected = btn.dataset.preset === state.reverbPreset;
+        btn.classList.toggle('text-[#c6f600]', isSelected);
+        btn.classList.toggle('text-gray-300', !isSelected);
+        btn.lastElementChild.textContent = isSelected ? '✓' : '';
+      });
+    }
+
+    function renderTrackInfo() {
+      const current = tracks[state.currentTrackIndex];
+      const nextIndex = (state.currentTrackIndex + 1) % tracks.length;
+      trackTitleEl.textContent = current.title;
+      miniTitle.textContent = current.title;
+      const drawerSub = document.getElementById('drawerSongSub');
+      if (drawerSub) drawerSub.textContent = current.title;
+      totalTimeLabel.textContent = formatTime(current.duration);
+      playingNextLabel.textContent = `Next: ${tracks[nextIndex].title}`;
+      audioModeBadge.classList.toggle('hidden', !state.customAudioUrl);
+      renderLibrary();
+      renderQueueSheet();
+    }
+
+    function renderSeekbar() {
+      const current = tracks[state.currentTrackIndex];
+      const pct = current.duration > 0 ? Math.max(0, Math.min(100, (state.currentTime / current.duration) * 100)) : 0;
+      currentTimeLabel.textContent = formatTime(state.currentTime);
+      seekbarFill.style.width = pct + '%';
+      seekbarThumb.style.left = pct + '%';
+      miniProgressFill.style.width = pct + '%';
+    }
+
+    function renderTransport() {
+      playIcon.classList.toggle('hidden', state.isPlaying);
+      pauseIcon.classList.toggle('hidden', !state.isPlaying);
+      miniPlayIcon.classList.toggle('hidden', state.isPlaying);
+      miniPauseIcon.classList.toggle('hidden', !state.isPlaying);
+
+      shuffleBtn.classList.toggle('text-[#c6f600]', state.shuffle);
+      shuffleBtn.classList.toggle('text-gray-300', !state.shuffle);
+
+      const repeatActive = state.repeatMode !== 'off';
+      repeatBtn.classList.toggle('text-[#c6f600]', repeatActive);
+      repeatBtn.classList.toggle('text-gray-300', !repeatActive);
+      repeatOneBadge.classList.toggle('hidden', state.repeatMode !== 'one');
+    }
+
+    function renderQueueSheet() {
+      queueList.innerHTML = '';
+      tracks.forEach((t, idx) => {
+        const active = idx === state.currentTrackIndex;
+        const row = document.createElement('button');
+        row.className = `w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left transition-colors ${active ? 'bg-[#c6f600]/15 text-[#c6f600]' : 'hover:bg-white/5 text-gray-200'}`;
+        row.innerHTML = `
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="text-xs opacity-70 w-4">${active ? '▶' : idx + 1}</span>
+            <span class="font-song-title text-sm font-medium truncate">${t.title}</span>
+          </div>
+          <span class="text-xs opacity-70 tabular-nums ml-2">${formatTime(t.duration)}</span>
+        `;
+        row.addEventListener('click', () => {
+          selectTrack(idx, true);
+          closeOverlays();
+        });
+        queueList.appendChild(row);
+      });
+    }
+
+    // --- Interactive Slider Binding ---
+    function bindSleekSlider(el, onRatio) {
+      let dragging = false;
+      function updateFromEvent(clientX) {
+        const rect = el.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        onRatio(ratio);
+      }
+      el.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        el.classList.add('dragging');
+        el.setPointerCapture(e.pointerId);
+        updateFromEvent(e.clientX);
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        updateFromEvent(e.clientX);
+      });
+      const stopDrag = () => {
+        dragging = false;
+        el.classList.remove('dragging');
+      };
+      el.addEventListener('pointerup', stopDrag);
+      el.addEventListener('pointercancel', stopDrag);
+    }
+
+    bindSleekSlider(tempoSlider, (ratio) => {
+      if (ratio <= 0.5) {
+        state.tempo = Math.round(25 + (ratio / 0.5) * 75);
+      } else {
+        state.tempo = Math.round(100 + ((ratio - 0.5) / 0.5) * 100);
+      }
+      renderSliders();
+      updateAudioEffects();
+    });
+
+    bindSleekSlider(pitchSlider, (ratio) => {
+      const raw = -12 + ratio * 24;
+      state.pitch = Math.round(raw * 20) / 20;
+      renderSliders();
+      updateAudioEffects();
+    });
+
+    bindSleekSlider(seekbar, (ratio) => {
+      const dur = tracks[state.currentTrackIndex].duration;
+      state.currentTime = ratio * dur;
+      if (audioEl && state.customAudioUrl) {
+        audioEl.currentTime = state.currentTime;
+      }
+      renderSeekbar();
+    });
+
+    // --- Tempo & Pitch Buttons ---
+    tempoMinusBtn.addEventListener('click', () => {
+      state.tempo = Math.max(25, state.tempo - 1);
+      renderSliders();
+      updateAudioEffects();
+    });
+    tempoPlusBtn.addEventListener('click', () => {
+      state.tempo = Math.min(200, state.tempo + 1);
+      renderSliders();
+      updateAudioEffects();
+    });
+    function resetTempo() {
+      state.tempo = 100;
+      renderSliders();
+      updateAudioEffects();
+      showToast('Tempo reset to 100%');
+    }
+    tempoResetBtn.addEventListener('click', resetTempo);
+    tempoValueBtn.addEventListener('click', resetTempo);
+
+    pitchMinusBtn.addEventListener('click', () => {
+      state.pitch = Math.max(-12, Math.round((state.pitch - 0.1) * 100) / 100);
+      renderSliders();
+      updateAudioEffects();
+    });
+    pitchPlusBtn.addEventListener('click', () => {
+      state.pitch = Math.min(12, Math.round((state.pitch + 0.1) * 100) / 100);
+      renderSliders();
+      updateAudioEffects();
+    });
+    function resetPitch() {
+      state.pitch = 0.00;
+      renderSliders();
+      updateAudioEffects();
+      showToast('Pitch reset to 0.00');
+    }
+    pitchResetBtn.addEventListener('click', resetPitch);
+    pitchValueBtn.addEventListener('click', resetPitch);
+
+    // --- Reverb Controls ---
+    reverbToggle.addEventListener('click', () => {
+      state.reverbEnabled = !state.reverbEnabled;
+      ensureAudioCtx();
+      updateAudioEffects();
+      renderReverb();
+      showToast(state.reverbEnabled ? `Reverb On (${state.reverbPreset})` : 'Reverb Off');
+    });
+
+    reverbResetBtn.addEventListener('click', () => {
+      state.reverbEnabled = false;
+      state.reverbPreset = 'Room';
+      updateReverbImpulse();
+      renderReverb();
+      showToast('Reverb reset');
+    });
+
+    reverbPresetBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      reverbPopover.classList.toggle('hidden');
+      topMenu.classList.add('hidden');
+    });
+
+    document.querySelectorAll('.reverb-preset-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.reverbPreset = btn.dataset.preset;
+        state.reverbEnabled = true;
+        reverbPopover.classList.add('hidden');
+        ensureAudioCtx();
+        updateReverbImpulse();
+        renderReverb();
+        showToast(`Reverb: ${state.reverbPreset}`);
+      });
+    });
+
+    // --- Playback Loop ---
+    let lastTick = null;
+    let rafId = null;
+
+    function tick(now) {
+      if (!state.isPlaying) {
+        lastTick = null;
+        return;
+      }
+      if (lastTick !== null) {
+        const dt = (now - lastTick) / 1000;
+        const current = tracks[state.currentTrackIndex];
+        if (audioEl && state.customAudioUrl) {
+          state.currentTime = audioEl.currentTime;
+        } else {
+          state.currentTime += dt * (state.tempo / 100);
+        }
+        if (state.currentTime >= current.duration) {
+          handleTrackEnd();
+        } else {
+          renderSeekbar();
+        }
+      }
+      lastTick = now;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function setPlaying(play) {
+      state.isPlaying = play;
+      renderTransport();
+      clearTimeout(synthTimer);
+      cancelAnimationFrame(rafId);
+
+      if (play) {
+        ensureAudioCtx();
+        if (audioEl && state.customAudioUrl) {
+          audioEl.playbackRate = state.tempo / 100;
+          audioEl.play().catch(() => {});
+        } else {
+          playSynthPulse();
+        }
+        lastTick = null;
+        rafId = requestAnimationFrame(tick);
+      } else {
+        if (audioEl && state.customAudioUrl) {
+          audioEl.pause();
+        }
+      }
+    }
+
+    function selectTrack(index, autoPlay = false) {
+      state.currentTrackIndex = (index + tracks.length) % tracks.length;
+      state.currentTime = 0;
+      state.customAudioUrl = null;
+      if (audioEl) {
+        audioEl.pause();
+      }
+      renderTrackInfo();
+      renderSeekbar();
+      if (autoPlay || state.isPlaying) {
+        setPlaying(true);
+      }
+    }
+
+    function handleTrackEnd() {
+      if (state.repeatMode === 'one') {
+        state.currentTime = 0;
+        if (audioEl && state.customAudioUrl) audioEl.currentTime = 0;
+        renderSeekbar();
+        return;
+      }
+      if (state.repeatMode === 'off' && state.currentTrackIndex === tracks.length - 1 && !state.shuffle) {
+        state.currentTime = 0;
+        setPlaying(false);
+        renderSeekbar();
+        return;
+      }
+      if (state.shuffle) {
+        const next = Math.floor(Math.random() * tracks.length);
+        selectTrack(next, true);
+      } else {
+        selectTrack(state.currentTrackIndex + 1, true);
+      }
+    }
+
+    playPauseBtn.addEventListener('click', () => setPlaying(!state.isPlaying));
+    miniPlayBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setPlaying(!state.isPlaying);
+    });
+    miniPlayer.addEventListener('click', openPlayer);
+    document.getElementById('collapseBtn').addEventListener('click', closePlayer);
+
+    repeatBtn.addEventListener('click', () => {
+      const order = ['all', 'one', 'off'];
+      const nextIdx = (order.indexOf(state.repeatMode) + 1) % order.length;
+      state.repeatMode = order[nextIdx];
+      renderTransport();
+      const labels = {
+        all: 'Repeat: All',
+        one: 'Repeat: One (1)',
+        off: 'Repeat: Off'
+      };
+      showToast(labels[state.repeatMode]);
+    });
+
+    prevTrackBtn.addEventListener('click', () => selectTrack(state.currentTrackIndex - 1, state.isPlaying));
+    nextTrackBtn.addEventListener('click', () => {
+      if (state.shuffle) {
+        selectTrack(Math.floor(Math.random() * tracks.length), state.isPlaying);
+      } else {
+        selectTrack(state.currentTrackIndex + 1, state.isPlaying);
+      }
+    });
+
+    rewindBtn.addEventListener('click', () => {
+      state.currentTime = Math.max(0, state.currentTime - 10);
+      if (audioEl && state.customAudioUrl) audioEl.currentTime = state.currentTime;
+      renderSeekbar();
+    });
+
+    forwardBtn.addEventListener('click', () => {
+      const dur = tracks[state.currentTrackIndex].duration;
+      state.currentTime = Math.min(dur, state.currentTime + 10);
+      if (audioEl && state.customAudioUrl) audioEl.currentTime = state.currentTime;
+      renderSeekbar();
+    });
+
+    shuffleBtn.addEventListener('click', () => {
+      state.shuffle = !state.shuffle;
+      renderTransport();
+      showToast(state.shuffle ? 'Shuffle On' : 'Shuffle Off');
+    });
+
+    // --- Library Tabs & Search ---
+    document.querySelectorAll('.lib-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        state.activeTab = tab.dataset.tab;
+        document.querySelectorAll('.lib-tab').forEach(t => {
+          const active = t === tab;
+          t.className = active
+            ? 'lib-tab font-pixel-soft text-[14.5px] font-semibold py-2.5 text-[#c6f600] border-b-[3px] border-[#c6f600] whitespace-nowrap'
+            : 'lib-tab font-pixel-soft text-[14.5px] font-medium py-2.5 text-gray-400 hover:text-gray-200 border-b-[3px] border-transparent whitespace-nowrap';
+        });
+        renderLibrary();
+      });
+    });
+
+    searchToggleBtn.addEventListener('click', () => {
+      searchBarWrap.classList.toggle('hidden');
+      if (!searchBarWrap.classList.contains('hidden')) {
+        searchInput.focus();
+      }
+    });
+
+    searchInput.addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      renderLibrary();
+    });
+
+    clearSearchBtn.addEventListener('click', () => {
+      state.searchQuery = '';
+      searchInput.value = '';
+      renderLibrary();
+    });
+
+    // --- Menus & Local Audio Upload ---
+    menuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      topMenu.classList.toggle('hidden');
+      reverbPopover.classList.add('hidden');
+    });
+
+    libMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      libMenu.classList.toggle('hidden');
+    });
+
+    document.addEventListener('click', () => {
+      topMenu.classList.add('hidden');
+      libMenu.classList.add('hidden');
+      reverbPopover.classList.add('hidden');
+    });
+
+    topMenu.addEventListener('click', (e) => e.stopPropagation());
+    libMenu.addEventListener('click', (e) => e.stopPropagation());
+    reverbPopover.addEventListener('click', (e) => e.stopPropagation());
+
+    function triggerAudioUpload() {
+      topMenu.classList.add('hidden');
+      libMenu.classList.add('hidden');
+      closeOverlays();
+      audioFileInput.click();
+    }
+    menuLoadAudio.addEventListener('click', triggerAudioUpload);
+    uploadQuickBtn.addEventListener('click', triggerAudioUpload);
+    addTrackSheetBtn.addEventListener('click', triggerAudioUpload);
+    libLoadAudioBtn.addEventListener('click', triggerAudioUpload);
+    drawerLoadBtn.addEventListener('click', triggerAudioUpload);
+    libOpenPlayerBtn.addEventListener('click', () => {
+      libMenu.classList.add('hidden');
+      openPlayer();
+    });
+
+    audioFileInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      if (!audioEl) {
+        audioEl = new Audio();
+      }
+      audioEl.src = url;
+      audioEl.preservesPitch = true;
+      state.customAudioUrl = url;
+
+      ensureAudioCtx();
+      if (!mediaSource) {
+        mediaSource = audioCtx.createMediaElementSource(audioEl);
+        mediaSource.connect(dryGain);
+        mediaSource.connect(convolverNode);
+      }
+
+      audioEl.addEventListener('loadedmetadata', () => {
+        const cleanName = file.name.replace(/\.[^/.]+$/, '');
+        tracks[state.currentTrackIndex].title = cleanName;
+        tracks[state.currentTrackIndex].duration = audioEl.duration || 120;
+        state.currentTime = 0;
+        renderTrackInfo();
+        renderSeekbar();
+        openPlayer();
+        setPlaying(true);
+        showToast(`Loaded: ${cleanName}`);
+      }, { once: true });
+    });
+
+    function resetAllEffects() {
+      state.tempo = 100;
+      state.pitch = 0.00;
+      state.reverbEnabled = false;
+      state.reverbPreset = 'Room';
+      renderSliders();
+      renderReverb();
+      updateReverbImpulse();
+      topMenu.classList.add('hidden');
+      showToast('All effects reset');
+    }
+    menuResetAll.addEventListener('click', resetAllEffects);
+    drawerResetBtn.addEventListener('click', () => {
+      resetAllEffects();
+      closeOverlays();
+    });
+
+    document.querySelectorAll('.thickness-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.thickness;
+        document.documentElement.style.setProperty('--slider-height', val);
+        document.querySelectorAll('.thickness-opt').forEach(b => {
+          const active = b.dataset.thickness === val;
+          b.className = active
+            ? 'thickness-opt flex-1 py-1.5 rounded-lg text-xs bg-[#c6f600]/15 text-[#c6f600] border border-[#c6f600]/40 font-semibold'
+            : 'thickness-opt flex-1 py-1.5 rounded-lg text-xs bg-white/5 hover:bg-white/10 text-gray-300 font-medium';
+        });
+        showToast(`Bar thickness: ${val}`);
+      });
+    });
+
+    // --- Overlays: Queue Sheet & Side Drawer ---
+    function closeOverlays() {
+      sheetBackdrop.classList.remove('open');
+      queueSheet.classList.remove('open');
+      sideDrawer.classList.remove('open');
+    }
+
+    function openQueueSheet() {
+      closeOverlays();
+      sheetBackdrop.classList.add('open');
+      queueSheet.classList.add('open');
+    }
+
+    function openDrawer() {
+      closeOverlays();
+      sheetBackdrop.classList.add('open');
+      sideDrawer.classList.add('open');
+    }
+
+    headerQueueBtn.addEventListener('click', openQueueSheet);
+    playingNextBtn.addEventListener('click', openQueueSheet);
+    drawerBtn.addEventListener('click', openDrawer);
+    drawerLibraryBtn.addEventListener('click', closePlayer);
+    drawerPlayerBtn.addEventListener('click', openPlayer);
+    sheetBackdrop.addEventListener('click', closeOverlays);
+
+    // Drawer extra items
+    document.getElementById('drawerFoldersBtn').addEventListener('click', () => {
+      closeOverlays();
+      showToast('Folders: Internal Music');
+    });
+    document.getElementById('drawerPlaylistsBtn').addEventListener('click', () => {
+      closeOverlays();
+      const plTab = document.querySelector('.lib-tab[data-tab="Playlists"]');
+      if (plTab) plTab.click();
+    });
+    document.getElementById('drawerRecorderBtn').addEventListener('click', () => {
+      closeOverlays();
+      showToast('Audio Recorder ready');
+    });
+    document.getElementById('drawerScanBtn').addEventListener('click', () => {
+      closeOverlays();
+      renderLibrary();
+      showToast(`Scanned ${tracks.length} tracks`);
+    });
+    document.getElementById('drawerAddFolderBtn').addEventListener('click', triggerAudioUpload);
+    document.getElementById('drawerSettingsToggle').addEventListener('click', () => {
+      document.getElementById('drawerSettingsPanel').classList.toggle('hidden');
+    });
+
+    // Sensitive Swipe Left-to-Right to open drawer, Right-to-Left or Tap Anywhere Outside to close
+    let swipeStartX = null;
+    let swipeStartY = null;
+    let swipeHandled = false;
+    let blockNextClick = false;
+    const appShellEl = document.getElementById('appShell');
+
+    function handleSwipeStart(x, y, target) {
+      if (target && target.closest('.sleek-slider-wrap, .seekbar-wrap, .lib-tab, input')) {
+        swipeStartX = null;
+        return;
+      }
+      swipeStartX = x;
+      swipeStartY = y;
+      swipeHandled = false;
+    }
+
+    function handleSwipeMove(x, y) {
+      if (swipeStartX === null || swipeHandled) return;
+      const dx = x - swipeStartX;
+      const dy = Math.abs(y - swipeStartY);
+      if (Math.abs(dx) > 26 && Math.abs(dx) > dy * 1.15) {
+        if (dx > 0 && !state.playerOpen && !sideDrawer.classList.contains('open')) {
+          swipeHandled = true;
+          blockNextClick = true;
+          setTimeout(() => { blockNextClick = false; }, 250);
+          openDrawer();
+        } else if (dx < 0 && sideDrawer.classList.contains('open')) {
+          swipeHandled = true;
+          blockNextClick = true;
+          setTimeout(() => { blockNextClick = false; }, 250);
+          closeOverlays();
+        }
+      }
+    }
+
+    function handleSwipeEnd() {
+      swipeStartX = null;
+      swipeStartY = null;
+      swipeHandled = false;
+    }
+
+    appShellEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) handleSwipeStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
+    }, { passive: true });
+    appShellEl.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1) handleSwipeMove(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    appShellEl.addEventListener('touchend', handleSwipeEnd, { passive: true });
+
+    appShellEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') handleSwipeStart(e.clientX, e.clientY, e.target);
+    });
+    appShellEl.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch' && e.buttons === 1) handleSwipeMove(e.clientX, e.clientY);
+    });
+    appShellEl.addEventListener('pointerup', handleSwipeEnd);
+    appShellEl.addEventListener('pointercancel', handleSwipeEnd);
+
+    // Prevent accidental song tap right after swiping
+    appShellEl.addEventListener('click', (e) => {
+      if (blockNextClick) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
+
+    // --- Init ---
+    renderSliders();
+    renderReverb();
+    renderTrackInfo();
+    renderSeekbar();
+    renderTransport();
+  </script>
+</body>
+</html>

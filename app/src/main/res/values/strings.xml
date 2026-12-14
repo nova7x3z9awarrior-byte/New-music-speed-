@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">Music Speed</string>
+    <string name="library_title">Library</string>
+    <string name="drawer_title">Music Speed</string>
+    <string name="tempo_label">Tempo</string>
+    <string name="pitch_label">Pitch</string>
+    <string name="reverb_label">Reverb</string>
+    <string name="up_next_queue">Up Next Queue</string>
+    <string name="load_audio">Load Audio</string>
+    <string name="scan_device_library">Scan Device Library</string>
+    <string name="add_music_folder">Add Music Folder</string>
+    <string name="audio_recorder">Audio Recorder</string>
+    <string name="audio_picker">Audio Picker</string>
+    <string name="settings_title">Settings</string>
+    <string name="search_tracks_hint">Search tracks...</string>
+    <string name="clear_action">Clear</string>
+    <string name="no_tracks_title">No audio tracks loaded</string>
+    <string name="no_tracks_subtitle">Scan your device music library, pick audio files, or record audio.</string>
+</resources>

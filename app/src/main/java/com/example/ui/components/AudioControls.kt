@@ -1,0 +1,426 @@
+package com.example.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.ui.theme.BgBar
+import com.example.ui.theme.BgMain
+import com.example.ui.theme.CenterTick
+import com.example.ui.theme.LocalAppAccent
+import com.example.ui.theme.ReverbSwitchBorder
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TrackBg
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Center-origin sleek slider matching .sleek-slider-wrap in the UI specification.
+ * Supports smooth drag & tap, configurable bar thickness (3dp / 5dp / 7dp), center tick at 0.5,
+ * and scale animation on thumb while dragging.
+ */
+@Composable
+fun CenterOriginSleekSlider(
+    fraction: Float,
+    onFractionChange: (Float) -> Unit,
+    trackHeightDp: Float,
+    contentDescriptionText: String,
+    testTagName: String,
+    modifier: Modifier = Modifier
+) {
+    var isDragging by remember { mutableStateOf(false) }
+    val currentOnFractionChange by rememberUpdatedState(onFractionChange)
+
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.18f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "sliderThumbScale"
+    )
+    val accent = LocalAppAccent.current
+    val thumbColor = if (isDragging) accent.hover else accent.primary
+    val clamped = fraction.coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .testTag(testTagName)
+            .semantics { contentDescription = contentDescriptionText }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    currentOnFractionChange((offset.x / w).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        currentOnFractionChange((offset.x / w).coerceIn(0f, 1f))
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        currentOnFractionChange((change.position.x / w).coerceIn(0f, 1f))
+                    },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false }
+                )
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val h = if (isDragging) (trackHeightDp + 1f).dp.toPx() else trackHeightDp.dp.toPx()
+            val cy = size.height / 2f
+            val padX = 8.dp.toPx()
+            val trackW = (size.width - padX * 2f).coerceAtLeast(1f)
+            val corner = CornerRadius(h / 2f, h / 2f)
+
+            // Background track
+            drawRoundRect(
+                color = TrackBg,
+                topLeft = Offset(padX, cy - h / 2f),
+                size = Size(trackW, h),
+                cornerRadius = corner
+            )
+
+            // Center neutral tick (50%)
+            val tickW = 2.dp.toPx()
+            val tickH = 11.dp.toPx()
+            val centerX = padX + trackW * 0.5f
+            drawRoundRect(
+                color = CenterTick,
+                topLeft = Offset(centerX - tickW / 2f, cy - tickH / 2f),
+                size = Size(tickW, tickH),
+                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+            )
+
+            // Center-origin lime fill
+            val thumbX = padX + trackW * clamped
+            val fillLeft = min(centerX, thumbX)
+            val fillWidth = abs(thumbX - centerX)
+            if (fillWidth > 0.5f) {
+                drawRoundRect(
+                    color = accent.primary,
+                    topLeft = Offset(fillLeft, cy - h / 2f),
+                    size = Size(fillWidth, h),
+                    cornerRadius = corner
+                )
+            }
+
+            // Dot thumb with dark border matching --bg-main
+            val outerR = 8.dp.toPx() * thumbScale
+            val borderW = 2.5.dp.toPx()
+            drawCircle(
+                color = BgMain,
+                radius = outerR,
+                center = Offset(thumbX, cy)
+            )
+            drawCircle(
+                color = thumbColor,
+                radius = (outerR - borderW).coerceAtLeast(1f),
+                center = Offset(thumbX, cy)
+            )
+        }
+    }
+}
+
+/**
+ * Audio playback seekbar matching .seekbar-wrap in the UI specification.
+ */
+@Composable
+fun AudioSeekbar(
+    progress: Float,
+    onSeekPreview: (Float) -> Unit,
+    onSeekCommit: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(progress) }
+    val currentOnPreview by rememberUpdatedState(onSeekPreview)
+    val currentOnCommit by rememberUpdatedState(onSeekCommit)
+
+    val displayed = if (isDragging) dragFraction else progress.coerceIn(0f, 1f)
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.18f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "seekThumbScale"
+    )
+    val accent = LocalAppAccent.current
+    val thumbColor = if (isDragging) accent.hover else accent.primary
+
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .testTag("audio_seekbar")
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val f = (offset.x / w).coerceIn(0f, 1f)
+                    currentOnCommit(f)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        dragFraction = (offset.x / w).coerceIn(0f, 1f)
+                        currentOnPreview(dragFraction)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        dragFraction = (change.position.x / w).coerceIn(0f, 1f)
+                        currentOnPreview(dragFraction)
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        currentOnCommit(dragFraction)
+                    },
+                    onDragCancel = { isDragging = false }
+                )
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val h = 6.dp.toPx()
+            val cy = size.height / 2f
+            val padX = 8.dp.toPx()
+            val trackW = (size.width - padX * 2f).coerceAtLeast(1f)
+            val corner = CornerRadius(h / 2f, h / 2f)
+
+            drawRoundRect(
+                color = TrackBg,
+                topLeft = Offset(padX, cy - h / 2f),
+                size = Size(trackW, h),
+                cornerRadius = corner
+            )
+
+            val fillW = trackW * displayed
+            if (fillW > 0.5f) {
+                drawRoundRect(
+                    color = accent.primary,
+                    topLeft = Offset(padX, cy - h / 2f),
+                    size = Size(fillW, h),
+                    cornerRadius = corner
+                )
+            }
+
+            val thumbX = padX + fillW
+            val outerR = 8.dp.toPx() * thumbScale
+            val borderW = 2.5.dp.toPx()
+            drawCircle(
+                color = BgBar,
+                radius = outerR,
+                center = Offset(thumbX, cy)
+            )
+            drawCircle(
+                color = thumbColor,
+                radius = (outerR - borderW).coerceAtLeast(1f),
+                center = Offset(thumbX, cy)
+            )
+        }
+    }
+}
+
+/**
+ * Custom rounded-square Reverb toggle switch matching .reverb-switch (48dp x 28dp, 9dp corner).
+ */
+@Composable
+fun ReverbSquareSwitch(
+    checked: Boolean,
+    onCheckedChange: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = LocalAppAccent.current
+    val bgColor by animateColorAsState(
+        targetValue = if (checked) accent.primary else TrackBg,
+        label = "reverbBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) accent.primary else ReverbSwitchBorder,
+        label = "reverbBorder"
+    )
+    val knobColor by animateColorAsState(
+        targetValue = if (checked) BgMain else TextMuted,
+        label = "reverbKnob"
+    )
+    val knobOffset by animateDpAsState(
+        targetValue = if (checked) 23.dp else 5.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "reverbKnobOffset"
+    )
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .testTag("reverb_toggle_switch")
+            .semantics { contentDescription = "Toggle Reverb" }
+            .clickable(
+                role = Role.Switch,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = 26.dp),
+                onClick = onCheckedChange
+            )
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 48.dp, height = 28.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(bgColor)
+                .border(2.dp, borderColor, RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = knobOffset)
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(knobColor)
+            )
+        }
+    }
+}
+
+/**
+ * Sharp-rounded icon button with 48dp minimum touch target and optional press-and-hold repeat.
+ */
+@Composable
+fun SharpIconButton(
+    onClick: () -> Unit,
+    contentDescriptionText: String,
+    testTagName: String,
+    modifier: Modifier = Modifier,
+    touchSize: Dp = 48.dp,
+    repeatOnHold: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val currentOnClick by rememberUpdatedState(onClick)
+
+    val baseModifier = modifier
+        .size(touchSize)
+        .clip(RoundedCornerShape(10.dp))
+        .testTag(testTagName)
+        .semantics { contentDescription = contentDescriptionText }
+
+    if (repeatOnHold) {
+        Box(
+            modifier = baseModifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    currentOnClick()
+                    val job = scope.launch {
+                        delay(360L)
+                        while (true) {
+                            currentOnClick()
+                            delay(65L)
+                        }
+                    }
+                    try {
+                        do {
+                            val event = awaitPointerEvent()
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        job.cancel()
+                    }
+                }
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+        }
+    } else {
+        Box(
+            modifier = baseModifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = true, color = Color.White),
+                onClick = onClick
+            ),
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * Album artwork thumbnail with smooth Coil async loading and branded MusicNote fallback.
+ */
+@Composable
+fun TrackArtworkBox(
+    albumArtUri: String?,
+    iconTint: Color,
+    boxSize: Dp,
+    cornerRadius: Dp = 12.dp,
+    iconSize: Dp = 20.dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(boxSize)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(com.example.ui.theme.SurfaceIcon),
+        contentAlignment = Alignment.Center
+    ) {
+        MusicNoteBoxIcon(color = iconTint, size = iconSize)
+        if (!albumArtUri.isNullOrBlank()) {
+            coil.compose.AsyncImage(
+                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                    .data(albumArtUri)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
