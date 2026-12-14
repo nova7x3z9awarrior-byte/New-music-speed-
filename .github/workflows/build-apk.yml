@@ -29,6 +29,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK packages
         run: |
@@ -44,15 +46,15 @@ jobs:
           STORE_PASSWORD="$(openssl rand -hex 24)"
           KEY_PASSWORD="$(openssl rand -hex 24)"
           KEYSTORE_PATH="$RUNNER_TEMP/music-speed-temporary-upload.jks"
-          keytool -genkeypair -v \
-            -keystore "$KEYSTORE_PATH" \
-            -storetype JKS \
-            -storepass "$STORE_PASSWORD" \
-            -keypass "$KEY_PASSWORD" \
-            -alias upload \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
+          keytool -genkeypair -v \\
+            -keystore "$KEYSTORE_PATH" \\
+            -storetype JKS \\
+            -storepass "$STORE_PASSWORD" \\
+            -keypass "$KEY_PASSWORD" \\
+            -alias upload \\
+            -keyalg RSA \\
+            -keysize 2048 \\
+            -validity 10000 \\
             -dname "CN=Temporary Music Speed Build, OU=Android, O=Temporary, L=NA, S=NA, C=US"
           {
             echo "KEYSTORE_PATH=$KEYSTORE_PATH"
