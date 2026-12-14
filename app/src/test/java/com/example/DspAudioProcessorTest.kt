@@ -230,5 +230,107 @@ class DspAudioProcessorTest {
         assertEquals("Mono reverb must preserve sample count", 4096, out.size)
         assertTrue("Mono reverb output must be non-silent", out.any { abs(it.toInt()) > 100 })
     }
+
+    @Test
+    fun phaseLockedVocoder_maintainsPitchFrequencyAndSmoothEnvelopeWithoutFlutter() {
+        val sampleRate = 44100
+        val inputFrames = sampleRate // 1.0s
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val chunkSizeFrames = 2048
+
+        // Test 1: Pitch down -12st (440Hz -> ~220Hz) at 100% tempo
+        val procDown = NaturalTimePitchAudioProcessor()
+        procDown.configure(format)
+        procDown.flush()
+        procDown.setQualityMode(DspQualityMode.SMOOTH_LOW_END)
+        procDown.setTempo(1.0f)
+        procDown.setPitchSemitones(-12.0f)
+
+        val input440 = generateStereoSinePcm16(sampleRate, inputFrames, freqHz = 440.0)
+        val outDown = mutableListOf<Short>()
+        while (input440.hasRemaining()) {
+            val bytes = minOf(input440.remaining(), chunkSizeFrames * 4)
+            val slice = input440.slice().order(ByteOrder.nativeOrder())
+            slice.limit(bytes)
+            input440.position(input440.position() + bytes)
+            procDown.queueInput(slice)
+            outDown.addAll(drainProcessor(procDown))
+        }
+        procDown.queueEndOfStream()
+        outDown.addAll(drainProcessor(procDown))
+
+        val totalOutFrames = outDown.size / 2
+        val midStart = totalOutFrames / 4
+        val midEnd = (totalOutFrames * 3) / 4
+
+        // Estimate fundamental via positive zero crossings on L channel in steady state
+        var zeroCrossings = 0
+        for (f in midStart until midEnd) {
+            val prev = outDown[(f - 1) * 2].toInt()
+            val curr = outDown[f * 2].toInt()
+            if (prev <= 0 && curr > 0) zeroCrossings++
+        }
+        val estFreqHz = zeroCrossings.toDouble() * sampleRate / (midEnd - midStart)
+        assertTrue("Expected ~220Hz for -12st from 440Hz, got $estFreqHz Hz", estFreqHz in 210.0..230.0)
+
+        // Verify steady-state envelope has zero WSOLA 30Hz amplitude flutter (block RMS variation < 6%)
+        val blockFrames = 1024
+        val blockRmsList = mutableListOf<Double>()
+        var f = midStart
+        while (f + blockFrames <= midEnd) {
+            var sumSq = 0.0
+            for (k in 0 until blockFrames) {
+                val s = outDown[(f + k) * 2] / 32768.0
+                sumSq += s * s
+            }
+            blockRmsList.add(kotlin.math.sqrt(sumSq / blockFrames))
+            f += blockFrames
+        }
+        val minRms = blockRmsList.minOrNull() ?: 0.0
+        val maxRms = blockRmsList.maxOrNull() ?: 0.0
+        val avgRms = blockRmsList.average()
+        assertTrue("Expected clean audible RMS (> 0.25), got $avgRms", avgRms > 0.25)
+        val rippleRatio = (maxRms - minRms) / avgRms
+        assertTrue("Expected smooth envelope without flutter (< 0.05), got $rippleRatio", rippleRatio < 0.05)
+
+        // Test 2: Tempo down 65% in HIGH_PRECISION keeps exact frequency & stereo balance
+        val procSlow = NaturalTimePitchAudioProcessor()
+        procSlow.configure(format)
+        procSlow.flush()
+        procSlow.setQualityMode(DspQualityMode.HIGH_PRECISION)
+        procSlow.setTempo(0.65f)
+        procSlow.setPitchSemitones(0.0f)
+
+        val input330 = generateStereoSinePcm16(sampleRate, inputFrames, freqHz = 330.0)
+        val outSlow = mutableListOf<Short>()
+        while (input330.hasRemaining()) {
+            val bytes = minOf(input330.remaining(), chunkSizeFrames * 4)
+            val slice = input330.slice().order(ByteOrder.nativeOrder())
+            slice.limit(bytes)
+            input330.position(input330.position() + bytes)
+            procSlow.queueInput(slice)
+            outSlow.addAll(drainProcessor(procSlow))
+        }
+        procSlow.queueEndOfStream()
+        outSlow.addAll(drainProcessor(procSlow))
+
+        val slowFrames = outSlow.size / 2
+        val sMidStart = slowFrames / 4
+        val sMidEnd = (slowFrames * 3) / 4
+        var slowCrossings = 0
+        var stereoDiffSq = 0.0
+        for (i in sMidStart until sMidEnd) {
+            val prev = outSlow[(i - 1) * 2].toInt()
+            val currL = outSlow[i * 2].toInt()
+            val currR = outSlow[i * 2 + 1].toInt()
+            if (prev <= 0 && currL > 0) slowCrossings++
+            val d = (currL - currR) / 32768.0
+            stereoDiffSq += d * d
+        }
+        val slowFreq = slowCrossings.toDouble() * sampleRate / (sMidEnd - sMidStart)
+        val stereoDriftRms = kotlin.math.sqrt(stereoDiffSq / (sMidEnd - sMidStart))
+        assertTrue("Expected ~330Hz when slowing to 65%, got $slowFreq Hz", slowFreq in 320.0..340.0)
+        assertTrue("Expected stereo phase coherence (L-R drift < 0.01), got $stereoDriftRms", stereoDriftRms < 0.01)
+    }
 }
 

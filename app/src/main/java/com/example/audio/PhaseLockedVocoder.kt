@@ -1,0 +1,674 @@
+package com.example.audio
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Reassigned Zero-Phase Peak-Locked Stereo Phase Vocoder.
+ *
+ * Key properties for natural, non-robotic, vibration-free polyphonic music stretching:
+ * - Zero-phase (fftshift) Hann analysis & synthesis with exact COLA weight normalization
+ *   (eliminates WSOLA ~30Hz grain-jump flutter/vibrations and maintains constant 0dB gain
+ *   even when changing quality mode live).
+ * - Derivative-window (dw/dt) instantaneous frequency reassignment at every peak
+ *   (exact frequency tracking at any stretch ratio from 0.125x to 8.0x with zero hop-pairing drift).
+ * - Joint stereo power peak detection + valley-to-valley basin partitioning + rigid peak phase locking
+ *   with inter-channel stereo pan/ITD coherence (eliminates underwater phasiness and stereo swirl).
+ * - Multi-cue half-wave spectral flux transient detection with refractory phase reset
+ *   (preserves crisp drum & percussive attacks without smearing or slapback double-hits).
+ * - High-frequency non-tonal stochastic phase smoothing (eliminates metallic ringing on cymbals/air).
+ */
+internal class PhaseLockedVocoder(
+    val sampleRate: Int,
+    val channels: Int
+) {
+    val fftSize: Int = when {
+        sampleRate <= 24000 -> 1024
+        sampleRate <= 52000 -> 2048
+        else -> 4096
+    }
+    private val halfN: Int = fftSize ushr 1
+    private val fft = Radix2Fft(fftSize)
+
+    private val hannWin = FloatArray(fftSize)
+    private val derivWin = FloatArray(fftSize)
+
+    private val binOmega: Float = (2.0 * PI / fftSize).toFloat()
+    private val maxFreqDev: Float = 1.65f * binOmega
+    private val minFluxBin: Int = ((140.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, halfN / 4)
+    private val noiseStartBin: Int = ((3500.0 * fftSize) / sampleRate).roundToInt().coerceIn(8, halfN - 4)
+
+    // Interleaved float input ring (padded initially with halfN zeros so window 0 centers on sample 0)
+    private var inData = FloatArray(max(32768, fftSize * 12) * channels)
+    private var inFrames: Int = 0
+    private var nominalPos: Double = 0.0
+    private var eosFedTail: Boolean = false
+
+    // Interleaved float synthesis overlap-add ring + per-frame COLA weight ring
+    private var olaData = FloatArray(max(32768, fftSize * 12) * channels)
+    private var olaWeight = FloatArray(max(32768, fftSize * 12))
+    private var olaWritePos: Int = 0
+    private var olaAvailableEnd: Int = 0
+    private var initialPadToSkip: Int = halfN
+
+    // Preallocated FFT & spectral buffers (zero allocations in steady-state processing)
+    private val fftRe0 = FloatArray(fftSize)
+    private val fftIm0 = FloatArray(fftSize)
+    private val fftRe1 = FloatArray(fftSize)
+    private val fftIm1 = FloatArray(fftSize)
+
+    private val specLRe = FloatArray(halfN + 1)
+    private val specLIm = FloatArray(halfN + 1)
+    private val specRRe = FloatArray(halfN + 1)
+    private val specRIm = FloatArray(halfN + 1)
+    private val derivLRe = FloatArray(halfN + 1)
+    private val derivLIm = FloatArray(halfN + 1)
+    private val derivRRe = FloatArray(halfN + 1)
+    private val derivRIm = FloatArray(halfN + 1)
+
+    private val outLRe = FloatArray(halfN + 1)
+    private val outLIm = FloatArray(halfN + 1)
+    private val outRRe = FloatArray(halfN + 1)
+    private val outRIm = FloatArray(halfN + 1)
+
+    private val prevSynthLRe = FloatArray(halfN + 1)
+    private val prevSynthLIm = FloatArray(halfN + 1)
+    private val prevSynthRRe = FloatArray(halfN + 1)
+    private val prevSynthRIm = FloatArray(halfN + 1)
+
+    private val power = FloatArray(halfN + 1)
+    private val prevPower = FloatArray(halfN + 1)
+    private val mag = FloatArray(halfN + 1)
+    private val prevMag = FloatArray(halfN + 1)
+
+    private val peakBins = IntArray(halfN + 1)
+    private val peakCountMax = halfN + 1
+
+    private var hasPrevFrame = false
+    private var avgFlux = 0.15f
+    private var framesSinceTransient = 10
+    private var prngState: Int = 0x5A17_93F1
+
+    init {
+        val twoPiOverN = 2.0 * PI / fftSize.toDouble()
+        val piOverN = PI / fftSize.toDouble()
+        for (i in 0 until fftSize) {
+            hannWin[i] = (0.5 * (1.0 - cos(twoPiOverN * i))).toFloat()
+            derivWin[i] = (piOverN * sin(twoPiOverN * i)).toFloat()
+        }
+        reset()
+    }
+
+    fun reset() {
+        inFrames = halfN
+        val padSamples = halfN * channels
+        if (inData.size < padSamples) {
+            inData = FloatArray(padSamples * 2)
+        }
+        inData.fill(0f, 0, padSamples)
+        nominalPos = 0.0
+        eosFedTail = false
+
+        olaData.fill(0f)
+        olaWeight.fill(0f)
+        olaWritePos = 0
+        olaAvailableEnd = 0
+        initialPadToSkip = halfN
+
+        prevSynthLRe.fill(0f)
+        prevSynthLIm.fill(0f)
+        prevSynthRRe.fill(0f)
+        prevSynthRIm.fill(0f)
+        prevPower.fill(0f)
+        prevMag.fill(0f)
+        hasPrevFrame = false
+        avgFlux = 0.15f
+        framesSinceTransient = 10
+    }
+
+    fun hasBufferedState(): Boolean {
+        return inFrames > halfN || olaAvailableEnd > 0
+    }
+
+    fun appendInputFrames(srcInterleaved: FloatArray, frameCount: Int) {
+        if (frameCount <= 0) return
+        ensureInCapacity(inFrames + frameCount + fftSize)
+        System.arraycopy(srcInterleaved, 0, inData, inFrames * channels, frameCount * channels)
+        inFrames += frameCount
+    }
+
+    /**
+     * Synthesizes time-stretched audio into [dstInterleaved] and returns the number of frames written.
+     */
+    fun process(
+        stretchRatio: Double,
+        qualityMode: DspQualityMode,
+        endOfStream: Boolean,
+        dstInterleaved: FloatArray,
+        dstOffsetFrames: Int,
+        maxOutFrames: Int
+    ): Int {
+        val hopSynth = if (qualityMode == DspQualityMode.HIGH_PRECISION) fftSize ushr 3 else fftSize ushr 2
+        val stretchAmount = min(1f, (abs(stretchRatio - 1.0) * 4.0).toFloat())
+
+        if (endOfStream && !eosFedTail) {
+            val tailPad = halfN + 2
+            ensureInCapacity(inFrames + tailPad)
+            inData.fill(0f, inFrames * channels, (inFrames + tailPad) * channels)
+            inFrames += tailPad
+            eosFedTail = true
+        }
+
+        var written = 0
+
+        while (written < maxOutFrames) {
+            val effectiveEndPos = if (endOfStream) (inFrames - fftSize) else (inFrames - fftSize - 2)
+            val noMoreHops = nominalPos.roundToInt() > effectiveEndPos
+            val ready = if (endOfStream && noMoreHops) olaAvailableEnd else olaWritePos
+
+            if (ready > 0) {
+                if (initialPadToSkip > 0) {
+                    val toSkip = min(initialPadToSkip, ready)
+                    shiftOlaBuffer(toSkip)
+                    initialPadToSkip -= toSkip
+                    continue
+                }
+                val toEmit = min(ready, maxOutFrames - written)
+                emitFromOla(dstInterleaved, (dstOffsetFrames + written) * channels, toEmit)
+                shiftOlaBuffer(toEmit)
+                written += toEmit
+                if (written >= maxOutFrames) break
+            }
+
+            if (noMoreHops) {
+                break
+            }
+
+            val anaStart = nominalPos.roundToInt()
+            synthesizeHop(anaStart, hopSynth, stretchAmount)
+            nominalPos += hopSynth * stretchRatio
+
+            // Periodically compact consumed input history
+            val safeKeepFrom = anaStart - halfN - 16
+            if (safeKeepFrom > fftSize * 4) {
+                val remaining = inFrames - safeKeepFrom
+                if (remaining > 0) {
+                    System.arraycopy(inData, safeKeepFrom * channels, inData, 0, remaining * channels)
+                }
+                inFrames = max(0, remaining)
+                nominalPos -= safeKeepFrom
+            }
+        }
+
+        return written
+    }
+
+    /**
+     * Estimates how many additional output frames are expected from currently buffered input.
+     */
+    fun remainingReadableInputFrames(): Int = max(0, inFrames - halfN)
+
+    private fun synthesizeHop(anaStart: Int, hopSynth: Int, stretchAmount: Float) {
+        val n = fftSize
+        val hN = halfN
+        val c = channels
+        val hw = hannWin
+        val dw = derivWin
+        val inp = inData
+
+        // 1. Load analysis windows in zero-phase (fftshift) order & run FFT
+        if (c == 1) {
+            for (i in 0 until hN) {
+                val x1 = inp[anaStart + hN + i]
+                val x0 = inp[anaStart + i]
+                fftRe0[i] = x1 * hw[hN + i]
+                fftIm0[i] = x1 * dw[hN + i]
+                fftRe0[hN + i] = x0 * hw[i]
+                fftIm0[hN + i] = x0 * dw[i]
+            }
+            fft.forward(fftRe0, fftIm0)
+            fft.unpackTwoReal(fftRe0, fftIm0, specLRe, specLIm, derivLRe, derivLIm)
+        } else {
+            val base0 = anaStart * c
+            val base1 = (anaStart + hN) * c
+            for (i in 0 until hN) {
+                val idx1 = base1 + i * c
+                val idx0 = base0 + i * c
+                val l1 = inp[idx1]
+                val r1 = inp[idx1 + 1]
+                val l0 = inp[idx0]
+                val r0 = inp[idx0 + 1]
+
+                val hw1 = hw[hN + i]
+                val dw1 = dw[hN + i]
+                val hw0 = hw[i]
+                val dw0 = dw[i]
+
+                fftRe0[i] = l1 * hw1
+                fftIm0[i] = l1 * dw1
+                fftRe0[hN + i] = l0 * hw0
+                fftIm0[hN + i] = l0 * dw0
+
+                fftRe1[i] = r1 * hw1
+                fftIm1[i] = r1 * dw1
+                fftRe1[hN + i] = r0 * hw0
+                fftIm1[hN + i] = r0 * dw0
+            }
+            fft.forward(fftRe0, fftIm0)
+            fft.forward(fftRe1, fftIm1)
+            fft.unpackTwoReal(fftRe0, fftIm0, specLRe, specLIm, derivLRe, derivLIm)
+            fft.unpackTwoReal(fftRe1, fftIm1, specRRe, specRIm, derivRRe, derivRIm)
+        }
+
+        // 2. Joint stereo power, magnitude, and half-wave spectral flux
+        var framePower = 0f
+        var fluxSum = 0f
+        var magSum = 0f
+        if (c == 1) {
+            for (k in 0..hN) {
+                val lr = specLRe[k]; val li = specLIm[k]
+                val p = lr * lr + li * li
+                power[k] = p
+                framePower += p
+                val m = sqrt(p)
+                mag[k] = m
+                if (k >= minFluxBin) {
+                    val diff = m - prevMag[k]
+                    if (diff > 0f) fluxSum += diff
+                    magSum += m
+                }
+            }
+        } else {
+            for (k in 0..hN) {
+                val lr = specLRe[k]; val li = specLIm[k]
+                val rr = specRRe[k]; val ri = specRIm[k]
+                val p = lr * lr + li * li + rr * rr + ri * ri
+                power[k] = p
+                framePower += p
+                val m = sqrt(p)
+                mag[k] = m
+                if (k >= minFluxBin) {
+                    val diff = m - prevMag[k]
+                    if (diff > 0f) fluxSum += diff
+                    magSum += m
+                }
+            }
+        }
+
+        // Silent frame fast path
+        if (framePower < 1e-12f) {
+            ensureOlaCapacity(olaWritePos + n)
+            for (i in 0 until n) {
+                olaWeight[olaWritePos + i] += hw[i] * hw[i]
+            }
+            System.arraycopy(mag, 0, prevMag, 0, hN + 1)
+            System.arraycopy(power, 0, prevPower, 0, hN + 1)
+            hasPrevFrame = false
+            framesSinceTransient++
+            advanceOlaWritePos(hopSynth)
+            return
+        }
+
+        val normFlux = fluxSum / (magSum + 1e-6f)
+        val isTransient = !hasPrevFrame ||
+            (normFlux > max(0.28f, 2.35f * avgFlux) && framesSinceTransient >= 4)
+        avgFlux = avgFlux * 0.88f + normFlux * 0.12f
+
+        if (isTransient) {
+            // Transient phase reset: preserve 100% original attack alignment across all bins
+            System.arraycopy(specLRe, 0, outLRe, 0, hN + 1)
+            System.arraycopy(specLIm, 0, outLIm, 0, hN + 1)
+            if (c >= 2) {
+                System.arraycopy(specRRe, 0, outRRe, 0, hN + 1)
+                System.arraycopy(specRIm, 0, outRIm, 0, hN + 1)
+            }
+            framesSinceTransient = 0
+        } else {
+            framesSinceTransient++
+            applyPeakLockedPhaseVocoder(hopSynth, stretchAmount, framePower)
+        }
+
+        // Save synthesized spectrum & stats for next hop's phase tracking
+        System.arraycopy(outLRe, 0, prevSynthLRe, 0, hN + 1)
+        System.arraycopy(outLIm, 0, prevSynthLIm, 0, hN + 1)
+        if (c >= 2) {
+            System.arraycopy(outRRe, 0, prevSynthRRe, 0, hN + 1)
+            System.arraycopy(outRIm, 0, prevSynthRIm, 0, hN + 1)
+        }
+        System.arraycopy(power, 0, prevPower, 0, hN + 1)
+        System.arraycopy(mag, 0, prevMag, 0, hN + 1)
+        hasPrevFrame = true
+
+        // 3. Pack stereo/mono spectra into ONE IFFT, un-fftshift, and overlap-add
+        if (c == 1) {
+            fft.packOneReal(outLRe, outLIm, fftRe0, fftIm0)
+            fft.inverseUnnormalized(fftRe0, fftIm0)
+            ensureOlaCapacity(olaWritePos + n)
+            val invN = 1f / n.toFloat()
+            for (i in 0 until hN) {
+                val w0 = hw[i] * invN
+                val w1 = hw[hN + i] * invN
+                val p0 = olaWritePos + i
+                val p1 = olaWritePos + hN + i
+                olaData[p0] += fftRe0[hN + i] * w0
+                olaWeight[p0] += hw[i] * hw[i]
+                olaData[p1] += fftRe0[i] * w1
+                olaWeight[p1] += hw[hN + i] * hw[hN + i]
+            }
+        } else {
+            fft.packTwoReal(outLRe, outLIm, outRRe, outRIm, fftRe0, fftIm0)
+            fft.inverseUnnormalized(fftRe0, fftIm0)
+            ensureOlaCapacity(olaWritePos + n)
+            val invN = 1f / n.toFloat()
+            val wp = olaWritePos
+            for (i in 0 until hN) {
+                val w0 = hw[i] * invN
+                val w1 = hw[hN + i] * invN
+                val f0 = wp + i
+                val f1 = wp + hN + i
+                val d0 = f0 * c
+                val d1 = f1 * c
+
+                val l0 = fftRe0[hN + i] * w0
+                val r0 = fftIm0[hN + i] * w0
+                olaData[d0] += l0
+                olaData[d0 + 1] += r0
+                if (c > 2) {
+                    val mid0 = (l0 + r0) * 0.5f
+                    for (ex in 2 until c) olaData[d0 + ex] += mid0
+                }
+                olaWeight[f0] += hw[i] * hw[i]
+
+                val l1 = fftRe0[i] * w1
+                val r1 = fftIm0[i] * w1
+                olaData[d1] += l1
+                olaData[d1 + 1] += r1
+                if (c > 2) {
+                    val mid1 = (l1 + r1) * 0.5f
+                    for (ex in 2 until c) olaData[d1 + ex] += mid1
+                }
+                olaWeight[f1] += hw[hN + i] * hw[hN + i]
+            }
+        }
+
+        advanceOlaWritePos(hopSynth)
+    }
+
+    private fun applyPeakLockedPhaseVocoder(
+        hopSynth: Int,
+        stretchAmount: Float,
+        framePower: Float
+    ) {
+        val hN = halfN
+        val c = channels
+        val pow = power
+        val pFloor = framePower * 1e-10f
+
+        // DC and Nyquist stay purely real
+        outLRe[0] = specLRe[0]
+        outLIm[0] = 0f
+        outLRe[hN] = specLRe[hN]
+        outLIm[hN] = 0f
+        if (c >= 2) {
+            outRRe[0] = specRRe[0]
+            outRIm[0] = 0f
+            outRRe[hN] = specRRe[hN]
+            outRIm[hN] = 0f
+        }
+
+        // Collect local spectral peaks with shallow-valley lobe merging
+        var rawCount = 0
+        for (k in 1 until hN) {
+            val pk = pow[k]
+            if (pk > pFloor && pk >= pow[k - 1] && pk > pow[k + 1]) {
+                if (rawCount > 0) {
+                    val prevP = peakBins[rawCount - 1]
+                    var valley = pk
+                    for (v in (prevP + 1) until k) {
+                        if (pow[v] < valley) valley = pow[v]
+                    }
+                    // If valley isn't deep enough, both belong to one broadened vibrato harmonic lobe
+                    if (valley > 0.62f * min(pow[prevP], pk)) {
+                        if (pk > pow[prevP]) {
+                            peakBins[rawCount - 1] = k
+                        }
+                        continue
+                    }
+                }
+                if (rawCount < peakCountMax) {
+                    peakBins[rawCount++] = k
+                }
+            }
+        }
+
+        if (rawCount == 0) {
+            System.arraycopy(specLRe, 1, outLRe, 1, hN - 1)
+            System.arraycopy(specLIm, 1, outLIm, 1, hN - 1)
+            if (c >= 2) {
+                System.arraycopy(specRRe, 1, outRRe, 1, hN - 1)
+                System.arraycopy(specRIm, 1, outRIm, 1, hN - 1)
+            }
+            return
+        }
+
+        var basinStart = 1
+        for (idx in 0 until rawCount) {
+            val p = peakBins[idx]
+            val basinEnd = if (idx + 1 < rawCount) {
+                val nextP = peakBins[idx + 1]
+                var minBin = p
+                var minVal = pow[p]
+                for (v in (p + 1) until nextP) {
+                    if (pow[v] < minVal) {
+                        minVal = pow[v]
+                        minBin = v
+                    }
+                }
+                minBin.coerceIn(p, nextP - 1)
+            } else {
+                hN - 1
+            }
+
+            // Reassigned true angular frequency from derivative window X_w'
+            val pk = pow[p]
+            val lReP = specLRe[p]
+            val lImP = specLIm[p]
+            val crossIm = if (c == 1) {
+                derivLIm[p] * lReP - derivLRe[p] * lImP
+            } else {
+                (derivLIm[p] * lReP - derivLRe[p] * lImP) +
+                    (derivRIm[p] * specRRe[p] - derivRRe[p] * specRIm[p])
+            }
+            val deltaOmega = (-crossIm / (pk + 1e-24f)).coerceIn(-maxFreqDev, maxFreqDev)
+            val omegaTrue = p * binOmega + deltaOmega
+
+            // Track peak center +/-1 bin across vibrato/pitch-bends without losing lock
+            var prevBin = p
+            var bestPrevP = prevPower[p]
+            if (p > 1 && prevPower[p - 1] > 1.35f * bestPrevP) {
+                bestPrevP = prevPower[p - 1]
+                prevBin = p - 1
+            }
+            if (p + 1 < hN && prevPower[p + 1] > 1.35f * bestPrevP) {
+                prevBin = p + 1
+            }
+
+            // High-frequency low-prominence stochastic shimmer (prevents metallic vocoder ringing on noise/cymbals)
+            var noiseJitter = 0f
+            if (p > noiseStartBin && stretchAmount > 0.05f) {
+                val edgeVal = 0.5f * (pow[basinStart] + pow[basinEnd])
+                val prom = pk / (edgeVal + 1e-24f)
+                if (prom < 2.2f) {
+                    val noiseWeight = ((2.2f - prom) / 1.2f).coerceIn(0f, 1f) * stretchAmount * 0.50f
+                    noiseJitter = nextRandomSigned() * PI.toFloat() * noiseWeight
+                }
+            }
+
+            val phaseAdvance = hopSynth * omegaTrue
+            val anaPhaseL = atan2(lImP, lReP)
+            val prevLRe = prevSynthLRe[prevBin]
+            val prevLIm = prevSynthLIm[prevBin]
+            val newSynthL = if (prevLRe * prevLRe + prevLIm * prevLIm > 1e-24f) {
+                atan2(prevLIm, prevLRe) + phaseAdvance + noiseJitter
+            } else {
+                anaPhaseL
+            }
+            val rotL = newSynthL - anaPhaseL
+            val cosL = cos(rotL)
+            val sinL = sin(rotL)
+
+            if (c == 1) {
+                for (k in basinStart..basinEnd) {
+                    val r = specLRe[k]
+                    val im = specLIm[k]
+                    outLRe[k] = r * cosL - im * sinL
+                    outLIm[k] = r * sinL + im * cosL
+                }
+            } else {
+                val rReP = specRRe[p]
+                val rImP = specRIm[p]
+                val anaPhaseR = atan2(rImP, rReP)
+                val prevRRe = prevSynthRRe[prevBin]
+                val prevRIm = prevSynthRIm[prevBin]
+                val rawSynthR = if (prevRRe * prevRRe + prevRIm * prevRIm > 1e-24f) {
+                    atan2(prevRIm, prevRRe) + phaseAdvance + noiseJitter
+                } else {
+                    anaPhaseR
+                }
+
+                // Inter-channel stereo phase coherence lock
+                val powL = lReP * lReP + lImP * lImP
+                val powR = rReP * rReP + rImP * rImP
+                val newSynthR = if (min(powL, powR) > 0.04f * pk) {
+                    val targetDiff = wrapPhase(anaPhaseR - anaPhaseL)
+                    val curDiff = wrapPhase(rawSynthR - newSynthL)
+                    newSynthL + curDiff + 0.12f * wrapPhase(targetDiff - curDiff)
+                } else {
+                    rawSynthR
+                }
+
+                val rotR = newSynthR - anaPhaseR
+                val cosR = cos(rotR)
+                val sinR = sin(rotR)
+
+                for (k in basinStart..basinEnd) {
+                    val lr = specLRe[k]; val li = specLIm[k]
+                    outLRe[k] = lr * cosL - li * sinL
+                    outLIm[k] = lr * sinL + li * cosL
+
+                    val rr = specRRe[k]; val ri = specRIm[k]
+                    outRRe[k] = rr * cosR - ri * sinR
+                    outRIm[k] = rr * sinR + ri * cosR
+                }
+            }
+
+            basinStart = basinEnd + 1
+        }
+    }
+
+    private fun wrapPhase(angle: Float): Float {
+        var a = angle
+        val twoPi = (2.0 * PI).toFloat()
+        val piF = PI.toFloat()
+        while (a > piF) a -= twoPi
+        while (a < -piF) a += twoPi
+        return a
+    }
+
+    private fun nextRandomSigned(): Float {
+        var x = prngState
+        x = x xor (x shl 13)
+        x = x xor (x ushr 17)
+        x = x xor (x shl 5)
+        prngState = x
+        return (x ushr 8) * (1f / 8388608f) - 1f
+    }
+
+    private fun advanceOlaWritePos(hopSynth: Int) {
+        val grainEnd = olaWritePos + fftSize
+        if (grainEnd > olaAvailableEnd) {
+            olaAvailableEnd = grainEnd
+        }
+        olaWritePos += hopSynth
+    }
+
+    private fun emitFromOla(dstInterleaved: FloatArray, dstSampleOffset: Int, frameCount: Int) {
+        val c = channels
+        val ola = olaData
+        val weights = olaWeight
+        if (c == 1) {
+            for (i in 0 until frameCount) {
+                val w = weights[i]
+                dstInterleaved[dstSampleOffset + i] = if (w > 0.08f) ola[i] / w else ola[i]
+            }
+        } else if (c == 2) {
+            var dIdx = dstSampleOffset
+            var sIdx = 0
+            for (i in 0 until frameCount) {
+                val w = weights[i]
+                if (w > 0.08f) {
+                    val invW = 1f / w
+                    dstInterleaved[dIdx] = ola[sIdx] * invW
+                    dstInterleaved[dIdx + 1] = ola[sIdx + 1] * invW
+                } else {
+                    dstInterleaved[dIdx] = ola[sIdx]
+                    dstInterleaved[dIdx + 1] = ola[sIdx + 1]
+                }
+                sIdx += 2
+                dIdx += 2
+            }
+        } else {
+            var dIdx = dstSampleOffset
+            var sIdx = 0
+            for (i in 0 until frameCount) {
+                val w = weights[i]
+                val invW = if (w > 0.08f) 1f / w else 1f
+                for (ch in 0 until c) {
+                    dstInterleaved[dIdx + ch] = ola[sIdx + ch] * invW
+                }
+                sIdx += c
+                dIdx += c
+            }
+        }
+    }
+
+    private fun shiftOlaBuffer(framesToShift: Int) {
+        if (framesToShift <= 0) return
+        val c = channels
+        val totalValid = max(olaAvailableEnd, olaWritePos + fftSize)
+        val remaining = (totalValid - framesToShift).coerceAtLeast(0)
+        if (remaining > 0) {
+            System.arraycopy(olaData, framesToShift * c, olaData, 0, remaining * c)
+            System.arraycopy(olaWeight, framesToShift, olaWeight, 0, remaining)
+        }
+        val zeroFrom = remaining
+        val zeroEnd = min(olaWeight.size, totalValid + framesToShift)
+        if (zeroEnd > zeroFrom) {
+            olaData.fill(0f, zeroFrom * c, min(olaData.size, zeroEnd * c))
+            olaWeight.fill(0f, zeroFrom, zeroEnd)
+        }
+        olaWritePos = max(0, olaWritePos - framesToShift)
+        olaAvailableEnd = max(0, olaAvailableEnd - framesToShift)
+    }
+
+    private fun ensureInCapacity(requiredFrames: Int) {
+        val needed = requiredFrames * channels
+        if (needed <= inData.size) return
+        val newCap = max(needed, inData.size * 2)
+        inData = inData.copyOf(newCap)
+    }
+
+    private fun ensureOlaCapacity(requiredFrames: Int) {
+        if (requiredFrames <= olaWeight.size) return
+        val newFrames = max(requiredFrames, olaWeight.size * 2)
+        olaData = olaData.copyOf(newFrames * channels)
+        olaWeight = olaWeight.copyOf(newFrames)
+    }
+}

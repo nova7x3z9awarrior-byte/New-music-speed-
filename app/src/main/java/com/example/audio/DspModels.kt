@@ -50,11 +50,11 @@ enum class ReverbPreset(
 enum class DspQualityMode(val label: String, val subtitle: String) {
     SMOOTH_LOW_END(
         label = "Balanced (Low-End Smooth)",
-        subtitle = "Fast decimated WSOLA correlation for zero stutter"
+        subtitle = "Phase-locked spectral stretching (75% overlap) for smooth, low-CPU playback"
     ),
     HIGH_PRECISION(
         label = "Studio High Precision",
-        subtitle = "Full-resolution waveform alignment for maximum clarity"
+        subtitle = "Ultra-dense 87.5% overlap spectral phase locking for maximum clarity"
     );
 
     companion object {

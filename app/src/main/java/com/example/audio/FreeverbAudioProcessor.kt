@@ -6,19 +6,22 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Stereo Schroeder-Moorer (Freeverb) algorithmic reverb AudioProcessor.
+ * Enhanced Stereo Schroeder-Moorer (Freeverb) algorithmic reverb AudioProcessor.
  *
- * Optimizations:
+ * Studio upgrades:
  * - Zero-CPU bit-exact bypass when disabled
- * - Dedicated mono fast path (half the filter banks on mono tracks)
- * - Bulk ShortBuffer/FloatBuffer I/O with pre-allocated scratch arrays
- * - Natural tail drain on end-of-stream so reverb rings out smoothly
+ * - Preset-matched stereo pre-delay (8–24ms) so dry vocals & drums punch cleanly in front of the wash
+ * - True stereo cross-fed comb banks (preserves panning & stereo width inside the virtual room)
+ * - Analog warmth output low-pass (~7.5 kHz) on wet reflections to prevent digital fizz
+ * - Dedicated mono fast path & TPDF dither on 16-bit PCM output
  */
 @OptIn(UnstableApi::class)
 class FreeverbAudioProcessor : BaseAudioProcessor() {
@@ -41,6 +44,15 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     private var currentDamp2 = 0.6f
     private var hasDirtyLines = false
 
+    private var preDelayL = FloatArray(0)
+    private var preDelayR = FloatArray(0)
+    private var preDelayWriteIdx = 0
+    private var preDelayLen = 1
+
+    private var wetWarmCoeff = 0.6f
+    private var wetWarmStateL = 0f
+    private var wetWarmStateR = 0f
+
     private var combsL = Array(8) { FloatArray(0) }
     private var combsR = Array(8) { FloatArray(0) }
     private var combIdxL = IntArray(8)
@@ -55,6 +67,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
     private var scratchShorts = ShortArray(0)
     private var scratchFloats = FloatArray(0)
+    private var ditherSeed: Int = 0x3C6E_F35F
 
     fun setReverb(enabled: Boolean, preset: ReverbPreset) {
         this.reverbEnabled = enabled
@@ -77,6 +90,14 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
         val scale = sampleRate / 44100.0
         val spread = (STEREO_SPREAD * scale).roundToInt().coerceAtLeast(1)
+
+        val maxPreDelaySamples = (sampleRate * 0.032f).roundToInt().coerceAtLeast(64)
+        preDelayL = FloatArray(maxPreDelaySamples)
+        preDelayR = FloatArray(maxPreDelaySamples)
+        preDelayLen = maxPreDelaySamples
+
+        // ~7.5 kHz analog warmth low-pass coefficient for wet tail
+        wetWarmCoeff = exp(-2.0 * PI * 7500.0 / sampleRate).toFloat().coerceIn(0.05f, 0.92f)
 
         for (i in COMB_TUNINGS.indices) {
             val lenL = (COMB_TUNINGS[i] * scale).roundToInt().coerceAtLeast(1)
@@ -155,6 +176,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         val targetDamp1 = p.damping * 0.45f
         val wet1 = (1f + p.width) * 0.5f
         val wet2 = (1f - p.width) * 0.5f
+        val preDelaySamples = preDelayForPreset(p)
 
         val outBuffer = replaceOutputBuffer(usableBytes)
         processScratchFrames(
@@ -167,6 +189,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             targetDamp1 = targetDamp1,
             wet1 = wet1,
             wet2 = wet2,
+            preDelaySamples = preDelaySamples,
             isTailDrain = false
         )
 
@@ -211,6 +234,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             targetDamp1 = targetDamp1,
             wet1 = wet1,
             wet2 = wet2,
+            preDelaySamples = preDelayForPreset(p),
             isTailDrain = true
         )
 
@@ -224,6 +248,16 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         clearDelayLines()
     }
 
+    private fun preDelayForPreset(p: ReverbPreset): Int {
+        val ms = when (p) {
+            ReverbPreset.ROOM -> 0.008f
+            ReverbPreset.PLATE -> 0.014f
+            ReverbPreset.HALL -> 0.018f
+            ReverbPreset.CATHEDRAL -> 0.024f
+        }
+        return (sampleRate * ms).roundToInt().coerceIn(1, preDelayLen - 1)
+    }
+
     private fun processScratchFrames(
         frames: Int,
         chCount: Int,
@@ -234,6 +268,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         targetDamp1: Float,
         wet1: Float,
         wet2: Float,
+        preDelaySamples: Int,
         isTailDrain: Boolean
     ) {
         val cLBank = combsL
@@ -247,6 +282,16 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         val aIdxL = allpassIdxL
         val aIdxR = allpassIdxR
 
+        val pdL = preDelayL
+        val pdR = preDelayR
+        val pdCap = preDelayLen
+        var pdWrite = preDelayWriteIdx
+
+        val warmA = wetWarmCoeff
+        val warmB = 1f - warmA
+        var warmL = wetWarmStateL
+        var warmR = wetWarmStateR
+
         var wet = currentWet
         var dry = currentDry
         var fb = currentFeedback
@@ -258,9 +303,9 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         val floats = scratchFloats
         val shorts = scratchShorts
         val useFloat = isFloatEncoding
+        var seed = ditherSeed
 
         if (chCount == 1) {
-            // Mono fast path: runs only the L bank (50% less CPU)
             for (f in 0 until frames) {
                 if (!isTailDrain) {
                     wet += (targetWet - wet) * 0.002f
@@ -271,7 +316,14 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                 d2 = 1f - d1
 
                 val dryM = if (isTailDrain) 0f else if (useFloat) floats[f] else shorts[f] * invShort
-                val inputMono = dryM * FIXED_GAIN + 1e-18f
+                var pdRead = pdWrite - preDelaySamples
+                if (pdRead < 0) pdRead += pdCap
+                val delayedIn = pdL[pdRead]
+                pdL[pdWrite] = dryM
+                pdWrite++
+                if (pdWrite >= pdCap) pdWrite = 0
+
+                val inputMono = delayedIn * FIXED_GAIN + 1e-18f
 
                 var outL = 0f
                 for (i in 0 until 8) {
@@ -294,14 +346,19 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     outL = newOutL
                 }
 
+                warmL = warmL * warmA + outL * warmB
                 val tailGain = if (isTailDrain && f >= fadeStart) {
                     1f - (f - fadeStart).toFloat() / fadeSpan
                 } else 1f
-                val outSample = softClip((dryM * dry + outL * wet) * tailGain)
+                val outSample = softClip((dryM * dry + warmL * wet) * tailGain)
                 if (useFloat) {
                     floats[f] = outSample
                 } else {
-                    shorts[f] = (outSample * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+                    seed = seed xor (seed shl 13)
+                    seed = seed xor (seed ushr 17)
+                    seed = seed xor (seed shl 5)
+                    val tpdf = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
+                    shorts[f] = (outSample * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
                 }
             }
         } else {
@@ -328,7 +385,18 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     dryR = shorts[sIdx + 1] * invShort
                 }
 
-                val inputMono = (dryL + dryR) * 0.5f * FIXED_GAIN + 1e-18f
+                var pdRead = pdWrite - preDelaySamples
+                if (pdRead < 0) pdRead += pdCap
+                val delL = pdL[pdRead]
+                val delR = pdR[pdRead]
+                pdL[pdWrite] = dryL
+                pdR[pdWrite] = dryR
+                pdWrite++
+                if (pdWrite >= pdCap) pdWrite = 0
+
+                // Stereo diffused input: keeps spatial panning cues alive inside the room
+                val inputL = (delL * 0.82f + delR * 0.18f) * FIXED_GAIN + 1e-18f
+                val inputR = (delR * 0.82f + delL * 0.18f) * FIXED_GAIN + 1e-18f
 
                 var outL = 0f
                 var outR = 0f
@@ -339,7 +407,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     val sL = cL[idxL]
                     val stL = sL * d2 + cStoreL[i] * d1
                     cStoreL[i] = stL
-                    cL[idxL] = inputMono + stL * fb
+                    cL[idxL] = inputL + stL * fb
                     cIdxL[i] = if (idxL + 1 >= cL.size) 0 else idxL + 1
                     outL += sL
 
@@ -348,7 +416,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     val sR = cR[idxR]
                     val stR = sR * d2 + cStoreR[i] * d1
                     cStoreR[i] = stR
-                    cR[idxR] = inputMono + stR * fb
+                    cR[idxR] = inputR + stR * fb
                     cIdxR[i] = if (idxR + 1 >= cR.size) 0 else idxR + 1
                     outR += sR
                 }
@@ -371,12 +439,15 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     outR = newOutR
                 }
 
+                warmL = warmL * warmA + outL * warmB
+                warmR = warmR * warmA + outR * warmB
+
                 val tailGain = if (isTailDrain && f >= fadeStart) {
                     1f - (f - fadeStart).toFloat() / fadeSpan
                 } else 1f
 
-                val finalL = softClip((dryL * dry + (outL * wet1 + outR * wet2) * wet) * tailGain)
-                val finalR = softClip((dryR * dry + (outR * wet1 + outL * wet2) * wet) * tailGain)
+                val finalL = softClip((dryL * dry + (warmL * wet1 + warmR * wet2) * wet) * tailGain)
+                val finalR = softClip((dryR * dry + (warmR * wet1 + warmL * wet2) * wet) * tailGain)
 
                 if (useFloat) {
                     floats[sIdx] = finalL
@@ -386,8 +457,17 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                         for (extra in 2 until chCount) floats[sIdx + extra] = center
                     }
                 } else {
-                    shorts[sIdx] = (finalL * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
-                    shorts[sIdx + 1] = (finalR * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+                    seed = seed xor (seed shl 13)
+                    seed = seed xor (seed ushr 17)
+                    seed = seed xor (seed shl 5)
+                    val tpdfL = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
+                    seed = seed xor (seed shl 13)
+                    seed = seed xor (seed ushr 17)
+                    seed = seed xor (seed shl 5)
+                    val tpdfR = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
+
+                    shorts[sIdx] = (finalL * 32767f + tpdfL).roundToInt().coerceIn(-32768, 32767).toShort()
+                    shorts[sIdx + 1] = (finalR * 32767f + tpdfR).roundToInt().coerceIn(-32768, 32767).toShort()
                     if (chCount > 2) {
                         val centerS = (((finalL + finalR) * 0.5f) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
                         for (extra in 2 until chCount) shorts[sIdx + extra] = centerS
@@ -397,6 +477,10 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             }
         }
 
+        preDelayWriteIdx = pdWrite
+        wetWarmStateL = warmL
+        wetWarmStateR = warmR
+        ditherSeed = seed
         currentWet = wet
         currentDry = dry
         currentFeedback = fb
@@ -419,12 +503,19 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             allpassL[i] = FloatArray(0)
             allpassR[i] = FloatArray(0)
         }
+        preDelayL = FloatArray(0)
+        preDelayR = FloatArray(0)
         scratchShorts = ShortArray(0)
         scratchFloats = FloatArray(0)
         clearDelayLines()
     }
 
     private fun clearDelayLines() {
+        preDelayL.fill(0f)
+        preDelayR.fill(0f)
+        preDelayWriteIdx = 0
+        wetWarmStateL = 0f
+        wetWarmStateR = 0f
         for (i in combsL.indices) {
             combsL[i].fill(0f)
             combsR[i].fill(0f)
