@@ -3,6 +3,8 @@ package com.example
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import com.example.audio.DspQualityMode
+import com.example.audio.EqualizerAudioProcessor
+import com.example.audio.EqualizerSettings
 import com.example.audio.FreeverbAudioProcessor
 import com.example.audio.NaturalTimePitchAudioProcessor
 import com.example.audio.ReverbPreset
@@ -420,6 +422,147 @@ class DspAudioProcessorTest {
             }
         }
         assertTrue("Detected silent stall run of $maxZeroRun frames during Reverb + Pitch/Tempo change", maxZeroRun < 512)
+    }
+
+    @Test
+    fun timePitchProcessor_monoAudioSeekFlushAndPitchProducesCleanSignal() {
+        val sampleRate = 44100
+        val format = AudioProcessor.AudioFormat(sampleRate, 1, C.ENCODING_PCM_16BIT)
+        val proc = NaturalTimePitchAudioProcessor()
+        proc.configure(format)
+        proc.flush()
+        proc.setTempo(1.20f)
+        proc.setPitchSemitones(-3.0f)
+
+        fun generateMono(frames: Int): ByteBuffer {
+            val b = ByteBuffer.allocateDirect(frames * 2).order(ByteOrder.nativeOrder())
+            for (i in 0 until frames) {
+                val s = (sin(2.0 * PI * 330.0 * i / sampleRate) * 0.5 * 32767.0).toInt().toShort()
+                b.putShort(s)
+            }
+            b.flip()
+            return b
+        }
+
+        proc.queueInput(generateMono(16384))
+        val outBeforeSeek = drainProcessor(proc)
+        assertTrue("Expected mono audio output before seek", outBeforeSeek.isNotEmpty())
+
+        // Simulate seek/fast-forward flush on a mono recording
+        proc.flush()
+        proc.queueInput(generateMono(22050))
+        val outAfterSeek = mutableListOf<Short>()
+        outAfterSeek.addAll(drainProcessor(proc))
+        proc.queueEndOfStream()
+        outAfterSeek.addAll(drainProcessor(proc))
+
+        assertTrue("Expected healthy mono audio after seek flush", outAfterSeek.size > 15000)
+        assertTrue("Mono output after seek must be audible", outAfterSeek.any { abs(it.toInt()) > 1000 })
+    }
+
+    @Test
+    fun equalizerProcessor_flatBypassIsBitExactAndBoostIncreasesRms() {
+        val sampleRate = 44100
+        val frames = 4096
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val eq = EqualizerAudioProcessor()
+        eq.configure(format)
+        eq.flush()
+
+        val dryInput = generateStereoSinePcm16(sampleRate, frames, freqHz = 80.0)
+        val dryCopy = dryInput.duplicate().order(ByteOrder.nativeOrder())
+        val expectedSamples = mutableListOf<Short>()
+        while (dryCopy.remaining() >= 2) expectedSamples.add(dryCopy.getShort())
+
+        // Disabled -> bit-exact pass-through
+        eq.setSettings(EqualizerSettings(enabled = false, bandGainsDb = listOf(9f, 0f, 0f, 0f, 0f)))
+        eq.queueInput(dryInput)
+        val bypassOut = drainProcessor(eq)
+        assertEquals("Disabled EQ must be bit-exact pass-through", expectedSamples, bypassOut)
+
+        // Enable +9 dB low-band & +3 dB preamp with immediate snap
+        eq.setSettings(
+            EqualizerSettings(
+                enabled = true,
+                bandGainsDb = listOf(9f, 3f, 0f, 0f, 0f),
+                bassBoostDb = 4f,
+                preampDb = 2f
+            )
+        )
+        eq.snapTargetsImmediate()
+        eq.queueInput(generateStereoSinePcm16(sampleRate, frames, freqHz = 80.0))
+        val boostedOut = drainProcessor(eq)
+        assertEquals(frames * 2, boostedOut.size)
+
+        val dryPeak = expectedSamples.maxOf { abs(it.toInt()) }
+        val boostedPeak = boostedOut.drop(frames / 2).maxOf { abs(it.toInt()) }
+        assertTrue(
+            "Boosted low-end EQ peak ($boostedPeak) should exceed dry peak ($dryPeak)",
+            boostedPeak > dryPeak
+        )
+    }
+
+    @Test
+    fun timePitchProcessor_formantPreservationAndSnapTargetsImmediateProduceInstantAudio() {
+        val sampleRate = 44100
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val proc = NaturalTimePitchAudioProcessor()
+        proc.configure(format)
+        proc.flush()
+        proc.setQualityMode(DspQualityMode.HIGH_PRECISION)
+        proc.setPreserveFormants(true)
+        proc.setTempo(0.82f)
+        proc.setPitchSemitones(-4.5f)
+        proc.snapTargetsImmediate()
+
+        val input = generateStereoSinePcm16(sampleRate, sampleRate / 2, freqHz = 261.63)
+        proc.queueInput(input)
+        val firstChunk = drainProcessor(proc)
+        proc.queueEndOfStream()
+        val tail = drainProcessor(proc)
+        val combined = firstChunk + tail
+
+        assertTrue("Expected audible formant-preserved output", combined.any { abs(it.toInt()) > 1500 })
+        // Verify no excessive silent gap at the start after snapTargetsImmediate()
+        val firstAudibleIdx = combined.indexOfFirst { abs(it.toInt()) > 200 }
+        assertTrue("Audio should emerge promptly after snapTargetsImmediate(), got idx=$firstAudibleIdx", firstAudibleIdx in 0..8192)
+    }
+
+    @Test
+    fun reverbProcessor_customMixRoomSizeAndMidStreamPresetSwitchStaySmooth() {
+        val sampleRate = 44100
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val reverb = FreeverbAudioProcessor()
+        reverb.configure(format)
+        reverb.flush()
+
+        reverb.setReverb(
+            enabled = true,
+            preset = ReverbPreset.ROOM,
+            wetMix = 0.28f,
+            dryMix = 0.85f,
+            roomSize = 0.52f
+        )
+        reverb.snapTargetsImmediate()
+
+        val out1 = mutableListOf<Short>()
+        reverb.queueInput(generateStereoSinePcm16(sampleRate, 4096, freqHz = 330.0))
+        out1.addAll(drainProcessor(reverb))
+        assertEquals(4096 * 2, out1.size)
+
+        // Switch preset and mix mid-stream (tests crossfade pre-delay without clicks/NaNs)
+        reverb.setReverb(
+            enabled = true,
+            preset = ReverbPreset.CATHEDRAL,
+            wetMix = 0.65f,
+            dryMix = 0.60f,
+            roomSize = 0.92f
+        )
+        val out2 = mutableListOf<Short>()
+        reverb.queueInput(generateStereoSinePcm16(sampleRate, 4096, freqHz = 330.0))
+        out2.addAll(drainProcessor(reverb))
+        assertEquals(4096 * 2, out2.size)
+        assertTrue("Expected rich audible reverb output after preset crossfade", out2.any { abs(it.toInt()) > 200 })
     }
 }
 

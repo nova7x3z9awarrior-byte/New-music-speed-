@@ -1,7 +1,10 @@
 package com.example.data
 
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -9,6 +12,11 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -115,15 +123,25 @@ class MediaLibraryScanner(private val context: Context) {
                         ?: "<unknown artist>"
                     val album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() } ?: "Unknown Album"
 
+                    var isAppExported = false
                     val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val bucket = if (bucketCol >= 0) cursor.getString(bucketCol) else null
                         val rel = if (relPathCol >= 0) cursor.getString(relPathCol) else null
+                        if (bucket.equals("Music Speed", ignoreCase = true) ||
+                            (rel?.contains("Music Speed", ignoreCase = true) == true)
+                        ) {
+                            isAppExported = true
+                        }
                         bucket?.takeIf { it.isNotBlank() }
                             ?: rel?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
                             ?: "Music"
                     } else {
                         val path = if (dataCol >= 0) cursor.getString(dataCol) else null
-                        path?.let { File(it).parentFile?.name }?.takeIf { it.isNotBlank() } ?: "Music"
+                        val parentName = path?.let { File(it).parentFile?.name }
+                        if (parentName.equals("Music Speed", ignoreCase = true)) {
+                            isAppExported = true
+                        }
+                        parentName?.takeIf { it.isNotBlank() } ?: "Music"
                     }
 
                     val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
@@ -140,7 +158,7 @@ class MediaLibraryScanner(private val context: Context) {
                             dateAddedSec = dateAdded,
                             isRecorded = false,
                             isImported = false,
-                            isExported = false,
+                            isExported = isAppExported,
                             albumArtUri = artUri,
                             mimeType = cursor.getString(mimeCol) ?: "audio/*",
                             sizeBytes = cursor.getLong(sizeCol).coerceAtLeast(0L)
@@ -196,7 +214,12 @@ class MediaLibraryScanner(private val context: Context) {
         return files.map { file ->
             val uri = Uri.fromFile(file)
             val cacheKey = "${file.absolutePath}_${file.lastModified()}_${file.length()}"
-            val meta = localFileMetaCache.getOrPut(cacheKey) { extractMetadata(uri) }
+            val meta = localFileMetaCache[cacheKey]?.takeIf { it.durationMs > 0L }
+                ?: extractMetadata(uri).also { extracted ->
+                    if (extracted.durationMs > 0L) {
+                        localFileMetaCache[cacheKey] = extracted
+                    }
+                }
             val ext = file.extension.lowercase()
             val mime = if (ext == "wav") "audio/wav" else "audio/mp4"
             AudioTrackItem(
@@ -218,18 +241,54 @@ class MediaLibraryScanner(private val context: Context) {
         }
     }
 
+    suspend fun filterValidImportedTracks(tracks: List<AudioTrackItem>): List<AudioTrackItem> =
+        withContext(Dispatchers.IO) {
+            tracks.filter { item ->
+                val uri = try {
+                    Uri.parse(item.uri)
+                } catch (_: Throwable) {
+                    return@filter false
+                }
+                if (uri.scheme == "file" && uri.path != null) {
+                    File(uri.path!!).exists()
+                } else {
+                    try {
+                        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+            }
+        }
+
     suspend fun renameLocalFile(track: AudioTrackItem, rawNewName: String): AudioTrackItem? =
         withContext(Dispatchers.IO) {
             val uri = Uri.parse(track.uri)
-            if (uri.scheme != "file" || uri.path == null) return@withContext null
-            val currentFile = File(uri.path!!)
-            if (!currentFile.exists()) return@withContext null
-
             val sanitized = rawNewName.trim()
                 .replace(Regex("[\\\\/:*?\"<>|]"), "_")
                 .take(80)
                 .trim()
             if (sanitized.isBlank()) return@withContext null
+
+            if (uri.scheme == "content" && track.isExported) {
+                return@withContext try {
+                    val ext = if (track.mimeType.contains("wav", ignoreCase = true)) "wav" else "m4a"
+                    val values = ContentValues().apply {
+                        put(MediaStore.Audio.Media.DISPLAY_NAME, "$sanitized.$ext")
+                        put(MediaStore.Audio.Media.TITLE, sanitized)
+                    }
+                    val updatedRows = context.contentResolver.update(uri, values, null, null)
+                    if (updatedRows > 0) {
+                        track.copy(title = sanitized)
+                    } else null
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+
+            if (uri.scheme != "file" || uri.path == null) return@withContext null
+            val currentFile = File(uri.path!!)
+            if (!currentFile.exists()) return@withContext null
 
             val ext = currentFile.extension.ifBlank { "m4a" }
             val parent = currentFile.parentFile ?: return@withContext null
@@ -251,6 +310,13 @@ class MediaLibraryScanner(private val context: Context) {
 
     suspend fun deleteLocalFile(track: AudioTrackItem): Boolean = withContext(Dispatchers.IO) {
         val uri = Uri.parse(track.uri)
+        if (uri.scheme == "content" && track.isExported) {
+            return@withContext try {
+                context.contentResolver.delete(uri, null, null) > 0
+            } catch (_: Throwable) {
+                false
+            }
+        }
         if (uri.scheme != "file" || uri.path == null) return@withContext false
         val file = File(uri.path!!)
         try {
@@ -303,7 +369,15 @@ class MediaLibraryScanner(private val context: Context) {
         }
 
     suspend fun scanSafFolderTree(treeUri: Uri): List<AudioTrackItem> = withContext(Dispatchers.IO) {
-        val result = mutableListOf<AudioTrackItem>()
+        data class CandidateFile(
+            val docUri: Uri,
+            val folderName: String,
+            val fileName: String,
+            val mimeType: String,
+            val sizeBytes: Long
+        )
+
+        val candidates = mutableListOf<CandidateFile>()
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val rootFolderName = rootDocId.substringAfterLast(':').substringAfterLast('/').ifBlank { "Music Folder" }
 
@@ -321,7 +395,7 @@ class MediaLibraryScanner(private val context: Context) {
         val maxDepth = 5
         val maxAudioFiles = 2000
 
-        while (queue.isNotEmpty() && result.size < maxAudioFiles) {
+        while (queue.isNotEmpty() && candidates.size < maxAudioFiles) {
             val node = queue.removeFirst()
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, node.docId)
             try {
@@ -331,7 +405,7 @@ class MediaLibraryScanner(private val context: Context) {
                     val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
                     val sizeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
 
-                    while (cursor.moveToNext() && result.size < maxAudioFiles) {
+                    while (cursor.moveToNext() && candidates.size < maxAudioFiles) {
                         val childId = cursor.getString(idCol)
                         val mime = cursor.getString(mimeCol) ?: ""
                         val name = cursor.getString(nameCol) ?: ""
@@ -358,22 +432,11 @@ class MediaLibraryScanner(private val context: Context) {
                             name.endsWith(".aac", true)
 
                         if (isAudio) {
-                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
-                            val meta = extractMetadata(docUri)
-                            result.add(
-                                AudioTrackItem(
-                                    id = "uri_${docUri.toString().hashCode()}",
-                                    title = meta.title?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.'),
-                                    artist = meta.artist?.takeIf { it.isNotBlank() } ?: "<unknown artist>",
-                                    album = meta.album?.takeIf { it.isNotBlank() } ?: node.folderName,
+                            candidates.add(
+                                CandidateFile(
+                                    docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId),
                                     folderName = node.folderName,
-                                    uri = docUri.toString(),
-                                    durationMs = meta.durationMs,
-                                    dateAddedSec = System.currentTimeMillis() / 1000L,
-                                    isRecorded = false,
-                                    isImported = true,
-                                    isExported = false,
-                                    albumArtUri = null,
+                                    fileName = name,
                                     mimeType = mime,
                                     sizeBytes = cursor.getLong(sizeCol)
                                 )
@@ -384,29 +447,89 @@ class MediaLibraryScanner(private val context: Context) {
             } catch (_: Throwable) {
             }
         }
-        result
+
+        if (candidates.isEmpty()) return@withContext emptyList()
+
+        val semaphore = Semaphore(6)
+        val nowSec = System.currentTimeMillis() / 1000L
+        coroutineScope {
+            candidates.map { item ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val meta = extractMetadata(item.docUri)
+                        AudioTrackItem(
+                            id = "uri_${item.docUri.toString().hashCode()}",
+                            title = meta.title?.takeIf { it.isNotBlank() } ?: item.fileName.substringBeforeLast('.'),
+                            artist = meta.artist?.takeIf { it.isNotBlank() } ?: "<unknown artist>",
+                            album = meta.album?.takeIf { it.isNotBlank() } ?: item.folderName,
+                            folderName = item.folderName,
+                            uri = item.docUri.toString(),
+                            durationMs = meta.durationMs,
+                            dateAddedSec = nowSec,
+                            isRecorded = false,
+                            isImported = true,
+                            isExported = false,
+                            albumArtUri = null,
+                            mimeType = item.mimeType,
+                            sizeBytes = item.sizeBytes
+                        )
+                    }
+                }
+            }.awaitAll()
+        }
     }
 
     private fun extractMetadata(uri: Uri): ExtractedMeta {
         val retriever = MediaMetadataRetriever()
-        return try {
+        var title: String? = null
+        var artist: String? = null
+        var album: String? = null
+        var dur = 0L
+        try {
             if (uri.scheme == "file" && uri.path != null) {
                 retriever.setDataSource(uri.path)
             } else {
                 retriever.setDataSource(context, uri)
             }
-            val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-            val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-            val album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-            val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            ExtractedMeta(title, artist, album, dur)
+            title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+            artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+            dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
         } catch (_: Throwable) {
-            ExtractedMeta(null, null, null, 0L)
         } finally {
             try {
                 retriever.release()
             } catch (_: Throwable) {
             }
         }
+
+        if (dur <= 0L) {
+            val extractor = MediaExtractor()
+            try {
+                if (uri.scheme == "file" && uri.path != null) {
+                    extractor.setDataSource(uri.path!!)
+                } else {
+                    extractor.setDataSource(context, uri, null)
+                }
+                for (i in 0 until extractor.trackCount) {
+                    val format = extractor.getTrackFormat(i)
+                    val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+                    if (mime.startsWith("audio/") && format.containsKey(MediaFormat.KEY_DURATION)) {
+                        val us = format.getLong(MediaFormat.KEY_DURATION)
+                        if (us > 0L) {
+                            dur = us / 1000L
+                            break
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    extractor.release()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        return ExtractedMeta(title, artist, album, dur.coerceAtLeast(0L))
     }
 }

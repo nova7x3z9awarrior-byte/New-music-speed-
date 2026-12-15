@@ -27,9 +27,9 @@ import kotlin.math.sqrt
  * - Core Time-Stretcher: Reassigned Zero-Phase Peak-Locked Stereo Phase Vocoder
  *   (eliminates WSOLA 30Hz grain-jump flutter/vibrations, underwater phasiness,
  *   stereo image swirl, and percussive transient smearing).
- * - Pitch Resampler: 8-tap Blackman-windowed Sinc interpolator (257 phases with linear
- *   table blending) + 4th-order cascaded Butterworth anti-aliasing LP when pitching up.
- * - Output Stage: Triangular PDF (TPDF) dithering on 16-bit PCM conversion.
+ * - Pitch Resampler: 12-tap Blackman-Harris windowed Sinc interpolator (257 phases with
+ *   linear table blending, -92dB stopband) + 4th-order cascaded Butterworth anti-aliasing LP.
+ * - Output Stage: Soft-knee peak protection + Triangular PDF (TPDF) dithering on 16-bit PCM.
  */
 @OptIn(UnstableApi::class)
 class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
@@ -42,6 +42,9 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
 
     @Volatile
     private var qualityMode: DspQualityMode = DspQualityMode.SMOOTH_LOW_END
+
+    @Volatile
+    private var preserveFormants: Boolean = true
 
     private var activeTempo: Float = 1.0f
     private var activePitchFactor: Float = 1.0f
@@ -111,6 +114,16 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
 
     fun setQualityMode(mode: DspQualityMode) {
         qualityMode = mode
+    }
+
+    fun setPreserveFormants(enabled: Boolean) {
+        preserveFormants = enabled
+    }
+
+    fun snapTargetsImmediate() {
+        activeTempo = targetTempo
+        activePitchFactor = targetPitchFactor
+        clearLowPassState()
     }
 
     fun resetDurationCounters() {
@@ -217,11 +230,11 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
                 return
             }
 
-            // Returning to neutral mid-track: cleanly drain buffered tail and restore zero-CPU bypass
+            // Returning to neutral mid-track: drain existing audio without zero-padding dips
             activeTempo = 1.0f
             activePitchFactor = 1.0f
             readInputToChunk(inputBuffer, framesIn)
-            processChunk(framesIn, endOfStream = true)
+            drainActiveStateWithoutZeroPadding(framesIn)
             emitOutputBuffer()
             resetInternalState()
             recordBypassHistoryFromFloat(inputChunkFloat, framesIn)
@@ -300,7 +313,7 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
     }
 
     private fun buildSincTable() {
-        val halfTaps = SINC_TAPS / 2 // 4 -> offsets -3..+4
+        val halfTaps = SINC_TAPS / 2 // 6 -> offsets -5..+6
         val table = FloatArray((SINC_PHASES + 1) * SINC_TAPS)
         for (p in 0..SINC_PHASES) {
             val frac = p.toDouble() / SINC_PHASES.toDouble()
@@ -314,10 +327,14 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
                     sin(px) / px
                 }
                 val norm = (x + halfTaps) / SINC_TAPS.toDouble()
+                // 4-term Blackman-Harris window (-92 dB stopband attenuation)
                 val win = if (norm <= 0.0 || norm >= 1.0) {
                     0.0
                 } else {
-                    0.42 - 0.50 * cos(2.0 * PI * norm) + 0.08 * cos(4.0 * PI * norm)
+                    0.35875 -
+                        0.48829 * cos(2.0 * PI * norm) +
+                        0.14128 * cos(4.0 * PI * norm) -
+                        0.01168 * cos(6.0 * PI * norm)
                 }
                 val coeff = sinc * win
                 table[base + k] = coeff.toFloat()
@@ -385,8 +402,8 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
         }
 
         if (isVarispeedOnly && voc.hasBufferedState()) {
-            // Drain remaining vocoder tail smoothly before entering direct varispeed
-            drainVocoderIntoResampler(voc, stretchRatio = 1.0, endOfStream = true)
+            // Drain ready non-padded vocoder frames cleanly into varispeed without zero-padding dip
+            drainVocoderIntoResampler(voc, stretchRatio = 1.0, endOfStream = false)
             voc.reset()
             if (framesIn > 0) {
                 recordBypassHistoryFromFloat(inputChunkFloat, framesIn)
@@ -457,11 +474,11 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
                 return
             }
 
-            // Still pre-filling vocoder lookahead: emit 40% via low-latency Sinc so zero frames drop
+            // Still pre-filling brief vocoder lookahead: keep AudioTrack fed at 60% so zero underrun occurs
             if (framesIn > 0 && availableForVocoder > 0) {
                 val emitCount = minOf(
                     availableForVocoder,
-                    maxOf((framesIn * 2) / 5, minOf(framesIn, 256))
+                    maxOf((framesIn * 3) / 5, minOf(framesIn, 256))
                 )
                 if (emitCount > 0) {
                     pushFloatSliceToResampler(vocBridgeData, splitFrame * c, emitCount)
@@ -516,7 +533,9 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
                 endOfStream = endOfStream,
                 dstInterleaved = resampInData,
                 dstOffsetFrames = resampInFrames,
-                maxOutFrames = chunkFrames
+                maxOutFrames = chunkFrames,
+                pitchFactor = activePitchFactor,
+                preserveFormants = preserveFormants
             )
             if (produced <= 0) break
 
@@ -530,21 +549,54 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
         }
     }
 
+    private fun drainActiveStateWithoutZeroPadding(framesIn: Int) {
+        val c = channels
+        val voc = vocoder
+        if (vocBridgeActive) {
+            val splitFrame = vocBridgeStartOffset + vocBridgeEmitted
+            val remBridge = vocBridgeTotalFrames - splitFrame
+            if (remBridge > 0) {
+                pushFloatSliceToResampler(vocBridgeData, splitFrame * c, remBridge)
+            }
+            vocBridgeActive = false
+            vocBridgeStartOffset = 0
+            vocBridgeEmitted = 0
+            vocBridgeTotalFrames = 0
+        }
+        if (voc != null && voc.hasBufferedState()) {
+            drainVocoderIntoResampler(voc, stretchRatio = 1.0, endOfStream = false)
+            voc.reset()
+        }
+        if (framesIn > 0) {
+            pushFloatSliceToResampler(inputChunkFloat, 0, framesIn)
+        }
+        resampleToOutput(1.0, endOfStream = false)
+        // Also emit any final residual resampler frames cleanly without padding zeros
+        val startIdx = resampPhase.roundToInt().coerceAtLeast(SINC_LEAD_FRAMES)
+        val tailFrames = resampInFrames - startIdx
+        if (tailFrames > 0) {
+            ensureOutCapacity(outFrames + tailFrames)
+            System.arraycopy(resampInData, startIdx * c, outFloatData, outFrames * c, tailFrames * c)
+            outFrames += tailFrames
+            resampPhase = resampInFrames.toDouble()
+        }
+    }
+
     private fun resampleToOutput(stride: Double, endOfStream: Boolean) {
         val c = channels
         if (endOfStream && resampInFrames > SINC_LEAD_FRAMES) {
-            ensureResampCapacity(resampInFrames + 5)
+            ensureResampCapacity(resampInFrames + SINC_RIGHT_PAD)
             val lastFrameIdx = (resampInFrames - 1) * c
-            for (p in 0 until 5) {
+            for (p in 0 until SINC_RIGHT_PAD) {
                 val dst = (resampInFrames + p) * c
                 for (ch in 0 until c) {
                     resampInData[dst + ch] = resampInData[lastFrameIdx + ch]
                 }
             }
-            resampInFrames += 5
+            resampInFrames += SINC_RIGHT_PAD
         }
 
-        val maxReadableIndex = resampInFrames - 5
+        val maxReadableIndex = resampInFrames - SINC_RIGHT_PAD
         if (maxReadableIndex < SINC_LEAD_FRAMES) return
 
         val srcArr = resampInData
@@ -571,17 +623,21 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
                     val phasePos = (phase - idx) * SINC_PHASES
                     val p0 = phasePos.toInt().coerceIn(0, SINC_PHASES - 1)
                     val pAlpha = (phasePos - p0).toFloat()
-                    val tBase0 = p0 * 8
-                    val tBase1 = tBase0 + 8
+                    val tBase0 = p0 * 12
+                    val tBase1 = tBase0 + 12
 
-                    val f0 = (idx - 3) * 2
-                    val f1 = (idx - 2) * 2
-                    val f2 = (idx - 1) * 2
-                    val f3 = idx * 2
-                    val f4 = (idx + 1) * 2
-                    val f5 = (idx + 2) * 2
-                    val f6 = (idx + 3) * 2
-                    val f7 = (idx + 4) * 2
+                    val f0 = (idx - 5) * 2
+                    val f1 = (idx - 4) * 2
+                    val f2 = (idx - 3) * 2
+                    val f3 = (idx - 2) * 2
+                    val f4 = (idx - 1) * 2
+                    val f5 = idx * 2
+                    val f6 = (idx + 1) * 2
+                    val f7 = (idx + 2) * 2
+                    val f8 = (idx + 3) * 2
+                    val f9 = (idx + 4) * 2
+                    val f10 = (idx + 5) * 2
+                    val f11 = (idx + 6) * 2
 
                     val c0 = table[tBase0] + pAlpha * (table[tBase1] - table[tBase0])
                     val c1 = table[tBase0 + 1] + pAlpha * (table[tBase1 + 1] - table[tBase0 + 1])
@@ -591,13 +647,21 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
                     val c5 = table[tBase0 + 5] + pAlpha * (table[tBase1 + 5] - table[tBase0 + 5])
                     val c6 = table[tBase0 + 6] + pAlpha * (table[tBase1 + 6] - table[tBase0 + 6])
                     val c7 = table[tBase0 + 7] + pAlpha * (table[tBase1 + 7] - table[tBase0 + 7])
+                    val c8 = table[tBase0 + 8] + pAlpha * (table[tBase1 + 8] - table[tBase0 + 8])
+                    val c9 = table[tBase0 + 9] + pAlpha * (table[tBase1 + 9] - table[tBase0 + 9])
+                    val c10 = table[tBase0 + 10] + pAlpha * (table[tBase1 + 10] - table[tBase0 + 10])
+                    val c11 = table[tBase0 + 11] + pAlpha * (table[tBase1 + 11] - table[tBase0 + 11])
 
                     val dst = outIdx * 2
-                    dstArr[dst] = srcArr[f0] * c0 + srcArr[f1] * c1 + srcArr[f2] * c2 + srcArr[f3] * c3 +
-                        srcArr[f4] * c4 + srcArr[f5] * c5 + srcArr[f6] * c6 + srcArr[f7] * c7
+                    dstArr[dst] =
+                        srcArr[f0] * c0 + srcArr[f1] * c1 + srcArr[f2] * c2 + srcArr[f3] * c3 +
+                        srcArr[f4] * c4 + srcArr[f5] * c5 + srcArr[f6] * c6 + srcArr[f7] * c7 +
+                        srcArr[f8] * c8 + srcArr[f9] * c9 + srcArr[f10] * c10 + srcArr[f11] * c11
 
-                    dstArr[dst + 1] = srcArr[f0 + 1] * c0 + srcArr[f1 + 1] * c1 + srcArr[f2 + 1] * c2 + srcArr[f3 + 1] * c3 +
-                        srcArr[f4 + 1] * c4 + srcArr[f5 + 1] * c5 + srcArr[f6 + 1] * c6 + srcArr[f7 + 1] * c7
+                    dstArr[dst + 1] =
+                        srcArr[f0 + 1] * c0 + srcArr[f1 + 1] * c1 + srcArr[f2 + 1] * c2 + srcArr[f3 + 1] * c3 +
+                        srcArr[f4 + 1] * c4 + srcArr[f5 + 1] * c5 + srcArr[f6 + 1] * c6 + srcArr[f7 + 1] * c7 +
+                        srcArr[f8 + 1] * c8 + srcArr[f9 + 1] * c9 + srcArr[f10 + 1] * c10 + srcArr[f11 + 1] * c11
 
                     outIdx++
                     phase += stride
@@ -611,7 +675,7 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
                     val tBase0 = p0 * SINC_TAPS
                     val tBase1 = tBase0 + SINC_TAPS
                     val dst = outIdx * c
-                    val baseFrame = (idx - 3) * c
+                    val baseFrame = (idx - SINC_LEAD_FRAMES) * c
 
                     for (ch in 0 until c) {
                         var sum = 0f
@@ -690,7 +754,7 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
             ensureFloatScratch(totalSamples)
             val floats = scratchFloats
             for (i in 0 until totalSamples) {
-                floats[i] = outArr[i].coerceIn(-1.0f, 1.0f)
+                floats[i] = softProtectPeak(outArr[i])
             }
             outBuffer.asFloatBuffer().put(floats, 0, totalSamples)
             outBuffer.position(0)
@@ -707,7 +771,8 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
                 val u1 = (seed and 0xFFFF) * (1f / 65536f)
                 val u2 = ((seed ushr 16) and 0xFFFF) * (1f / 65536f)
                 val tpdf = u1 - u2
-                val scaled = outArr[i] * 32767f + tpdf
+                val protectedSample = softProtectPeak(outArr[i])
+                val scaled = protectedSample * 32767f + tpdf
                 shorts[i] = scaled.roundToInt().coerceIn(-32768, 32767).toShort()
             }
             ditherSeed = seed
@@ -717,6 +782,14 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
         }
         outputBytes += byteCount.toLong()
         outFrames = 0
+    }
+
+    private fun softProtectPeak(x: Float): Float {
+        if (abs(x) <= 0.94f) return x
+        return when {
+            x > 0.94f -> 0.94f + 0.06f * ((x - 0.94f) / (1f + (x - 0.94f)))
+            else -> -0.94f - 0.06f * ((-x - 0.94f) / (1f + (-x - 0.94f)))
+        }.coerceIn(-1f, 1f)
     }
 
     private fun smoothStep(current: Float, target: Float): Float {
@@ -806,8 +879,9 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
     }
 
     companion object {
-        private const val SINC_TAPS = 8
+        private const val SINC_TAPS = 12
         private const val SINC_PHASES = 256
-        private const val SINC_LEAD_FRAMES = 3
+        private const val SINC_LEAD_FRAMES = 5
+        private const val SINC_RIGHT_PAD = 7
     }
 }

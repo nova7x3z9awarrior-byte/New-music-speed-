@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,33 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AudioFile
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CreateNewFolder
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.PlaylistPlay
-import androidx.compose.material.icons.outlined.QueueMusic
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -85,15 +66,23 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.audio.EqPreset
+import com.example.audio.EqualizerAudioProcessor
+import com.example.audio.EqualizerSettings
 import com.example.audio.ReverbPreset
 import com.example.data.AudioTrackItem
 import com.example.data.ExportFormat
 import com.example.data.LibraryTab
 import com.example.data.PlaylistItem
 import com.example.ui.MusicPlayerUiState
+import com.example.ui.PlaylistSummary
+import com.example.ui.components.AppVectors
+import com.example.ui.components.CenterOriginSleekSlider
 import com.example.ui.components.MusicNoteBoxIcon
+import com.example.ui.components.ResetCircleIcon
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.TrackArtworkBox
+import com.example.ui.components.UnipolarSleekSlider
 import com.example.ui.theme.ActiveSubtextOnAccent
 import com.example.ui.theme.BackdropColor
 import com.example.ui.theme.BgMain
@@ -101,6 +90,7 @@ import com.example.ui.theme.BorderDrawer
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DividerColor
+import com.example.ui.theme.DividerSubtle
 import com.example.ui.theme.DragHandleColor
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.PlusJakartaSansFont
@@ -112,6 +102,7 @@ import com.example.ui.theme.SurfaceInput
 import com.example.ui.theme.SurfaceSheet
 import com.example.ui.theme.SurfaceToast
 import com.example.ui.theme.TextDim
+import com.example.ui.theme.TextLightGray
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -120,6 +111,7 @@ import com.example.ui.theme.ToastBorder
 import com.example.ui.theme.TrackBg
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -129,6 +121,7 @@ fun SideDrawerContent(
     onNavigateLibrary: () -> Unit,
     onNavigateFolders: () -> Unit,
     onNavigatePlaylists: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onOpenRecorder: () -> Unit,
     onOpenAudioPicker: () -> Unit,
     onScanDeviceLibrary: () -> Unit,
@@ -214,7 +207,7 @@ fun SideDrawerContent(
 
         DrawerItem(
             label = "Library",
-            icon = Icons.Outlined.LibraryMusic,
+            icon = AppVectors.LibraryMusic,
             selected = inMainLibraryTab,
             onClick = {
                 onCloseDrawer()
@@ -223,7 +216,7 @@ fun SideDrawerContent(
         )
         DrawerItem(
             label = "Folders",
-            icon = Icons.Outlined.Folder,
+            icon = AppVectors.Folder,
             selected = state.activeTab == LibraryTab.OTHER,
             onClick = {
                 onCloseDrawer()
@@ -232,7 +225,7 @@ fun SideDrawerContent(
         )
         DrawerItem(
             label = "Playlists",
-            icon = Icons.Outlined.PlaylistPlay,
+            icon = AppVectors.PlaylistPlay,
             selected = state.activeTab == LibraryTab.PLAYLISTS,
             onClick = {
                 onCloseDrawer()
@@ -241,15 +234,24 @@ fun SideDrawerContent(
         )
         DrawerItem(
             label = "Now Playing",
-            icon = Icons.Outlined.PlayArrow,
+            icon = AppVectors.PlayArrow,
             onClick = {
                 onCloseDrawer()
                 onOpenNowPlaying()
             }
         )
         DrawerItem(
+            label = if (state.equalizer.enabled) "Equalizer (ON)" else "Equalizer",
+            icon = AppVectors.TuneEqualizer,
+            testTagName = "drawer_equalizer_button",
+            onClick = {
+                onCloseDrawer()
+                onOpenEqualizer()
+            }
+        )
+        DrawerItem(
             label = "Audio Recorder",
-            icon = Icons.Outlined.Mic,
+            icon = AppVectors.Mic,
             onClick = {
                 onCloseDrawer()
                 onOpenRecorder()
@@ -257,7 +259,7 @@ fun SideDrawerContent(
         )
         DrawerItem(
             label = "Audio Picker",
-            icon = Icons.Outlined.AudioFile,
+            icon = AppVectors.AudioFile,
             onClick = {
                 onCloseDrawer()
                 onOpenAudioPicker()
@@ -265,7 +267,7 @@ fun SideDrawerContent(
         )
         DrawerItem(
             label = "Scan Device Library",
-            icon = Icons.Outlined.Refresh,
+            icon = AppVectors.Refresh,
             onClick = {
                 onCloseDrawer()
                 onScanDeviceLibrary()
@@ -273,7 +275,7 @@ fun SideDrawerContent(
         )
         DrawerItem(
             label = "Add Music Folder",
-            icon = Icons.Outlined.CreateNewFolder,
+            icon = AppVectors.CreateNewFolder,
             onClick = {
                 onCloseDrawer()
                 onAddMusicFolder()
@@ -286,7 +288,7 @@ fun SideDrawerContent(
 
         DrawerItem(
             label = "Settings",
-            icon = Icons.Outlined.Settings,
+            icon = AppVectors.Settings,
             testTagName = "drawer_settings_button",
             onClick = {
                 onCloseDrawer()
@@ -299,7 +301,7 @@ fun SideDrawerContent(
             text = if (state.backgroundPlaybackEnabled) {
                 "Background playback: ON"
             } else {
-                "Background playback: OFF"
+                "Background playback: OFF (stops on close)"
             },
             fontFamily = PlusJakartaSansFont,
             fontSize = 11.5.sp,
@@ -344,6 +346,475 @@ private fun DrawerItem(
             fontSize = 14.sp,
             color = contentColor
         )
+    }
+}
+
+@Composable
+fun EqualizerBottomSheet(
+    settings: EqualizerSettings,
+    trackThicknessDp: Float,
+    onUpdateSettings: (EqualizerSettings) -> Unit,
+    onSelectPreset: (EqPreset) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = LocalAppAccent.current
+    val bands = settings.normalizedBands()
+    val bandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
+
+    BottomSheetContainer(onDismiss = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(
+                    text = "5-Band Equalizer",
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = TextPrimary
+                )
+                Text(
+                    text = if (settings.enabled) "Active • Studio Parametric Biquad" else "Bypassed (Tap ON to activate)",
+                    fontFamily = PlusJakartaSansFont,
+                    fontSize = 11.5.sp,
+                    color = if (settings.enabled) accent.primary else TextMuted
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (settings.enabled) accent.primary else SurfaceIcon)
+                        .border(
+                            width = 1.dp,
+                            color = if (settings.enabled) accent.primary else BorderSubtle,
+                            shape = CircleShape
+                        )
+                        .testTag("eq_toggle_button")
+                        .clickable { onUpdateSettings(settings.copy(enabled = !settings.enabled)) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = if (settings.enabled) "ON" else "OFF",
+                        fontFamily = PlusJakartaSansFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = if (settings.enabled) BgMain else TextSecondary
+                    )
+                }
+                SharpIconButton(
+                    onClick = onReset,
+                    contentDescriptionText = "Reset Equalizer",
+                    testTagName = "eq_reset_button",
+                    touchSize = 44.dp,
+                    visualCircleSize = 32.dp
+                ) {
+                    ResetCircleIcon(color = TextLightGray, size = 15.dp)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Presets Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            EqPreset.entries.forEach { preset ->
+                val matches = bands.zip(preset.bandGainsDb).all { (a, b) -> abs(a - b) < 0.25f } &&
+                    abs(settings.bassBoostDb - preset.bassBoostDb) < 0.25f
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (matches && settings.enabled) accent.primary else SurfaceIcon)
+                        .border(
+                            width = 1.dp,
+                            color = if (matches && settings.enabled) accent.primary else BorderSubtle,
+                            shape = CircleShape
+                        )
+                        .testTag("eq_preset_${preset.name.lowercase()}")
+                        .clickable { onSelectPreset(preset) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = preset.label,
+                        fontFamily = PlusJakartaSansFont,
+                        fontWeight = if (matches && settings.enabled) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = if (matches && settings.enabled) BgMain else TextSecondary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(thickness = 1.dp, color = BorderSheet)
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 330.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            bandLabels.forEachIndexed { idx, freqLabel ->
+                val gainDb = bands[idx]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = freqLabel,
+                        fontFamily = PlusJakartaSansFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                        modifier = Modifier.width(54.dp)
+                    )
+                    CenterOriginSleekSlider(
+                        fraction = ((gainDb + 12f) / 24f).coerceIn(0f, 1f),
+                        onFractionChange = { frac ->
+                            val newGain = (((-12f + frac * 24f) * 2f).roundToInt() / 2f).coerceIn(-12f, 12f)
+                            val updated = bands.toMutableList()
+                            updated[idx] = newGain
+                            onUpdateSettings(settings.copy(enabled = true, bandGainsDb = updated))
+                        },
+                        trackHeightDp = trackThicknessDp.coerceAtMost(6f),
+                        contentDescriptionText = "$freqLabel Band",
+                        testTagName = "eq_band_$idx",
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = formatDb(gainDb),
+                        style = TextStyle(
+                            fontFamily = PlusJakartaSansFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = if (abs(gainDb) >= 0.25f) accent.primary else TextMuted,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        modifier = Modifier.width(56.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End
+                    )
+                }
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Bass Boost Slider (0 .. +9 dB)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Bass+",
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.width(54.dp)
+                )
+                UnipolarSleekSlider(
+                    fraction = (settings.bassBoostDb / 9f).coerceIn(0f, 1f),
+                    onFractionChange = { frac ->
+                        val next = ((frac * 9f * 2f).roundToInt() / 2f).coerceIn(0f, 9f)
+                        onUpdateSettings(settings.copy(enabled = true, bassBoostDb = next))
+                    },
+                    trackHeightDp = trackThicknessDp.coerceAtMost(6f),
+                    contentDescriptionText = "Bass Boost Slider",
+                    testTagName = "eq_bass_boost_slider",
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "+${String.format(Locale.US, "%.1f", settings.bassBoostDb)}dB",
+                    style = TextStyle(
+                        fontFamily = PlusJakartaSansFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        color = if (settings.bassBoostDb >= 0.25f) accent.primary else TextMuted,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier.width(56.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End
+                )
+            }
+
+            // Preamp Slider (-12 .. +6 dB)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Preamp",
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    modifier = Modifier.width(54.dp)
+                )
+                CenterOriginSleekSlider(
+                    fraction = ((settings.preampDb + 12f) / 18f).coerceIn(0f, 1f),
+                    onFractionChange = { frac ->
+                        val next = (((-12f + frac * 18f) * 2f).roundToInt() / 2f).coerceIn(-12f, 6f)
+                        onUpdateSettings(settings.copy(enabled = true, preampDb = next))
+                    },
+                    trackHeightDp = trackThicknessDp.coerceAtMost(6f),
+                    contentDescriptionText = "Preamp Gain Slider",
+                    testTagName = "eq_preamp_slider",
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = formatDb(settings.preampDb),
+                    style = TextStyle(
+                        fontFamily = PlusJakartaSansFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        color = if (abs(settings.preampDb) >= 0.25f) accent.primary else TextMuted,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier.width(56.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End
+                )
+            }
+        }
+    }
+}
+
+private fun formatDb(db: Float): String {
+    val clean = if (abs(db) < 0.05f) 0f else db
+    val prefix = if (clean > 0.05f) "+" else ""
+    return prefix + String.format(Locale.US, "%.1fdB", clean)
+}
+
+@Composable
+fun SleepTimerDialog(
+    remainingSec: Int,
+    selectedMinutes: Int,
+    onSelectMinutes: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = LocalAppAccent.current
+    val options = listOf(0 to "Off", 5 to "5 min", 10 to "10 min", 15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to "60 min")
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(SurfaceSheet)
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = AppVectors.Bedtime,
+                    contentDescription = null,
+                    tint = accent.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Sleep Timer",
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = TextPrimary
+                )
+            }
+            if (remainingSec > 0) {
+                Text(
+                    text = "Playback stops automatically in ${formatTimeSec(remainingSec)}",
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.5.sp,
+                    color = accent.primary
+                )
+            } else {
+                Text(
+                    text = "Automatically pause playback after a duration",
+                    fontFamily = PlusJakartaSansFont,
+                    fontSize = 12.5.sp,
+                    color = TextMuted
+                )
+            }
+            options.chunked(3).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowItems.forEach { (minutes, label) ->
+                        val active = minutes == selectedMinutes && (minutes == 0 && remainingSec == 0 || minutes > 0 && remainingSec > 0)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(if (active) accent.primary else SurfaceIcon)
+                                .border(1.dp, if (active) accent.primary else BorderSubtle, CircleShape)
+                                .clickable {
+                                    onSelectMinutes(minutes)
+                                    onDismiss()
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontFamily = PlusJakartaSansFont,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.5.sp,
+                                color = if (active) BgMain else TextSecondary
+                            )
+                        }
+                    }
+                    repeat(3 - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HiddenTracksDialog(
+    hiddenTracks: List<AudioTrackItem>,
+    onRestoreTrack: (String) -> Unit,
+    onRestoreAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = LocalAppAccent.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(SurfaceSheet)
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Hidden Songs",
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = TextPrimary
+                )
+                if (hiddenTracks.isNotEmpty()) {
+                    Text(
+                        text = "Restore All",
+                        fontFamily = PlusJakartaSansFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = accent.primary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                onRestoreAll()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            if (hiddenTracks.isEmpty()) {
+                Text(
+                    text = "No songs are currently hidden. Use \"Hide from Library\" in any song's 3-dot menu to hide tracks you don't want in your library.",
+                    fontFamily = PlusJakartaSansFont,
+                    fontSize = 13.sp,
+                    color = TextMuted
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(hiddenTracks, key = { it.id }) { track ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CircleShape)
+                                .background(SurfaceIcon)
+                                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    fontFamily = PlusJakartaSansFont,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.5.sp,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = track.artist,
+                                    fontFamily = PlusJakartaSansFont,
+                                    fontSize = 11.sp,
+                                    color = TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accent.primary)
+                                    .clickable { onRestoreTrack(track.id) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "Restore",
+                                    fontFamily = PlusJakartaSansFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                    color = BgMain
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(SurfaceIcon)
+                    .clickable(onClick = onDismiss)
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Close",
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.5.sp,
+                    color = TextPrimary
+                )
+            }
+        }
     }
 }
 
@@ -490,7 +961,7 @@ fun QueueBottomSheet(
                                 touchSize = 48.dp
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowUp,
+                                    imageVector = AppVectors.KeyboardArrowUp,
                                     contentDescription = null,
                                     tint = if (active) BgMain else TextMuted,
                                     modifier = Modifier.size(18.dp)
@@ -505,7 +976,7 @@ fun QueueBottomSheet(
                                 touchSize = 48.dp
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    imageVector = AppVectors.KeyboardArrowDown,
                                     contentDescription = null,
                                     tint = if (active) BgMain else TextMuted,
                                     modifier = Modifier.size(18.dp)
@@ -519,7 +990,7 @@ fun QueueBottomSheet(
                             touchSize = 48.dp
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                imageVector = AppVectors.Close,
                                 contentDescription = null,
                                 tint = if (active) BgMain else TextSubtle,
                                 modifier = Modifier.size(17.dp)
@@ -546,6 +1017,7 @@ fun SongOptionsBottomSheet(
     onExportTrack: () -> Unit,
     onShareTrack: () -> Unit,
     onShowInfo: () -> Unit,
+    onHideTrack: (() -> Unit)?,
     onRenameFile: (() -> Unit)?,
     onDeleteFile: (() -> Unit)?,
     onRemoveFromList: (() -> Unit)?,
@@ -596,31 +1068,39 @@ fun SongOptionsBottomSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            SheetActionRow(label = "Play Now", icon = Icons.Outlined.PlayArrow, accent = true, onClick = onPlayNow)
-            SheetActionRow(label = "Play Next", icon = Icons.Outlined.PlaylistPlay, onClick = onPlayNext)
-            SheetActionRow(label = "Add to Queue", icon = Icons.Outlined.QueueMusic, onClick = onAddToQueue)
-            SheetActionRow(label = "Add to Playlist", icon = Icons.Outlined.PlaylistAdd, onClick = onAddToPlaylist)
-            SheetActionRow(label = "Share Audio", icon = Icons.Outlined.Share, testTagName = "song_option_share", onClick = onShareTrack)
-            SheetActionRow(label = "Export with Effects", icon = Icons.Outlined.FileDownload, onClick = onExportTrack)
-            SheetActionRow(label = "Track Info", icon = Icons.Outlined.Info, onClick = onShowInfo)
+            SheetActionRow(label = "Play Now", icon = AppVectors.PlayArrow, accent = true, onClick = onPlayNow)
+            SheetActionRow(label = "Play Next", icon = AppVectors.PlaylistPlay, onClick = onPlayNext)
+            SheetActionRow(label = "Add to Queue", icon = AppVectors.QueueMusic, onClick = onAddToQueue)
+            SheetActionRow(label = "Add to Playlist", icon = AppVectors.PlaylistAdd, onClick = onAddToPlaylist)
+            SheetActionRow(label = "Share Audio", icon = AppVectors.Share, testTagName = "song_option_share", onClick = onShareTrack)
+            SheetActionRow(label = "Export with Effects", icon = AppVectors.FileDownload, onClick = onExportTrack)
+            SheetActionRow(label = "Track Info", icon = AppVectors.Info, onClick = onShowInfo)
+            if (onHideTrack != null) {
+                SheetActionRow(
+                    label = "Hide from Library",
+                    icon = AppVectors.VisibilityOff,
+                    testTagName = "song_option_hide",
+                    onClick = onHideTrack
+                )
+            }
             if (onRenameFile != null) {
                 SheetActionRow(
                     label = if (track.isRecorded) "Rename Recording" else "Rename File",
-                    icon = Icons.Outlined.DriveFileRenameOutline,
+                    icon = AppVectors.EditRename,
                     onClick = onRenameFile
                 )
             }
             if (onDeleteFile != null) {
                 SheetActionRow(
                     label = if (track.isRecorded) "Delete Recording" else "Delete Exported File",
-                    icon = Icons.Outlined.DeleteOutline,
+                    icon = AppVectors.DeleteOutline,
                     onClick = onDeleteFile
                 )
             }
             if (onRemoveFromList != null) {
                 SheetActionRow(
                     label = if (isInsidePlaylist) "Remove from Playlist" else "Remove from Library",
-                    icon = Icons.Outlined.DeleteOutline,
+                    icon = AppVectors.DeleteOutline,
                     onClick = onRemoveFromList
                 )
             }
@@ -670,6 +1150,7 @@ fun ExportAudioDialog(
     pitchSemitones: Float,
     reverbEnabled: Boolean,
     reverbPreset: ReverbPreset,
+    equalizerEnabled: Boolean,
     isExporting: Boolean,
     exportProgress: Float,
     onStartExport: (ExportFormat) -> Unit,
@@ -705,9 +1186,13 @@ fun ExportAudioDialog(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val fxSummary = buildString {
+                append("Tempo ${tempoPercent.roundToInt()}% • Pitch ${formatPitch(pitchSemitones)}")
+                if (reverbEnabled) append(" • ${reverbPreset.label}")
+                if (equalizerEnabled) append(" • EQ")
+            }
             Text(
-                text = "Tempo ${tempoPercent.roundToInt()}% • Pitch ${formatPitch(pitchSemitones)}" +
-                    if (reverbEnabled) " • ${reverbPreset.label}" else "",
+                text = fxSummary,
                 fontFamily = PlusJakartaSansFont,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
@@ -812,6 +1297,7 @@ fun ExportAudioDialog(
 
 @Composable
 fun RenameTrackDialog(
+    title: String = "Rename Audio File",
     currentTitle: String,
     onConfirmRename: (String) -> Unit,
     onDismiss: () -> Unit
@@ -830,7 +1316,7 @@ fun RenameTrackDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Rename Audio File",
+                text = title,
                 fontFamily = PlusJakartaSansFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
@@ -1079,7 +1565,7 @@ fun AudioRecorderBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = if (isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                        imageVector = if (isRecording) AppVectors.Stop else AppVectors.Mic,
                         contentDescription = null,
                         tint = BgMain,
                         modifier = Modifier.size(18.dp)
@@ -1099,7 +1585,7 @@ fun AudioRecorderBottomSheet(
 
 @Composable
 fun CreateOrPickPlaylistDialog(
-    playlists: List<PlaylistItem>,
+    playlistSummaries: List<PlaylistSummary>,
     targetTrack: AudioTrackItem?,
     onSelectPlaylist: (PlaylistItem) -> Unit,
     onCreatePlaylist: (String) -> Unit,
@@ -1124,10 +1610,15 @@ fun CreateOrPickPlaylistDialog(
                 fontSize = 17.sp,
                 color = TextPrimary
             )
-            if (targetTrack != null && playlists.isNotEmpty()) {
+            if (targetTrack != null && playlistSummaries.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Column(modifier = Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
-                    playlists.forEach { pl ->
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 180.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    playlistSummaries.forEach { summary ->
+                        val pl = summary.playlist
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1148,7 +1639,7 @@ fun CreateOrPickPlaylistDialog(
                                 color = TextPrimary
                             )
                             Text(
-                                text = "${pl.trackIds.size} songs",
+                                text = "${summary.validTrackCount} songs",
                                 fontFamily = PlusJakartaSansFont,
                                 fontSize = 12.sp,
                                 color = TextMuted
@@ -1345,7 +1836,6 @@ private fun BottomSheetContainer(
         }
     }
 
-    // Also allow pulling down on the sheet when an inner scrollable child (Queue/Options list) is at the top
     val sheetNestedScroll = remember(allowSwipeDismiss) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {

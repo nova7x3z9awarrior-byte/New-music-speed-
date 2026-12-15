@@ -33,12 +33,18 @@ data class ExportConfig(
     val pitchSemitones: Float,
     val reverbEnabled: Boolean,
     val reverbPreset: ReverbPreset,
-    val qualityMode: DspQualityMode
+    val reverbWetMix: Float = reverbPreset.wetMix,
+    val reverbDryMix: Float = reverbPreset.dryMix,
+    val reverbRoomSize: Float = reverbPreset.roomSize,
+    val equalizer: EqualizerSettings = EqualizerSettings(),
+    val preserveFormants: Boolean = true,
+    val qualityMode: DspQualityMode = DspQualityMode.SMOOTH_LOW_END
 )
 
 data class ExportResult(
     val displayLocation: String,
-    val isInAppExportsDir: Boolean
+    val isInAppExportsDir: Boolean,
+    val exportedUri: String? = null
 )
 
 class AudioExporter(private val context: Context) {
@@ -85,10 +91,10 @@ class AudioExporter(private val context: Context) {
                 (config.track.durationMs.coerceAtLeast(1000L) * 1000L)
             }
 
-            var sampleRate = if (inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+            var srcSampleRate = if (inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                 inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             } else 44100
-            var channelCount = if (inputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+            var srcChannelCount = if (inputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                 inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             } else 2
 
@@ -99,26 +105,90 @@ class AudioExporter(private val context: Context) {
 
             val timePitch = NaturalTimePitchAudioProcessor().apply {
                 setQualityMode(config.qualityMode)
+                setPreserveFormants(config.preserveFormants)
                 setTempo(config.tempoPercent / 100f)
                 setPitchSemitones(config.pitchSemitones)
             }
+            val equalizer = EqualizerAudioProcessor().apply {
+                setSettings(config.equalizer)
+            }
             val reverb = FreeverbAudioProcessor().apply {
-                setReverb(config.reverbEnabled, config.reverbPreset)
+                setReverb(
+                    enabled = config.reverbEnabled,
+                    preset = config.reverbPreset,
+                    wetMix = config.reverbWetMix,
+                    dryMix = config.reverbDryMix,
+                    roomSize = config.reverbRoomSize
+                )
             }
 
             var dspConfigured = false
+            var outChannelCount = 2
+            var outSampleRate = 44100
+            var srcIsFloat = false
+            var downmixScratch = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
             var totalWavPcmBytes = 0L
             var totalEncodedFrames = 0L
-            var bytesPerFrame = channelCount * 2
+            var bytesPerFrame = 4
+
+            fun downmixToStereoIfNeeded(pcm: ByteBuffer): ByteBuffer {
+                if (srcChannelCount <= 2) return pcm
+                val inBytesPerSample = if (srcIsFloat) 4 else 2
+                val inFrameBytes = srcChannelCount * inBytesPerSample
+                val frames = pcm.remaining() / inFrameBytes
+                if (frames <= 0) return pcm
+                val outBytes = frames * 2 * inBytesPerSample
+                if (downmixScratch.capacity() < outBytes) {
+                    downmixScratch = ByteBuffer.allocateDirect(outBytes * 2).order(ByteOrder.nativeOrder())
+                }
+                downmixScratch.clear()
+                if (srcIsFloat) {
+                    val fb = pcm.asFloatBuffer()
+                    for (f in 0 until frames) {
+                        val l = fb.get()
+                        val r = fb.get()
+                        var centerSum = 0f
+                        for (c in 2 until srcChannelCount) {
+                            centerSum += fb.get()
+                        }
+                        val cMix = (centerSum / (srcChannelCount - 2)) * 0.5f
+                        downmixScratch.putFloat((l * 0.78f + cMix).coerceIn(-1f, 1f))
+                        downmixScratch.putFloat((r * 0.78f + cMix).coerceIn(-1f, 1f))
+                    }
+                    pcm.position(pcm.position() + frames * inFrameBytes)
+                } else {
+                    val sb = pcm.asShortBuffer()
+                    for (f in 0 until frames) {
+                        val l = sb.get().toFloat()
+                        val r = sb.get().toFloat()
+                        var centerSum = 0f
+                        for (c in 2 until srcChannelCount) {
+                            centerSum += sb.get().toFloat()
+                        }
+                        val cMix = (centerSum / (srcChannelCount - 2)) * 0.5f
+                        downmixScratch.putShort((l * 0.78f + cMix).roundToInt().coerceIn(-32768, 32767).toShort())
+                        downmixScratch.putShort((r * 0.78f + cMix).roundToInt().coerceIn(-32768, 32767).toShort())
+                    }
+                    pcm.position(pcm.position() + frames * inFrameBytes)
+                }
+                downmixScratch.flip()
+                return downmixScratch
+            }
+
+            fun pickAacSupportedRate(rate: Int): Int {
+                return if (rate in SUPPORTED_AAC_RATES) rate
+                else SUPPORTED_AAC_RATES.minByOrNull { kotlin.math.abs(it - rate) } ?: 44100
+            }
 
             fun ensureOutputPipelineConfigured(fmt: MediaFormat) {
                 if (dspConfigured) return
-                sampleRate = if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                srcSampleRate = if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                     fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                } else sampleRate
-                channelCount = if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                } else srcSampleRate
+                srcChannelCount = if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                     fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                } else channelCount
+                } else srcChannelCount
+
                 val rawPcmEnc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
                     fmt.containsKey(MediaFormat.KEY_PCM_ENCODING)
                 ) {
@@ -126,46 +196,111 @@ class AudioExporter(private val context: Context) {
                 } else {
                     android.media.AudioFormat.ENCODING_PCM_16BIT
                 }
-                val cEncoding = if (rawPcmEnc == android.media.AudioFormat.ENCODING_PCM_FLOAT) {
-                    C.ENCODING_PCM_FLOAT
-                } else {
-                    C.ENCODING_PCM_16BIT
-                }
-                val sampleBytes = if (cEncoding == C.ENCODING_PCM_FLOAT) 4 else 2
-                bytesPerFrame = channelCount * sampleBytes
+                srcIsFloat = rawPcmEnc == android.media.AudioFormat.ENCODING_PCM_FLOAT
+                val cEncoding = if (srcIsFloat) C.ENCODING_PCM_FLOAT else C.ENCODING_PCM_16BIT
+                val sampleBytes = if (srcIsFloat) 4 else 2
 
-                val audioFmt = AudioProcessor.AudioFormat(sampleRate, channelCount, cEncoding)
+                outChannelCount = if (srcChannelCount > 2) 2 else srcChannelCount.coerceIn(1, 2)
+                outSampleRate = if (config.format == ExportFormat.WAV_PCM) {
+                    srcSampleRate.coerceIn(8000, 192000)
+                } else {
+                    pickAacSupportedRate(srcSampleRate)
+                }
+                bytesPerFrame = outChannelCount * sampleBytes
+
+                val audioFmt = AudioProcessor.AudioFormat(srcSampleRate, outChannelCount, cEncoding)
                 timePitch.configure(audioFmt)
                 timePitch.flush()
                 timePitch.setQualityMode(config.qualityMode)
+                timePitch.setPreserveFormants(config.preserveFormants)
                 timePitch.setTempo(config.tempoPercent / 100f)
                 timePitch.setPitchSemitones(config.pitchSemitones)
+                timePitch.snapTargetsImmediate()
+
+                equalizer.configure(audioFmt)
+                equalizer.flush()
+                equalizer.setSettings(config.equalizer)
+                equalizer.snapTargetsImmediate()
 
                 reverb.configure(audioFmt)
                 reverb.flush()
-                reverb.setReverb(config.reverbEnabled, config.reverbPreset)
+                reverb.setReverb(
+                    enabled = config.reverbEnabled,
+                    preset = config.reverbPreset,
+                    wetMix = config.reverbWetMix,
+                    dryMix = config.reverbDryMix,
+                    roomSize = config.reverbRoomSize
+                )
+                reverb.snapTargetsImmediate()
 
                 if (config.format == ExportFormat.WAV_PCM) {
                     val fos = FileOutputStream(tempFile)
                     fos.write(ByteArray(44))
                     wavOut = fos
                 } else {
+                    val configuredRate = outSampleRate
                     val encFormat = MediaFormat.createAudioFormat(
                         MediaFormat.MIMETYPE_AUDIO_AAC,
-                        sampleRate,
-                        channelCount
+                        configuredRate,
+                        outChannelCount
                     ).apply {
                         setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                        setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
-                        setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 32 * 1024)
+                        setInteger(MediaFormat.KEY_BIT_RATE, 256_000)
+                        setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
                     }
                     val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
                     encoder = enc
-                    enc.configure(encFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    try {
+                        enc.configure(encFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    } catch (_: Throwable) {
+                        outSampleRate = 44100
+                        val fallbackFmt = MediaFormat.createAudioFormat(
+                            MediaFormat.MIMETYPE_AUDIO_AAC,
+                            44100,
+                            outChannelCount
+                        ).apply {
+                            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                            setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+                            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+                        }
+                        enc.configure(fallbackFmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    }
                     enc.start()
                     muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                 }
                 dspConfigured = true
+            }
+
+            var rateConvertBuf = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
+            fun resampleIfNeededForAac(pcm: ByteBuffer): ByteBuffer {
+                if (config.format == ExportFormat.WAV_PCM || outSampleRate == srcSampleRate || srcIsFloat) {
+                    return pcm
+                }
+                val inFrames = pcm.remaining() / bytesPerFrame
+                if (inFrames <= 1) return pcm
+                val ratio = outSampleRate.toDouble() / srcSampleRate.toDouble()
+                val outFrames = (inFrames * ratio).toInt().coerceAtLeast(1)
+                val outBytes = outFrames * bytesPerFrame
+                if (rateConvertBuf.capacity() < outBytes) {
+                    rateConvertBuf = ByteBuffer.allocateDirect(outBytes * 2).order(ByteOrder.nativeOrder())
+                }
+                rateConvertBuf.clear()
+                val sb = pcm.asShortBuffer()
+                for (o in 0 until outFrames) {
+                    val srcPos = (o / ratio).coerceIn(0.0, (inFrames - 1).toDouble())
+                    val i0 = srcPos.toInt()
+                    val i1 = (i0 + 1).coerceAtMost(inFrames - 1)
+                    val frac = (srcPos - i0).toFloat()
+                    for (ch in 0 until outChannelCount) {
+                        val s0 = sb.get(i0 * outChannelCount + ch).toFloat()
+                        val s1 = sb.get(i1 * outChannelCount + ch).toFloat()
+                        val v = (s0 + frac * (s1 - s0)).roundToInt().coerceIn(-32768, 32767).toShort()
+                        rateConvertBuf.putShort(v)
+                    }
+                }
+                pcm.position(pcm.position() + inFrames * bytesPerFrame)
+                rateConvertBuf.flip()
+                return rateConvertBuf
             }
 
             val encInfo = MediaCodec.BufferInfo()
@@ -206,8 +341,9 @@ class AudioExporter(private val context: Context) {
                 }
             }
 
-            fun feedEncoderChunk(pcm: ByteBuffer) {
+            fun feedEncoderChunk(rawPcm: ByteBuffer) {
                 val enc = encoder ?: return
+                val pcm = resampleIfNeededForAac(rawPcm)
                 val frameBytes = bytesPerFrame.coerceAtLeast(2)
                 while (pcm.remaining() >= frameBytes) {
                     val inIdx = enc.dequeueInputBuffer(10_000L)
@@ -228,7 +364,7 @@ class AudioExporter(private val context: Context) {
                     inBuf.put(pcm)
                     pcm.limit(oldLimit)
                     val frames = (alignedCopy / frameBytes).toLong()
-                    val ptsUs = (totalEncodedFrames * 1_000_000L) / sampleRate.coerceAtLeast(1)
+                    val ptsUs = (totalEncodedFrames * 1_000_000L) / outSampleRate.coerceAtLeast(1)
                     totalEncodedFrames += frames
                     enc.queueInputBuffer(inIdx, 0, alignedCopy, ptsUs, 0)
                     drainEncoder(false)
@@ -252,13 +388,24 @@ class AudioExporter(private val context: Context) {
                 }
             }
 
-            fun drainTimePitchToReverb() {
+            fun drainEqToReverb() {
+                while (true) {
+                    val eqOut = equalizer.output
+                    if (!eqOut.hasRemaining()) break
+                    while (eqOut.hasRemaining()) {
+                        reverb.queueInput(eqOut)
+                        flushReverbOutput()
+                    }
+                }
+            }
+
+            fun drainTimePitchToEq() {
                 while (true) {
                     val tpOut = timePitch.output
                     if (!tpOut.hasRemaining()) break
                     while (tpOut.hasRemaining()) {
-                        reverb.queueInput(tpOut)
-                        flushReverbOutput()
+                        equalizer.queueInput(tpOut)
+                        drainEqToReverb()
                     }
                 }
             }
@@ -305,10 +452,12 @@ class AudioExporter(private val context: Context) {
                         if (outBuf != null && decInfo.size > 0) {
                             outBuf.position(decInfo.offset)
                             outBuf.limit(decInfo.offset + decInfo.size)
-                            val pcmSlice = outBuf.slice().order(ByteOrder.nativeOrder())
+                            val pcmSlice = downmixToStereoIfNeeded(
+                                outBuf.slice().order(ByteOrder.nativeOrder())
+                            )
                             while (pcmSlice.hasRemaining()) {
                                 timePitch.queueInput(pcmSlice)
-                                drainTimePitchToReverb()
+                                drainTimePitchToEq()
                             }
                         }
                         val eos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
@@ -322,7 +471,9 @@ class AudioExporter(private val context: Context) {
 
             if (dspConfigured) {
                 timePitch.queueEndOfStream()
-                drainTimePitchToReverb()
+                drainTimePitchToEq()
+                equalizer.queueEndOfStream()
+                drainEqToReverb()
                 reverb.queueEndOfStream()
                 flushReverbOutput()
                 onProgress(0.96f)
@@ -331,13 +482,13 @@ class AudioExporter(private val context: Context) {
                     wavOut?.flush()
                     wavOut?.close()
                     wavOut = null
-                    writeWavHeader(tempFile, totalWavPcmBytes, sampleRate, channelCount)
+                    writeWavHeader(tempFile, totalWavPcmBytes, srcSampleRate, outChannelCount)
                 } else {
                     val enc = encoder
                     if (enc != null) {
                         val inIdx = enc.dequeueInputBuffer(10_000L)
                         if (inIdx >= 0) {
-                            val ptsUs = (totalEncodedFrames * 1_000_000L) / sampleRate.coerceAtLeast(1)
+                            val ptsUs = (totalEncodedFrames * 1_000_000L) / outSampleRate.coerceAtLeast(1)
                             enc.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         }
                         drainEncoder(true)
@@ -395,7 +546,7 @@ class AudioExporter(private val context: Context) {
         header.put("WAVE".toByteArray(Charsets.US_ASCII))
         header.put("fmt ".toByteArray(Charsets.US_ASCII))
         header.putInt(16)
-        header.putShort(1.toShort()) // PCM
+        header.putShort(1.toShort())
         header.putShort(channels.toShort())
         header.putInt(sampleRate)
         header.putInt(byteRate)
@@ -437,7 +588,8 @@ class AudioExporter(private val context: Context) {
                 resolver.update(insertedUri, doneValues, null, null)
                 return ExportResult(
                     displayLocation = "Music/Music Speed/$fileName",
-                    isInAppExportsDir = false
+                    isInAppExportsDir = false,
+                    exportedUri = insertedUri.toString()
                 )
             } catch (t: Throwable) {
                 try {
@@ -456,8 +608,15 @@ class AudioExporter(private val context: Context) {
             tempFile.copyTo(dest, overwrite = true)
             return ExportResult(
                 displayLocation = "Exports/${dest.name}",
-                isInAppExportsDir = true
+                isInAppExportsDir = true,
+                exportedUri = Uri.fromFile(dest).toString()
             )
         }
+    }
+
+    companion object {
+        private val SUPPORTED_AAC_RATES = intArrayOf(
+            8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000
+        )
     }
 }

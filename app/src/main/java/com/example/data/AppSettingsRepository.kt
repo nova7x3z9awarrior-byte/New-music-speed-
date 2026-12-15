@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.audio.DspQualityMode
+import com.example.audio.EqualizerSettings
 import com.example.audio.ReverbPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +30,7 @@ class AppSettingsRepository(private val context: Context) {
     private object Keys {
         val SLIDER_THICKNESS = floatPreferencesKey("slider_thickness")
         val DSP_QUALITY_MODE = stringPreferencesKey("dsp_quality_mode")
+        val PRESERVE_FORMANTS = booleanPreferencesKey("preserve_formants")
         val REMEMBER_PER_TRACK = booleanPreferencesKey("remember_per_track")
         val LINK_TEMPO_PITCH = booleanPreferencesKey("link_tempo_pitch")
         val SEEK_STEP_SECONDS = intPreferencesKey("seek_step_seconds")
@@ -44,9 +46,15 @@ class AppSettingsRepository(private val context: Context) {
         val GLOBAL_PITCH = floatPreferencesKey("global_pitch")
         val GLOBAL_REVERB_ENABLED = booleanPreferencesKey("global_reverb_enabled")
         val GLOBAL_REVERB_PRESET = stringPreferencesKey("global_reverb_preset")
+        val GLOBAL_REVERB_WET = floatPreferencesKey("global_reverb_wet")
+        val GLOBAL_REVERB_DRY = floatPreferencesKey("global_reverb_dry")
+        val GLOBAL_REVERB_ROOM = floatPreferencesKey("global_reverb_room")
+        val EQUALIZER_JSON = stringPreferencesKey("equalizer_json")
+        val HIDDEN_TRACK_IDS_JSON = stringPreferencesKey("hidden_track_ids_json")
         val IMPORTED_TRACKS_JSON = stringPreferencesKey("imported_tracks_json")
         val PLAYLISTS_JSON = stringPreferencesKey("playlists_json")
         val TRACK_PRESETS_JSON = stringPreferencesKey("track_presets_json")
+        val DSP_DEFAULTS_V2_APPLIED = booleanPreferencesKey("dsp_defaults_v2_applied")
     }
 
     private val importedTracksFile = File(context.filesDir, "imported_tracks.json")
@@ -79,10 +87,12 @@ class AppSettingsRepository(private val context: Context) {
             7f -> 8f
             else -> rawThickness
         }
+        val reverbPreset = ReverbPreset.fromLabel(prefs[Keys.GLOBAL_REVERB_PRESET] ?: "Room")
 
         AppPreferences(
             sliderThicknessDp = normalizedThickness,
             dspQualityMode = DspQualityMode.fromName(prefs[Keys.DSP_QUALITY_MODE] ?: ""),
+            preserveFormants = prefs[Keys.PRESERVE_FORMANTS] ?: true,
             rememberPerTrackEffects = prefs[Keys.REMEMBER_PER_TRACK] ?: false,
             linkTempoAndPitch = prefs[Keys.LINK_TEMPO_PITCH] ?: false,
             seekStepSeconds = prefs[Keys.SEEK_STEP_SECONDS] ?: 10,
@@ -97,7 +107,12 @@ class AppSettingsRepository(private val context: Context) {
             globalTempoPercent = prefs[Keys.GLOBAL_TEMPO] ?: 100f,
             globalPitchSemitones = prefs[Keys.GLOBAL_PITCH] ?: 0f,
             globalReverbEnabled = prefs[Keys.GLOBAL_REVERB_ENABLED] ?: false,
-            globalReverbPreset = ReverbPreset.fromLabel(prefs[Keys.GLOBAL_REVERB_PRESET] ?: "Room"),
+            globalReverbPreset = reverbPreset,
+            globalReverbWetMix = prefs[Keys.GLOBAL_REVERB_WET] ?: reverbPreset.wetMix,
+            globalReverbDryMix = prefs[Keys.GLOBAL_REVERB_DRY] ?: reverbPreset.dryMix,
+            globalReverbRoomSize = prefs[Keys.GLOBAL_REVERB_ROOM] ?: reverbPreset.roomSize,
+            equalizer = decodeEqualizer(prefs[Keys.EQUALIZER_JSON]),
+            hiddenTrackIds = decodeStringSet(prefs[Keys.HIDDEN_TRACK_IDS_JSON]),
             importedTracks = resolvedImportedTracks,
             playlists = decodePlaylists(prefs[Keys.PLAYLISTS_JSON] ?: "[]"),
             trackPresets = decodeTrackPresets(prefs[Keys.TRACK_PRESETS_JSON] ?: "{}")
@@ -110,6 +125,10 @@ class AppSettingsRepository(private val context: Context) {
 
     suspend fun setDspQualityMode(mode: DspQualityMode) {
         context.dataStore.edit { it[Keys.DSP_QUALITY_MODE] = mode.name }
+    }
+
+    suspend fun setPreserveFormants(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRESERVE_FORMANTS] = enabled }
     }
 
     suspend fun setRememberPerTrackEffects(enabled: Boolean) {
@@ -156,17 +175,55 @@ class AppSettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.ACCENT_THEME] = theme.name }
     }
 
+    suspend fun ensureCleanDspDefaultsOnce() {
+        context.dataStore.edit { prefs ->
+            if (prefs[Keys.DSP_DEFAULTS_V2_APPLIED] != true) {
+                prefs[Keys.GLOBAL_TEMPO] = 100f
+                prefs[Keys.GLOBAL_PITCH] = 0f
+                prefs[Keys.GLOBAL_REVERB_ENABLED] = false
+                prefs[Keys.GLOBAL_REVERB_PRESET] = ReverbPreset.ROOM.label
+                prefs[Keys.GLOBAL_REVERB_WET] = ReverbPreset.ROOM.wetMix
+                prefs[Keys.GLOBAL_REVERB_DRY] = ReverbPreset.ROOM.dryMix
+                prefs[Keys.GLOBAL_REVERB_ROOM] = ReverbPreset.ROOM.roomSize
+                prefs[Keys.PRESERVE_FORMANTS] = true
+                prefs[Keys.DSP_DEFAULTS_V2_APPLIED] = true
+            }
+        }
+    }
+
     suspend fun saveGlobalDsp(
         tempoPercent: Float,
         pitchSemitones: Float,
         reverbEnabled: Boolean,
-        reverbPreset: ReverbPreset
+        reverbPreset: ReverbPreset,
+        reverbWetMix: Float = reverbPreset.wetMix,
+        reverbDryMix: Float = reverbPreset.dryMix,
+        reverbRoomSize: Float = reverbPreset.roomSize,
+        equalizer: EqualizerSettings? = null
     ) {
         context.dataStore.edit {
             it[Keys.GLOBAL_TEMPO] = tempoPercent
             it[Keys.GLOBAL_PITCH] = pitchSemitones
             it[Keys.GLOBAL_REVERB_ENABLED] = reverbEnabled
             it[Keys.GLOBAL_REVERB_PRESET] = reverbPreset.label
+            it[Keys.GLOBAL_REVERB_WET] = reverbWetMix
+            it[Keys.GLOBAL_REVERB_DRY] = reverbDryMix
+            it[Keys.GLOBAL_REVERB_ROOM] = reverbRoomSize
+            if (equalizer != null) {
+                it[Keys.EQUALIZER_JSON] = encodeEqualizer(equalizer).toString()
+            }
+        }
+    }
+
+    suspend fun saveGlobalEqualizer(equalizer: EqualizerSettings) {
+        context.dataStore.edit {
+            it[Keys.EQUALIZER_JSON] = encodeEqualizer(equalizer).toString()
+        }
+    }
+
+    suspend fun saveHiddenTrackIds(ids: Set<String>) {
+        context.dataStore.edit {
+            it[Keys.HIDDEN_TRACK_IDS_JSON] = JSONArray(ids.toList()).toString()
         }
     }
 
@@ -214,6 +271,53 @@ class AppSettingsRepository(private val context: Context) {
                 tmpFile.delete()
             }
         } catch (_: Throwable) {
+        }
+    }
+
+    private fun encodeEqualizer(eq: EqualizerSettings): JSONObject {
+        return JSONObject().apply {
+            put("enabled", eq.enabled)
+            put("bands", JSONArray(eq.normalizedBands().map { it.toDouble() }))
+            put("bassBoost", eq.bassBoostDb.toDouble())
+            put("preamp", eq.preampDb.toDouble())
+        }
+    }
+
+    private fun decodeEqualizer(json: String?): EqualizerSettings {
+        if (json.isNullOrBlank()) return EqualizerSettings()
+        return try {
+            decodeEqualizerObject(JSONObject(json))
+        } catch (_: Throwable) {
+            EqualizerSettings()
+        }
+    }
+
+    private fun decodeEqualizerObject(o: JSONObject?): EqualizerSettings {
+        if (o == null) return EqualizerSettings()
+        val arr = o.optJSONArray("bands")
+        val bands = List(5) { idx ->
+            arr?.optDouble(idx, 0.0)?.toFloat()?.coerceIn(-12f, 12f) ?: 0f
+        }
+        return EqualizerSettings(
+            enabled = o.optBoolean("enabled", false),
+            bandGainsDb = bands,
+            bassBoostDb = o.optDouble("bassBoost", 0.0).toFloat().coerceIn(0f, 9f),
+            preampDb = o.optDouble("preamp", 0.0).toFloat().coerceIn(-12f, 6f)
+        )
+    }
+
+    private fun decodeStringSet(json: String?): Set<String> {
+        if (json.isNullOrBlank()) return emptySet()
+        return try {
+            val arr = JSONArray(json)
+            buildSet(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i)
+                    if (v.isNotBlank()) add(v)
+                }
+            }
+        } catch (_: Throwable) {
+            emptySet()
         }
     }
 
@@ -308,6 +412,11 @@ class AppSettingsRepository(private val context: Context) {
                 put("pitch", v.pitchSemitones.toDouble())
                 put("reverb", v.reverbEnabled)
                 put("preset", v.reverbPreset.label)
+                put("wetMix", v.reverbWetMix.toDouble())
+                put("dryMix", v.reverbDryMix.toDouble())
+                put("roomSize", v.reverbRoomSize.toDouble())
+                put("formants", v.preserveFormants)
+                put("eq", encodeEqualizer(v.equalizer))
             })
         }
         return root.toString()
@@ -321,13 +430,19 @@ class AppSettingsRepository(private val context: Context) {
                 while (keys.hasNext()) {
                     val k = keys.next()
                     val o = root.getJSONObject(k)
+                    val rp = ReverbPreset.fromLabel(o.optString("preset", "Room"))
                     put(
                         k,
                         TrackDspPreset(
                             tempoPercent = o.optDouble("tempo", 100.0).toFloat(),
                             pitchSemitones = o.optDouble("pitch", 0.0).toFloat(),
                             reverbEnabled = o.optBoolean("reverb", false),
-                            reverbPreset = ReverbPreset.fromLabel(o.optString("preset", "Room"))
+                            reverbPreset = rp,
+                            reverbWetMix = o.optDouble("wetMix", rp.wetMix.toDouble()).toFloat(),
+                            reverbDryMix = o.optDouble("dryMix", rp.dryMix.toDouble()).toFloat(),
+                            reverbRoomSize = o.optDouble("roomSize", rp.roomSize.toDouble()).toFloat(),
+                            preserveFormants = o.optBoolean("formants", true),
+                            equalizer = decodeEqualizerObject(o.optJSONObject("eq"))
                         )
                     )
                 }

@@ -24,25 +24,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.PlaylistPlay
-import androidx.compose.material.icons.outlined.Shuffle
-import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -89,6 +77,7 @@ import com.example.data.PlaylistItem
 import com.example.data.SortOrder
 import com.example.ui.LibraryDisplayState
 import com.example.ui.MusicPlayerUiState
+import com.example.ui.components.AppVectors
 import com.example.ui.components.DiamondMoreIcon
 import com.example.ui.components.EqualizerBars
 import com.example.ui.components.HamburgerMenuIcon
@@ -138,10 +127,12 @@ fun LibraryScreen(
     onScanDeviceLibrary: () -> Unit,
     onAddMusicFolder: () -> Unit,
     onOpenRecorder: () -> Unit,
-    onOpenPlayer: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenHiddenTracks: () -> Unit,
     onSortOrderSelected: (SortOrder) -> Unit,
     onCreatePlaylistClick: () -> Unit,
+    onRenamePlaylistClick: (PlaylistItem) -> Unit,
+    onMovePlaylistTrack: (String, Int, Int) -> Unit,
     onDeletePlaylistClick: (PlaylistItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -328,7 +319,7 @@ fun LibraryScreen(
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Sort,
+                                    imageVector = AppVectors.Sort,
                                     contentDescription = null,
                                     tint = accent.primary,
                                     modifier = Modifier.size(17.dp)
@@ -353,7 +344,7 @@ fun LibraryScreen(
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Outlined.PlayArrow,
+                                        imageVector = AppVectors.PlayArrow,
                                         contentDescription = null,
                                         tint = accent.primary,
                                         modifier = Modifier.size(17.dp)
@@ -376,7 +367,7 @@ fun LibraryScreen(
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Outlined.Shuffle,
+                                        imageVector = AppVectors.Shuffle,
                                         contentDescription = null,
                                         tint = accent.primary,
                                         modifier = Modifier.size(17.dp)
@@ -421,19 +412,45 @@ fun LibraryScreen(
                         )
                         DropdownMenuItem(
                             text = {
-                                Text(
-                                    text = "Open Player",
-                                    fontFamily = PlusJakartaSansFont,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = TextPrimary
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Hidden Songs",
+                                        fontFamily = PlusJakartaSansFont,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextPrimary
+                                    )
+                                    if (state.hiddenTracks.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "${state.hiddenTracks.size}",
+                                            fontFamily = PlusJakartaSansFont,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accent.primary
+                                        )
+                                    }
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AppVectors.Visibility,
+                                    contentDescription = null,
+                                    tint = if (state.hiddenTracks.isNotEmpty()) accent.primary else TextSecondary,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             },
+                            modifier = Modifier.testTag("library_menu_hidden_songs"),
                             onClick = {
                                 libMenuExpanded = false
-                                onOpenPlayer()
+                                onOpenHiddenTracks()
                             }
                         )
+                        HorizontalDivider(thickness = 1.dp, color = BorderSheet)
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -624,9 +641,13 @@ fun LibraryScreen(
                                     title = selectedPlaylist.name,
                                     countLabel = "${playlistTracks.size} tracks",
                                     onBack = { onSelectPlaylist(null) },
+                                    onPlayAll = if (playlistTracks.isNotEmpty()) {
+                                        { onPlayAll(playlistTracks) }
+                                    } else null,
                                     onShuffleAll = if (playlistTracks.isNotEmpty()) {
                                         { onShuffleAll(playlistTracks) }
-                                    } else null
+                                    } else null,
+                                    onRename = { onRenamePlaylistClick(selectedPlaylist) }
                                 )
                                 if (playlistTracks.isEmpty()) {
                                     EmptyTabNotice(
@@ -640,7 +661,13 @@ fun LibraryScreen(
                                         isPlaying = state.isPlaying,
                                         bottomPadding = bottomInsetPadding,
                                         onTrackClick = { track -> onTrackClick(track, playlistTracks) },
-                                        onTrackMoreClick = onTrackMoreClick
+                                        onTrackMoreClick = onTrackMoreClick,
+                                        onMoveUp = if (query.isEmpty()) { idx ->
+                                            onMovePlaylistTrack(selectedPlaylist.id, idx, idx - 1)
+                                        } else null,
+                                        onMoveDown = if (query.isEmpty()) { idx ->
+                                            onMovePlaylistTrack(selectedPlaylist.id, idx, idx + 1)
+                                        } else null
                                     )
                                 }
                             }
@@ -675,7 +702,7 @@ fun LibraryScreen(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.PlaylistAdd,
+                                                imageVector = AppVectors.PlaylistAdd,
                                                 contentDescription = "Create Playlist",
                                                 tint = BgMain,
                                                 modifier = Modifier.size(20.dp)
@@ -726,7 +753,7 @@ fun LibraryScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Outlined.PlaylistPlay,
+                                                    imageVector = AppVectors.PlaylistPlay,
                                                     contentDescription = null,
                                                     tint = accent.primary,
                                                     modifier = Modifier.size(20.dp)
@@ -751,12 +778,24 @@ fun LibraryScreen(
                                                 )
                                             }
                                             SharpIconButton(
+                                                onClick = { onRenamePlaylistClick(pl) },
+                                                contentDescriptionText = "Rename playlist ${pl.name}",
+                                                testTagName = "rename_playlist_${pl.id}"
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppVectors.EditRename,
+                                                    contentDescription = null,
+                                                    tint = TextMuted,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                            }
+                                            SharpIconButton(
                                                 onClick = { onDeletePlaylistClick(pl) },
                                                 contentDescriptionText = "Delete playlist ${pl.name}",
                                                 testTagName = "delete_playlist_${pl.id}"
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Outlined.DeleteOutline,
+                                                    imageVector = AppVectors.DeleteOutline,
                                                     contentDescription = null,
                                                     tint = TextMuted,
                                                     modifier = Modifier.size(18.dp)
@@ -777,7 +816,7 @@ fun LibraryScreen(
                             currentTrackId = state.currentTrack?.id,
                             isPlaying = state.isPlaying,
                             bottomPadding = bottomInsetPadding,
-                            icon = Icons.Outlined.Album,
+                            icon = AppVectors.Album,
                             emptyTitle = if (query.isNotEmpty()) "No matching albums" else "No albums yet",
                             onSelectGroup = onSelectGroupFilter,
                             onTrackClick = onTrackClick,
@@ -794,7 +833,7 @@ fun LibraryScreen(
                             currentTrackId = state.currentTrack?.id,
                             isPlaying = state.isPlaying,
                             bottomPadding = bottomInsetPadding,
-                            icon = Icons.Outlined.Person,
+                            icon = AppVectors.Person,
                             emptyTitle = if (query.isNotEmpty()) "No matching artists" else "No artists yet",
                             onSelectGroup = onSelectGroupFilter,
                             onTrackClick = onTrackClick,
@@ -813,7 +852,7 @@ fun LibraryScreen(
                                 currentTrackId = state.currentTrack?.id,
                                 isPlaying = state.isPlaying,
                                 bottomPadding = bottomInsetPadding,
-                                icon = Icons.Outlined.Folder,
+                                icon = AppVectors.Folder,
                                 emptyTitle = "No folders yet",
                                 onSelectGroup = onSelectGroupFilter,
                                 onTrackClick = onTrackClick,
@@ -840,13 +879,13 @@ fun LibraryScreen(
                                     ) {
                                         QuickOtherChip(
                                             label = "Audio Recorder",
-                                            icon = Icons.Outlined.Mic,
+                                            icon = AppVectors.Mic,
                                             onClick = onOpenRecorder,
                                             modifier = Modifier.weight(1f)
                                         )
                                         QuickOtherChip(
                                             label = "Add Folder",
-                                            icon = Icons.Outlined.Folder,
+                                            icon = AppVectors.Folder,
                                             onClick = onAddMusicFolder,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -865,7 +904,7 @@ fun LibraryScreen(
                                         GroupRowItem(
                                             title = folder,
                                             subtitle = "$count audio files",
-                                            icon = Icons.Outlined.Folder,
+                                            icon = AppVectors.Folder,
                                             onClick = { onSelectGroupFilter(folder) }
                                         )
                                     }
@@ -937,7 +976,7 @@ private fun SortOrderDialog(
                     )
                     if (active) {
                         Icon(
-                            imageVector = Icons.Outlined.Check,
+                            imageVector = AppVectors.Check,
                             contentDescription = "Selected",
                             tint = BgMain,
                             modifier = Modifier.size(18.dp)
@@ -956,7 +995,9 @@ private fun TrackListColumn(
     isPlaying: Boolean,
     bottomPadding: PaddingValues,
     onTrackClick: (AudioTrackItem) -> Unit,
-    onTrackMoreClick: (AudioTrackItem) -> Unit
+    onTrackMoreClick: (AudioTrackItem) -> Unit,
+    onMoveUp: ((Int) -> Unit)? = null,
+    onMoveDown: ((Int) -> Unit)? = null
 ) {
     val accent = LocalAppAccent.current
     LazyColumn(
@@ -971,7 +1012,7 @@ private fun TrackListColumn(
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(tracks, key = { it.id }, contentType = { "track" }) { track ->
+        itemsIndexed(tracks, key = { _, it -> it.id }, contentType = { _, _ -> "track" }) { idx, track ->
             val isCurrent = track.id == currentTrackId
             Row(
                 modifier = Modifier
@@ -1023,6 +1064,40 @@ private fun TrackListColumn(
                         color = BgMain,
                         modifier = Modifier.padding(start = 6.dp, end = 2.dp)
                     )
+                }
+
+                if (onMoveUp != null && idx > 0) {
+                    SharpIconButton(
+                        onClick = { onMoveUp(idx) },
+                        contentDescriptionText = "Move ${track.title} up",
+                        testTagName = "playlist_up_${track.id}",
+                        touchSize = 48.dp,
+                        visualCircleSize = 32.dp
+                    ) {
+                        Icon(
+                            imageVector = AppVectors.KeyboardArrowUp,
+                            contentDescription = null,
+                            tint = if (isCurrent) BgMain else TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                if (onMoveDown != null && idx < tracks.lastIndex) {
+                    SharpIconButton(
+                        onClick = { onMoveDown(idx) },
+                        contentDescriptionText = "Move ${track.title} down",
+                        testTagName = "playlist_down_${track.id}",
+                        touchSize = 48.dp,
+                        visualCircleSize = 32.dp
+                    ) {
+                        Icon(
+                            imageVector = AppVectors.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = if (isCurrent) BgMain else TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 SharpIconButton(
@@ -1166,7 +1241,9 @@ private fun DrillDownHeader(
     title: String,
     countLabel: String,
     onBack: () -> Unit,
-    onShuffleAll: (() -> Unit)? = null
+    onPlayAll: (() -> Unit)? = null,
+    onShuffleAll: (() -> Unit)? = null,
+    onRename: (() -> Unit)? = null
 ) {
     val accent = LocalAppAccent.current
     Row(
@@ -1182,7 +1259,7 @@ private fun DrillDownHeader(
             visualCircleSize = 38.dp
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                imageVector = AppVectors.ArrowBack,
                 contentDescription = null,
                 tint = accent.primary,
                 modifier = Modifier.size(18.dp)
@@ -1206,6 +1283,38 @@ private fun DrillDownHeader(
                 color = TextMuted
             )
         }
+        if (onRename != null) {
+            SharpIconButton(
+                onClick = onRename,
+                contentDescriptionText = "Rename playlist",
+                testTagName = "rename_playlist_header_button",
+                touchSize = 48.dp,
+                visualCircleSize = 38.dp
+            ) {
+                Icon(
+                    imageVector = AppVectors.EditRename,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+        if (onPlayAll != null) {
+            SharpIconButton(
+                onClick = onPlayAll,
+                contentDescriptionText = "Play all tracks",
+                testTagName = "play_all_button",
+                touchSize = 48.dp,
+                visualCircleSize = 38.dp
+            ) {
+                Icon(
+                    imageVector = AppVectors.PlayArrow,
+                    contentDescription = null,
+                    tint = accent.primary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
         if (onShuffleAll != null) {
             SharpIconButton(
                 onClick = onShuffleAll,
@@ -1215,7 +1324,7 @@ private fun DrillDownHeader(
                 visualCircleSize = 38.dp
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Shuffle,
+                    imageVector = AppVectors.Shuffle,
                     contentDescription = null,
                     tint = accent.primary,
                     modifier = Modifier.size(18.dp)

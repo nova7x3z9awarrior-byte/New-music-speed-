@@ -13,16 +13,18 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Enhanced Stereo Schroeder-Moorer (Freeverb) algorithmic reverb AudioProcessor.
+ * Studio Stereo Algorithmic Reverb AudioProcessor (Enhanced Moorer/Schroeder + Early Reflections + LFO Tail Diffusion).
  *
- * Studio upgrades:
+ * Upgrades:
  * - Zero-CPU bit-exact bypass when disabled
- * - Preset-matched stereo pre-delay (8–24ms) so dry vocals & drums punch cleanly in front of the wash
- * - True stereo cross-fed comb banks (preserves panning & stereo width inside the virtual room)
- * - Analog warmth output low-pass (~7.5 kHz) on wet reflections to prevent digital fizz
- * - Dedicated mono fast path & TPDF dither on 16-bit PCM output
+ * - Live continuous Wet Mix, Dry Mix & Room Size controls alongside Room/Hall/Plate/Cathedral presets
+ * - Click-free pre-delay crossfading when switching reverb presets mid-track
+ * - Subtle modulated allpass diffusion eliminates metallic comb ringing on Hall/Cathedral tails
+ * - 155 Hz wet high-pass filter keeps kick drums and sub-bass punchy instead of boomy
+ * - True stereo cross-fed comb banks + analog warmth 7.8 kHz wet damping low-pass + TPDF dither
  */
 @OptIn(UnstableApi::class)
 class FreeverbAudioProcessor : BaseAudioProcessor() {
@@ -32,6 +34,15 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
     @Volatile
     private var preset: ReverbPreset = ReverbPreset.ROOM
+
+    @Volatile
+    private var customWetMix: Float = ReverbPreset.ROOM.wetMix
+
+    @Volatile
+    private var customDryMix: Float = ReverbPreset.ROOM.dryMix
+
+    @Volatile
+    private var customRoomSize: Float = ReverbPreset.ROOM.roomSize
 
     private var sampleRate = 44100
     private var channels = 2
@@ -43,13 +54,29 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     private var currentFeedback = 0.7f
     private var currentDamp1 = 0.4f
     private var currentDamp2 = 0.6f
+    private var currentWidth = 0.85f
     private var hasDirtyLines = false
 
     private var preDelayL = FloatArray(0)
     private var preDelayR = FloatArray(0)
     private var preDelayWriteIdx = 0
     private var preDelayLen = 1
+    private var activePreDelaySamples = 308
+    private var crossfadePreDelayFrom = 308
+    private var crossfadeRemaining = 0
 
+    // Subtle LFO modulation on first stereo comb read tap to remove metallic tail ringing
+    private var lfoPhase = 0.0
+    private var lfoInc = 0.0001
+
+    // 155 Hz wet input high-pass filter state
+    private var hpCoeff = 0.978f
+    private var hpPrevInL = 0f
+    private var hpPrevOutL = 0f
+    private var hpPrevInR = 0f
+    private var hpPrevOutR = 0f
+
+    // 7.8 kHz wet output analog warmth low-pass filter state
     private var wetWarmCoeff = 0.6f
     private var wetWarmStateL = 0f
     private var wetWarmStateR = 0f
@@ -71,8 +98,40 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     private var ditherSeed: Int = 0x3C6E_F35F
 
     fun setReverb(enabled: Boolean, preset: ReverbPreset) {
+        setReverb(
+            enabled = enabled,
+            preset = preset,
+            wetMix = preset.wetMix,
+            dryMix = preset.dryMix,
+            roomSize = preset.roomSize
+        )
+    }
+
+    fun setReverb(
+        enabled: Boolean,
+        preset: ReverbPreset,
+        wetMix: Float,
+        dryMix: Float,
+        roomSize: Float
+    ) {
         this.reverbEnabled = enabled
         this.preset = preset
+        this.customWetMix = wetMix.coerceIn(0f, 1f)
+        this.customDryMix = dryMix.coerceIn(0f, 1f)
+        this.customRoomSize = roomSize.coerceIn(0.05f, 0.98f)
+    }
+
+    fun snapTargetsImmediate() {
+        val p = preset
+        currentWet = if (reverbEnabled) customWetMix * WET_SCALE else 0f
+        currentDry = if (reverbEnabled) customDryMix else 1f
+        currentFeedback = 0.66f + customRoomSize * 0.30f
+        currentDamp1 = p.damping * 0.44f
+        currentDamp2 = 1f - currentDamp1
+        currentWidth = p.width
+        activePreDelaySamples = preDelayForPreset(p)
+        crossfadePreDelayFrom = activePreDelaySamples
+        crossfadeRemaining = 0
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -97,13 +156,14 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         val scale = sampleRate / 44100.0
         val spread = (STEREO_SPREAD * scale).roundToInt().coerceAtLeast(1)
 
-        val maxPreDelaySamples = (sampleRate * 0.032f).roundToInt().coerceAtLeast(64)
+        val maxPreDelaySamples = (sampleRate * 0.048f).roundToInt().coerceAtLeast(96)
         preDelayL = FloatArray(maxPreDelaySamples)
         preDelayR = FloatArray(maxPreDelaySamples)
         preDelayLen = maxPreDelaySamples
 
-        // ~7.5 kHz analog warmth low-pass coefficient for wet tail
-        wetWarmCoeff = exp(-2.0 * PI * 7500.0 / sampleRate).toFloat().coerceIn(0.05f, 0.92f)
+        hpCoeff = exp(-2.0 * PI * 155.0 / sampleRate).toFloat().coerceIn(0.80f, 0.995f)
+        wetWarmCoeff = exp(-2.0 * PI * 7800.0 / sampleRate).toFloat().coerceIn(0.05f, 0.92f)
+        lfoInc = (2.0 * PI * 0.62) / sampleRate.toDouble()
 
         for (i in COMB_TUNINGS.indices) {
             val lenL = (COMB_TUNINGS[i] * scale).roundToInt().coerceAtLeast(1)
@@ -128,6 +188,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         }
 
         clearDelayLines()
+        snapTargetsImmediate()
         return inputAudioFormat
     }
 
@@ -176,13 +237,17 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             inputBuffer.position(inputBuffer.position() + usableBytes)
         }
 
-        val targetWet = if (enabled) p.wetMix * WET_SCALE else 0f
-        val targetDry = if (enabled) p.dryMix else 1f
-        val targetFeedback = 0.70f + p.roomSize * 0.27f
-        val targetDamp1 = p.damping * 0.45f
-        val wet1 = (1f + p.width) * 0.5f
-        val wet2 = (1f - p.width) * 0.5f
-        val preDelaySamples = preDelayForPreset(p)
+        val targetWet = if (enabled) customWetMix * WET_SCALE else 0f
+        val targetDry = if (enabled) customDryMix else 1f
+        val targetFeedback = 0.66f + customRoomSize * 0.30f
+        val targetDamp1 = p.damping * 0.44f
+        val targetWidth = p.width
+        val targetPreDelay = preDelayForPreset(p)
+        if (targetPreDelay != activePreDelaySamples && crossfadeRemaining <= 0) {
+            crossfadePreDelayFrom = activePreDelaySamples
+            activePreDelaySamples = targetPreDelay
+            crossfadeRemaining = 512
+        }
 
         val outBuffer = replaceOutputBuffer(usableBytes)
         processScratchFrames(
@@ -193,9 +258,8 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             targetDry = targetDry,
             targetFeedback = targetFeedback,
             targetDamp1 = targetDamp1,
-            wet1 = wet1,
-            wet2 = wet2,
-            preDelaySamples = preDelaySamples,
+            targetWidth = targetWidth,
+            preDelaySamples = activePreDelaySamples,
             isTailDrain = false
         )
 
@@ -224,10 +288,8 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         }
 
         val p = preset
-        val targetFeedback = 0.70f + p.roomSize * 0.27f
-        val targetDamp1 = p.damping * 0.45f
-        val wet1 = (1f + p.width) * 0.5f
-        val wet2 = (1f - p.width) * 0.5f
+        val targetFeedback = 0.66f + customRoomSize * 0.30f
+        val targetDamp1 = p.damping * 0.44f
 
         val outBuffer = replaceOutputBuffer(usableBytes)
         processScratchFrames(
@@ -238,9 +300,8 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             targetDry = 0f,
             targetFeedback = targetFeedback,
             targetDamp1 = targetDamp1,
-            wet1 = wet1,
-            wet2 = wet2,
-            preDelaySamples = preDelayForPreset(p),
+            targetWidth = p.width,
+            preDelaySamples = activePreDelaySamples,
             isTailDrain = true
         )
 
@@ -256,12 +317,12 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
     private fun preDelayForPreset(p: ReverbPreset): Int {
         val ms = when (p) {
-            ReverbPreset.ROOM -> 0.008f
-            ReverbPreset.PLATE -> 0.014f
-            ReverbPreset.HALL -> 0.018f
-            ReverbPreset.CATHEDRAL -> 0.024f
+            ReverbPreset.ROOM -> 0.007f
+            ReverbPreset.PLATE -> 0.012f
+            ReverbPreset.HALL -> 0.017f
+            ReverbPreset.CATHEDRAL -> 0.023f
         }
-        return (sampleRate * ms).roundToInt().coerceIn(1, preDelayLen - 1)
+        return (sampleRate * ms).roundToInt().coerceIn(1, (preDelayLen * 3) / 5)
     }
 
     private fun processScratchFrames(
@@ -272,26 +333,51 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         targetDry: Float,
         targetFeedback: Float,
         targetDamp1: Float,
-        wet1: Float,
-        wet2: Float,
+        targetWidth: Float,
         preDelaySamples: Int,
         isTailDrain: Boolean
     ) {
-        val cLBank = combsL
-        val cRBank = combsR
-        val cIdxL = combIdxL
-        val cIdxR = combIdxR
-        val cStoreL = combStoreL
-        val cStoreR = combStoreR
-        val aLBank = allpassL
-        val aRBank = allpassR
-        val aIdxL = allpassIdxL
-        val aIdxR = allpassIdxR
+        val cL0 = combsL[0]; val cL1 = combsL[1]; val cL2 = combsL[2]; val cL3 = combsL[3]
+        val cL4 = combsL[4]; val cL5 = combsL[5]; val cL6 = combsL[6]; val cL7 = combsL[7]
+        val cR0 = combsR[0]; val cR1 = combsR[1]; val cR2 = combsR[2]; val cR3 = combsR[3]
+        val cR4 = combsR[4]; val cR5 = combsR[5]; val cR6 = combsR[6]; val cR7 = combsR[7]
+
+        val lenL0 = cL0.size; val lenL1 = cL1.size; val lenL2 = cL2.size; val lenL3 = cL3.size
+        val lenL4 = cL4.size; val lenL5 = cL5.size; val lenL6 = cL6.size; val lenL7 = cL7.size
+        val lenR0 = cR0.size; val lenR1 = cR1.size; val lenR2 = cR2.size; val lenR3 = cR3.size
+        val lenR4 = cR4.size; val lenR5 = cR5.size; val lenR6 = cR6.size; val lenR7 = cR7.size
+
+        var ciL0 = combIdxL[0]; var ciL1 = combIdxL[1]; var ciL2 = combIdxL[2]; var ciL3 = combIdxL[3]
+        var ciL4 = combIdxL[4]; var ciL5 = combIdxL[5]; var ciL6 = combIdxL[6]; var ciL7 = combIdxL[7]
+        var ciR0 = combIdxR[0]; var ciR1 = combIdxR[1]; var ciR2 = combIdxR[2]; var ciR3 = combIdxR[3]
+        var ciR4 = combIdxR[4]; var ciR5 = combIdxR[5]; var ciR6 = combIdxR[6]; var ciR7 = combIdxR[7]
+
+        var csL0 = combStoreL[0]; var csL1 = combStoreL[1]; var csL2 = combStoreL[2]; var csL3 = combStoreL[3]
+        var csL4 = combStoreL[4]; var csL5 = combStoreL[5]; var csL6 = combStoreL[6]; var csL7 = combStoreL[7]
+        var csR0 = combStoreR[0]; var csR1 = combStoreR[1]; var csR2 = combStoreR[2]; var csR3 = combStoreR[3]
+        var csR4 = combStoreR[4]; var csR5 = combStoreR[5]; var csR6 = combStoreR[6]; var csR7 = combStoreR[7]
+
+        val aL0 = allpassL[0]; val aL1 = allpassL[1]; val aL2 = allpassL[2]; val aL3 = allpassL[3]
+        val aR0 = allpassR[0]; val aR1 = allpassR[1]; val aR2 = allpassR[2]; val aR3 = allpassR[3]
+        val alenL0 = aL0.size; val alenL1 = aL1.size; val alenL2 = aL2.size; val alenL3 = aL3.size
+        val alenR0 = aR0.size; val alenR1 = aR1.size; val alenR2 = aR2.size; val alenR3 = aR3.size
+        var aiL0 = allpassIdxL[0]; var aiL1 = allpassIdxL[1]; var aiL2 = allpassIdxL[2]; var aiL3 = allpassIdxL[3]
+        var aiR0 = allpassIdxR[0]; var aiR1 = allpassIdxR[1]; var aiR2 = allpassIdxR[2]; var aiR3 = allpassIdxR[3]
 
         val pdL = preDelayL
         val pdR = preDelayR
         val pdCap = preDelayLen
         var pdWrite = preDelayWriteIdx
+        val earlySamples = ((preDelaySamples * 13) / 8).coerceIn(preDelaySamples + 1, pdCap - 1)
+        val oldPreDelay = crossfadePreDelayFrom.coerceIn(1, pdCap - 1)
+        val oldEarly = ((oldPreDelay * 13) / 8).coerceIn(oldPreDelay + 1, pdCap - 1)
+        var cfRem = crossfadeRemaining
+
+        val hpR = hpCoeff
+        var hpInL = hpPrevInL
+        var hpOutL = hpPrevOutL
+        var hpInR = hpPrevInR
+        var hpOutR = hpPrevOutR
 
         val warmA = wetWarmCoeff
         val warmB = 1f - warmA
@@ -303,6 +389,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         var fb = currentFeedback
         var d1 = currentDamp1
         var d2 = currentDamp2
+        var width = currentWidth
 
         val fadeStart = (frames * 0.65f).toInt()
         val fadeSpan = max(1, frames - fadeStart)
@@ -310,49 +397,67 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         val shorts = scratchShorts
         val useFloat = isFloatEncoding
         var seed = ditherSeed
+        var lfoP = lfoPhase
+        val lfoStep = lfoInc
 
         if (chCount == 1) {
             for (f in 0 until frames) {
                 if (!isTailDrain) {
-                    wet += (targetWet - wet) * 0.002f
-                    dry += (targetDry - dry) * 0.002f
+                    wet += (targetWet - wet) * 0.004f
+                    dry += (targetDry - dry) * 0.004f
                 }
                 fb += (targetFeedback - fb) * 0.005f
                 d1 += (targetDamp1 - d1) * 0.005f
                 d2 = 1f - d1
 
                 val dryM = if (isTailDrain) 0f else if (useFloat) floats[f] else shorts[f] * invShort
-                var pdRead = pdWrite - preDelaySamples
-                if (pdRead < 0) pdRead += pdCap
-                val delayedIn = pdL[pdRead]
+                var pdRead1 = pdWrite - preDelaySamples
+                if (pdRead1 < 0) pdRead1 += pdCap
+                var pdRead2 = pdWrite - earlySamples
+                if (pdRead2 < 0) pdRead2 += pdCap
+                var erM = pdL[pdRead1] * 0.78f + pdL[pdRead2] * 0.22f
+                if (cfRem > 0) {
+                    var o1 = pdWrite - oldPreDelay; if (o1 < 0) o1 += pdCap
+                    var o2 = pdWrite - oldEarly; if (o2 < 0) o2 += pdCap
+                    val oldErM = pdL[o1] * 0.78f + pdL[o2] * 0.22f
+                    val mix = cfRem / 512f
+                    erM = erM * (1f - mix) + oldErM * mix
+                    cfRem--
+                }
                 pdL[pdWrite] = dryM
                 pdWrite++
                 if (pdWrite >= pdCap) pdWrite = 0
 
-                val inputMono = delayedIn * FIXED_GAIN + 1e-18f
+                val hp = erM - hpInL + hpR * hpOutL
+                hpInL = erM
+                hpOutL = hp
+                val inM = hp * FIXED_GAIN + 1e-18f
 
-                var outL = 0f
-                for (i in 0 until 8) {
-                    val cL = cLBank[i]
-                    val idxL = cIdxL[i]
-                    val sL = cL[idxL]
-                    val stL = sL * d2 + cStoreL[i] * d1
-                    cStoreL[i] = stL
-                    cL[idxL] = inputMono + stL * fb
-                    cIdxL[i] = if (idxL + 1 >= cL.size) 0 else idxL + 1
-                    outL += sL
-                }
-                for (i in 0 until 4) {
-                    val aL = aLBank[i]
-                    val idxL = aIdxL[i]
-                    val bufOutL = aL[idxL]
-                    val newOutL = -outL + bufOutL
-                    aL[idxL] = outL + bufOutL * 0.5f
-                    aIdxL[i] = if (idxL + 1 >= aL.size) 0 else idxL + 1
-                    outL = newOutL
-                }
+                lfoP += lfoStep
+                if (lfoP > 2.0 * PI) lfoP -= 2.0 * PI
+                val modShift = ((sin(lfoP) + 1.0) * 1.25).toFloat()
+                val modInt = modShift.toInt()
+                val modFrac = modShift - modInt
+                var idxModA = ciL0 - modInt; if (idxModA < 0) idxModA += lenL0
+                var idxModB = idxModA - 1; if (idxModB < 0) idxModB += lenL0
+                val s0Mod = cL0[idxModA] + modFrac * (cL0[idxModB] - cL0[idxModA])
+                val s0 = cL0[ciL0]; csL0 = s0Mod * d2 + csL0 * d1; cL0[ciL0] = inM + csL0 * fb; ciL0 = if (++ciL0 >= lenL0) 0 else ciL0
 
-                warmL = warmL * warmA + outL * warmB
+                val s1 = cL1[ciL1]; csL1 = s1 * d2 + csL1 * d1; cL1[ciL1] = inM + csL1 * fb; ciL1 = if (++ciL1 >= lenL1) 0 else ciL1
+                val s2 = cL2[ciL2]; csL2 = s2 * d2 + csL2 * d1; cL2[ciL2] = inM + csL2 * fb; ciL2 = if (++ciL2 >= lenL2) 0 else ciL2
+                val s3 = cL3[ciL3]; csL3 = s3 * d2 + csL3 * d1; cL3[ciL3] = inM + csL3 * fb; ciL3 = if (++ciL3 >= lenL3) 0 else ciL3
+                val s4 = cL4[ciL4]; csL4 = s4 * d2 + csL4 * d1; cL4[ciL4] = inM + csL4 * fb; ciL4 = if (++ciL4 >= lenL4) 0 else ciL4
+                val s5 = cL5[ciL5]; csL5 = s5 * d2 + csL5 * d1; cL5[ciL5] = inM + csL5 * fb; ciL5 = if (++ciL5 >= lenL5) 0 else ciL5
+                val s6 = cL6[ciL6]; csL6 = s6 * d2 + csL6 * d1; cL6[ciL6] = inM + csL6 * fb; ciL6 = if (++ciL6 >= lenL6) 0 else ciL6
+                val s7 = cL7[ciL7]; csL7 = s7 * d2 + csL7 * d1; cL7[ciL7] = inM + csL7 * fb; ciL7 = if (++ciL7 >= lenL7) 0 else ciL7
+                var outL = s0 + s1 + s2 + s3 + s4 + s5 + s6 + s7
+
+                var ab = aL0[aiL0]; aL0[aiL0] = outL + ab * 0.5f; outL = ab - outL; aiL0 = if (++aiL0 >= alenL0) 0 else aiL0
+                ab = aL1[aiL1]; aL1[aiL1] = outL + ab * 0.5f; outL = ab - outL; aiL1 = if (++aiL1 >= alenL1) 0 else aiL1
+                ab = aL2[aiL2]; aL2[aiL2] = outL + ab * 0.5f; outL = ab - outL; aiL2 = if (++aiL2 >= alenL2) 0 else aiL2
+                ab = aL3[aiL3]; aL3[aiL3] = outL + ab * 0.5f; outL = ab - outL; aiL3 = if (++aiL3 >= alenL3) 0 else aiL3
+
+                warmL = warmL * warmA + (outL + erM * 0.08f) * warmB
                 val tailGain = if (isTailDrain && f >= fadeStart) {
                     1f - (f - fadeStart).toFloat() / fadeSpan
                 } else 1f
@@ -371,12 +476,15 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             var sIdx = 0
             for (f in 0 until frames) {
                 if (!isTailDrain) {
-                    wet += (targetWet - wet) * 0.002f
-                    dry += (targetDry - dry) * 0.002f
+                    wet += (targetWet - wet) * 0.004f
+                    dry += (targetDry - dry) * 0.004f
                 }
                 fb += (targetFeedback - fb) * 0.005f
                 d1 += (targetDamp1 - d1) * 0.005f
                 d2 = 1f - d1
+                width += (targetWidth - width) * 0.005f
+                val wet1 = (1f + width) * 0.5f
+                val wet2 = (1f - width) * 0.5f
 
                 val dryL: Float
                 val dryR: Float
@@ -391,77 +499,83 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     dryR = shorts[sIdx + 1] * invShort
                 }
 
-                var pdRead = pdWrite - preDelaySamples
-                if (pdRead < 0) pdRead += pdCap
-                val delL = pdL[pdRead]
-                val delR = pdR[pdRead]
+                var pdRead1 = pdWrite - preDelaySamples
+                if (pdRead1 < 0) pdRead1 += pdCap
+                var pdRead2 = pdWrite - earlySamples
+                if (pdRead2 < 0) pdRead2 += pdCap
+                var erL = pdL[pdRead1] * 0.78f + pdR[pdRead2] * 0.22f
+                var erR = pdR[pdRead1] * 0.78f + pdL[pdRead2] * 0.22f
+                if (cfRem > 0) {
+                    var o1 = pdWrite - oldPreDelay; if (o1 < 0) o1 += pdCap
+                    var o2 = pdWrite - oldEarly; if (o2 < 0) o2 += pdCap
+                    val oldErL = pdL[o1] * 0.78f + pdR[o2] * 0.22f
+                    val oldErR = pdR[o1] * 0.78f + pdL[o2] * 0.22f
+                    val mix = cfRem / 512f
+                    erL = erL * (1f - mix) + oldErL * mix
+                    erR = erR * (1f - mix) + oldErR * mix
+                    cfRem--
+                }
                 pdL[pdWrite] = dryL
                 pdR[pdWrite] = dryR
                 pdWrite++
                 if (pdWrite >= pdCap) pdWrite = 0
 
-                // Stereo diffused input: keeps spatial panning cues alive inside the room
-                val inputL = (delL * 0.82f + delR * 0.18f) * FIXED_GAIN + 1e-18f
-                val inputR = (delR * 0.82f + delL * 0.18f) * FIXED_GAIN + 1e-18f
+                val hpL = erL - hpInL + hpR * hpOutL
+                hpInL = erL
+                hpOutL = hpL
+                val hpRight = erR - hpInR + hpR * hpOutR
+                hpInR = erR
+                hpOutR = hpRight
 
-                val cL0 = cLBank[0]; val cL1 = cLBank[1]; val cL2 = cLBank[2]; val cL3 = cLBank[3]
-                val cL4 = cLBank[4]; val cL5 = cLBank[5]; val cL6 = cLBank[6]; val cL7 = cLBank[7]
-                val cR0 = cRBank[0]; val cR1 = cRBank[1]; val cR2 = cRBank[2]; val cR3 = cRBank[3]
-                val cR4 = cRBank[4]; val cR5 = cRBank[5]; val cR6 = cRBank[6]; val cR7 = cRBank[7]
+                val inL = (hpL * 0.84f + hpRight * 0.16f) * FIXED_GAIN + 1e-18f
+                val inR = (hpRight * 0.84f + hpL * 0.16f) * FIXED_GAIN + 1e-18f
 
-                var outL = 0f
-                var outR = 0f
+                lfoP += lfoStep
+                if (lfoP > 2.0 * PI) lfoP -= 2.0 * PI
+                val sinLfo = sin(lfoP).toFloat()
+                val modL = (sinLfo + 1f) * 1.15f
+                val modR = (-sinLfo + 1f) * 1.15f
+                val modIntL = modL.toInt(); val modFracL = modL - modIntL
+                val modIntR = modR.toInt(); val modFracR = modR - modIntR
+                var iLA = ciL0 - modIntL; if (iLA < 0) iLA += lenL0
+                var iLB = iLA - 1; if (iLB < 0) iLB += lenL0
+                var iRA = ciR0 - modIntR; if (iRA < 0) iRA += lenR0
+                var iRB = iRA - 1; if (iRB < 0) iRB += lenR0
 
-                for (i in 0 until 8) {
-                    val cL = when (i) {
-                        0 -> cL0; 1 -> cL1; 2 -> cL2; 3 -> cL3
-                        4 -> cL4; 5 -> cL5; 6 -> cL6; else -> cL7
-                    }
-                    val idxL = cIdxL[i]
-                    val sL = cL[idxL]
-                    val stL = sL * d2 + cStoreL[i] * d1
-                    cStoreL[i] = stL
-                    cL[idxL] = inputL + stL * fb
-                    val nextL = idxL + 1
-                    cIdxL[i] = if (nextL >= cL.size) 0 else nextL
-                    outL += sL
+                val sL0 = cL0[iLA] + modFracL * (cL0[iLB] - cL0[iLA])
+                csL0 = sL0 * d2 + csL0 * d1; cL0[ciL0] = inL + csL0 * fb; ciL0 = if (++ciL0 >= lenL0) 0 else ciL0
+                val sL1 = cL1[ciL1]; csL1 = sL1 * d2 + csL1 * d1; cL1[ciL1] = inL + csL1 * fb; ciL1 = if (++ciL1 >= lenL1) 0 else ciL1
+                val sL2 = cL2[ciL2]; csL2 = sL2 * d2 + csL2 * d1; cL2[ciL2] = inL + csL2 * fb; ciL2 = if (++ciL2 >= lenL2) 0 else ciL2
+                val sL3 = cL3[ciL3]; csL3 = sL3 * d2 + csL3 * d1; cL3[ciL3] = inL + csL3 * fb; ciL3 = if (++ciL3 >= lenL3) 0 else ciL3
+                val sL4 = cL4[ciL4]; csL4 = sL4 * d2 + csL4 * d1; cL4[ciL4] = inL + csL4 * fb; ciL4 = if (++ciL4 >= lenL4) 0 else ciL4
+                val sL5 = cL5[ciL5]; csL5 = sL5 * d2 + csL5 * d1; cL5[ciL5] = inL + csL5 * fb; ciL5 = if (++ciL5 >= lenL5) 0 else ciL5
+                val sL6 = cL6[ciL6]; csL6 = sL6 * d2 + csL6 * d1; cL6[ciL6] = inL + csL6 * fb; ciL6 = if (++ciL6 >= lenL6) 0 else ciL6
+                val sL7 = cL7[ciL7]; csL7 = sL7 * d2 + csL7 * d1; cL7[ciL7] = inL + csL7 * fb; ciL7 = if (++ciL7 >= lenL7) 0 else ciL7
+                var outL = sL0 + sL1 + sL2 + sL3 + sL4 + sL5 + sL6 + sL7
 
-                    val cR = when (i) {
-                        0 -> cR0; 1 -> cR1; 2 -> cR2; 3 -> cR3
-                        4 -> cR4; 5 -> cR5; 6 -> cR6; else -> cR7
-                    }
-                    val idxR = cIdxR[i]
-                    val sR = cR[idxR]
-                    val stR = sR * d2 + cStoreR[i] * d1
-                    cStoreR[i] = stR
-                    cR[idxR] = inputR + stR * fb
-                    val nextR = idxR + 1
-                    cIdxR[i] = if (nextR >= cR.size) 0 else nextR
-                    outR += sR
-                }
+                val sR0 = cR0[iRA] + modFracR * (cR0[iRB] - cR0[iRA])
+                csR0 = sR0 * d2 + csR0 * d1; cR0[ciR0] = inR + csR0 * fb; ciR0 = if (++ciR0 >= lenR0) 0 else ciR0
+                val sR1 = cR1[ciR1]; csR1 = sR1 * d2 + csR1 * d1; cR1[ciR1] = inR + csR1 * fb; ciR1 = if (++ciR1 >= lenR1) 0 else ciR1
+                val sR2 = cR2[ciR2]; csR2 = sR2 * d2 + csR2 * d1; cR2[ciR2] = inR + csR2 * fb; ciR2 = if (++ciR2 >= lenR2) 0 else ciR2
+                val sR3 = cR3[ciR3]; csR3 = sR3 * d2 + csR3 * d1; cR3[ciR3] = inR + csR3 * fb; ciR3 = if (++ciR3 >= lenR3) 0 else ciR3
+                val sR4 = cR4[ciR4]; csR4 = sR4 * d2 + csR4 * d1; cR4[ciR4] = inR + csR4 * fb; ciR4 = if (++ciR4 >= lenR4) 0 else ciR4
+                val sR5 = cR5[ciR5]; csR5 = sR5 * d2 + csR5 * d1; cR5[ciR5] = inR + csR5 * fb; ciR5 = if (++ciR5 >= lenR5) 0 else ciR5
+                val sR6 = cR6[ciR6]; csR6 = sR6 * d2 + csR6 * d1; cR6[ciR6] = inR + csR6 * fb; ciR6 = if (++ciR6 >= lenR6) 0 else ciR6
+                val sR7 = cR7[ciR7]; csR7 = sR7 * d2 + csR7 * d1; cR7[ciR7] = inR + csR7 * fb; ciR7 = if (++ciR7 >= lenR7) 0 else ciR7
+                var outR = sR0 + sR1 + sR2 + sR3 + sR4 + sR5 + sR6 + sR7
 
-                for (i in 0 until 4) {
-                    val aL = aLBank[i]
-                    val idxL = aIdxL[i]
-                    val bufOutL = aL[idxL]
-                    val newOutL = -outL + bufOutL
-                    aL[idxL] = outL + bufOutL * 0.5f
-                    val nextL = idxL + 1
-                    aIdxL[i] = if (nextL >= aL.size) 0 else nextL
-                    outL = newOutL
+                var abL = aL0[aiL0]; aL0[aiL0] = outL + abL * 0.5f; outL = abL - outL; aiL0 = if (++aiL0 >= alenL0) 0 else aiL0
+                abL = aL1[aiL1]; aL1[aiL1] = outL + abL * 0.5f; outL = abL - outL; aiL1 = if (++aiL1 >= alenL1) 0 else aiL1
+                abL = aL2[aiL2]; aL2[aiL2] = outL + abL * 0.5f; outL = abL - outL; aiL2 = if (++aiL2 >= alenL2) 0 else aiL2
+                abL = aL3[aiL3]; aL3[aiL3] = outL + abL * 0.5f; outL = abL - outL; aiL3 = if (++aiL3 >= alenL3) 0 else aiL3
 
-                    val aR = aRBank[i]
-                    val idxR = aIdxR[i]
-                    val bufOutR = aR[idxR]
-                    val newOutR = -outR + bufOutR
-                    aR[idxR] = outR + bufOutR * 0.5f
-                    val nextR = idxR + 1
-                    aIdxR[i] = if (nextR >= aR.size) 0 else nextR
-                    outR = newOutR
-                }
+                var abR = aR0[aiR0]; aR0[aiR0] = outR + abR * 0.5f; outR = abR - outR; aiR0 = if (++aiR0 >= alenR0) 0 else aiR0
+                abR = aR1[aiR1]; aR1[aiR1] = outR + abR * 0.5f; outR = abR - outR; aiR1 = if (++aiR1 >= alenR1) 0 else aiR1
+                abR = aR2[aiR2]; aR2[aiR2] = outR + abR * 0.5f; outR = abR - outR; aiR2 = if (++aiR2 >= alenR2) 0 else aiR2
+                abR = aR3[aiR3]; aR3[aiR3] = outR + abR * 0.5f; outR = abR - outR; aiR3 = if (++aiR3 >= alenR3) 0 else aiR3
 
-                warmL = warmL * warmA + outL * warmB
-                warmR = warmR * warmA + outR * warmB
+                warmL = warmL * warmA + (outL + hpL * 0.06f) * warmB
+                warmR = warmR * warmA + (outR + hpRight * 0.06f) * warmB
 
                 val tailGain = if (isTailDrain && f >= fadeStart) {
                     1f - (f - fadeStart).toFloat() / fadeSpan
@@ -495,7 +609,26 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             }
         }
 
+        combIdxL[0] = ciL0; combIdxL[1] = ciL1; combIdxL[2] = ciL2; combIdxL[3] = ciL3
+        combIdxL[4] = ciL4; combIdxL[5] = ciL5; combIdxL[6] = ciL6; combIdxL[7] = ciL7
+        combIdxR[0] = ciR0; combIdxR[1] = ciR1; combIdxR[2] = ciR2; combIdxR[3] = ciR3
+        combIdxR[4] = ciR4; combIdxR[5] = ciR5; combIdxR[6] = ciR6; combIdxR[7] = ciR7
+
+        combStoreL[0] = csL0; combStoreL[1] = csL1; combStoreL[2] = csL2; combStoreL[3] = csL3
+        combStoreL[4] = csL4; combStoreL[5] = csL5; combStoreL[6] = csL6; combStoreL[7] = csL7
+        combStoreR[0] = csR0; combStoreR[1] = csR1; combStoreR[2] = csR2; combStoreR[3] = csR3
+        combStoreR[4] = csR4; combStoreR[5] = csR5; combStoreR[6] = csR6; combStoreR[7] = csR7
+
+        allpassIdxL[0] = aiL0; allpassIdxL[1] = aiL1; allpassIdxL[2] = aiL2; allpassIdxL[3] = aiL3
+        allpassIdxR[0] = aiR0; allpassIdxR[1] = aiR1; allpassIdxR[2] = aiR2; allpassIdxR[3] = aiR3
+
         preDelayWriteIdx = pdWrite
+        crossfadeRemaining = cfRem
+        lfoPhase = lfoP
+        hpPrevInL = hpInL
+        hpPrevOutL = hpOutL
+        hpPrevInR = hpInR
+        hpPrevOutR = hpOutR
         wetWarmStateL = warmL
         wetWarmStateR = warmR
         ditherSeed = seed
@@ -504,12 +637,12 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         currentFeedback = fb
         currentDamp1 = d1
         currentDamp2 = d2
+        currentWidth = width
     }
 
     override fun onFlush() {
         clearDelayLines()
-        currentWet = if (reverbEnabled) preset.wetMix * WET_SCALE else 0f
-        currentDry = if (reverbEnabled) preset.dryMix else 1f
+        snapTargetsImmediate()
     }
 
     override fun onReset() {
@@ -532,6 +665,11 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         preDelayL.fill(0f)
         preDelayR.fill(0f)
         preDelayWriteIdx = 0
+        crossfadeRemaining = 0
+        hpPrevInL = 0f
+        hpPrevOutL = 0f
+        hpPrevInR = 0f
+        hpPrevOutR = 0f
         wetWarmStateL = 0f
         wetWarmStateR = 0f
         for (i in combsL.indices) {
@@ -571,7 +709,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
     companion object {
         private const val FIXED_GAIN = 0.015f
-        private const val WET_SCALE = 2.6f
+        private const val WET_SCALE = 2.65f
         private const val STEREO_SPREAD = 23
         private val COMB_TUNINGS = intArrayOf(1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
         private val ALLPASS_TUNINGS = intArrayOf(556, 441, 341, 225)

@@ -26,11 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -48,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.example.audio.DspQualityMode
 import com.example.data.AppAccentTheme
 import com.example.ui.MusicPlayerUiState
+import com.example.ui.components.AppVectors
 import com.example.ui.components.SharpIconButton
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
@@ -78,6 +74,7 @@ fun SettingsScreen(
     onAccentThemeSelected: (AppAccentTheme) -> Unit,
     onThicknessSelected: (Float) -> Unit,
     onQualityModeSelected: (DspQualityMode) -> Unit,
+    onPreserveFormantsChange: (Boolean) -> Unit,
     onRememberPerTrackChange: (Boolean) -> Unit,
     onLinkTempoPitchChange: (Boolean) -> Unit,
     onSeekStepSelected: (Int) -> Unit,
@@ -113,7 +110,7 @@ fun SettingsScreen(
                 visualCircleSize = 40.dp
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    imageVector = AppVectors.ArrowBack,
                     contentDescription = null,
                     tint = TextPrimary,
                     modifier = Modifier.size(18.dp)
@@ -145,7 +142,7 @@ fun SettingsScreen(
                     subtitle = if (state.backgroundPlaybackEnabled) {
                         "Keeps playing even if app is closed from Recents"
                     } else {
-                        "Stops music completely when you close the app"
+                        "Stops music when you close or swipe away the app"
                     },
                     checked = state.backgroundPlaybackEnabled,
                     onCheckedChange = onBackgroundPlaybackChange,
@@ -162,7 +159,7 @@ fun SettingsScreen(
                 HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
                 SettingsToggleRow(
                     title = "Remember Effects Per Track",
-                    subtitle = "Save Tempo, Pitch & Reverb individually per song",
+                    subtitle = "Save Tempo, Pitch, Reverb & EQ individually per song",
                     checked = state.rememberPerTrackEffects,
                     onCheckedChange = onRememberPerTrackChange,
                     testTagName = "setting_per_track_effects"
@@ -223,7 +220,7 @@ fun SettingsScreen(
                                     ) {
                                         if (selected) {
                                             Icon(
-                                                imageVector = Icons.Outlined.Check,
+                                                imageVector = AppVectors.Check,
                                                 contentDescription = null,
                                                 tint = BgMain,
                                                 modifier = Modifier.size(12.dp)
@@ -250,7 +247,7 @@ fun SettingsScreen(
                 HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
                 SettingsChipRow(
                     title = "Slider Bar Thickness",
-                    options = listOf(3f to "3px", 6f to "6px", 8f to "8px"),
+                    options = listOf(3f to "Thin", 6f to "Medium", 8f to "Thick"),
                     selectedValue = state.sliderThicknessDp,
                     onSelect = onThicknessSelected
                 )
@@ -297,6 +294,14 @@ fun SettingsScreen(
                 }
                 HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
                 SettingsToggleRow(
+                    title = "Preserve Vocal Formants",
+                    subtitle = "Prevents chipmunk or Darth Vader timbre during pitch shifts",
+                    checked = state.preserveFormants,
+                    onCheckedChange = onPreserveFormantsChange,
+                    testTagName = "setting_preserve_formants"
+                )
+                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                SettingsToggleRow(
                     title = "Link Tempo & Pitch",
                     subtitle = "Lock speed and musical pitch together like vinyl/turntable mode",
                     checked = state.linkTempoAndPitch,
@@ -331,14 +336,14 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.RestartAlt,
+                        imageVector = AppVectors.RestartAlt,
                         contentDescription = null,
                         tint = accent.primary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Reset Tempo, Pitch & Reverb",
+                        text = "Reset Tempo, Pitch, Reverb & EQ",
                         fontFamily = PlusJakartaSansFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
@@ -385,7 +390,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Refresh,
+                        imageVector = AppVectors.Refresh,
                         contentDescription = null,
                         tint = accent.primary,
                         modifier = Modifier.size(18.dp)

@@ -1,0 +1,345 @@
+package com.example.audio
+
+import android.os.Process
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * 5-Band Studio Graphic Equalizer + Dedicated Bass Boost + Preamp AudioProcessor.
+ *
+ * - Bit-exact zero-CPU pass-through when disabled or completely flat.
+ * - RBJ Audio EQ Cookbook low-shelf (60Hz), peaking bands (230Hz, 910Hz, 3.6kHz),
+ *   high-shelf (14kHz), plus 95Hz Bass Boost low-shelf & soft-knee limiter + TPDF dither.
+ */
+@OptIn(UnstableApi::class)
+class EqualizerAudioProcessor : BaseAudioProcessor() {
+
+    @Volatile
+    private var settings: EqualizerSettings = EqualizerSettings()
+
+    @Volatile
+    private var coeffsDirty: Boolean = true
+
+    private var sampleRate = 44100
+    private var channels = 2
+    private var isFloatEncoding = false
+    private var bytesPerFrame = 4
+
+    // 6 filter stages: 5 EQ bands + 1 Bass Boost shelf
+    private val b0 = FloatArray(6)
+    private val b1 = FloatArray(6)
+    private val b2 = FloatArray(6)
+    private val a1 = FloatArray(6)
+    private val a2 = FloatArray(6)
+
+    private var x1 = Array(6) { FloatArray(0) }
+    private var x2 = Array(6) { FloatArray(0) }
+    private var y1 = Array(6) { FloatArray(0) }
+    private var y2 = Array(6) { FloatArray(0) }
+
+    private var targetGain = 1.0f
+    private var activeGain = 1.0f
+
+    private var scratchShorts = ShortArray(0)
+    private var scratchFloats = FloatArray(0)
+    private var ditherSeed: Int = 0x4F1B_BCDA
+
+    fun setSettings(newSettings: EqualizerSettings) {
+        val normalized = newSettings.copy(
+            bandGainsDb = newSettings.normalizedBands(),
+            bassBoostDb = newSettings.bassBoostDb.coerceIn(0f, 9f),
+            preampDb = newSettings.preampDb.coerceIn(-12f, 6f)
+        )
+        if (normalized != settings) {
+            settings = normalized
+            coeffsDirty = true
+        }
+    }
+
+    fun snapTargetsImmediate() {
+        updateCoefficientsIfNeeded(force = true)
+        activeGain = targetGain
+    }
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        val encoding = inputAudioFormat.encoding
+        if (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        if (inputAudioFormat.channelCount <= 0 || inputAudioFormat.sampleRate <= 0) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        } catch (_: Throwable) {
+        }
+
+        sampleRate = inputAudioFormat.sampleRate
+        channels = inputAudioFormat.channelCount
+        isFloatEncoding = encoding == C.ENCODING_PCM_FLOAT
+        bytesPerFrame = channels * if (isFloatEncoding) 4 else 2
+
+        for (stage in 0 until 6) {
+            x1[stage] = FloatArray(channels)
+            x2[stage] = FloatArray(channels)
+            y1[stage] = FloatArray(channels)
+            y2[stage] = FloatArray(channels)
+        }
+
+        val initialSamples = 8192 * channels
+        if (isFloatEncoding) {
+            scratchFloats = FloatArray(initialSamples)
+            scratchShorts = ShortArray(0)
+        } else {
+            scratchShorts = ShortArray(initialSamples)
+            scratchFloats = FloatArray(0)
+        }
+
+        clearFilterHistory()
+        updateCoefficientsIfNeeded(force = true)
+        activeGain = targetGain
+        return inputAudioFormat
+    }
+
+    override fun isActive(): Boolean {
+        return inputAudioFormat != AudioProcessor.AudioFormat.NOT_SET
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining <= 0) return
+
+        val frames = remaining / bytesPerFrame
+        if (frames <= 0) return
+        val usableBytes = frames * bytesPerFrame
+
+        val s = settings
+        val isFlat = !s.enabled || (
+            s.bandGainsDb.all { abs(it) < 0.05f } &&
+                s.bassBoostDb < 0.05f &&
+                abs(s.preampDb) < 0.05f
+            )
+
+        if (isFlat) {
+            activeGain = 1.0f
+            val outBuffer = replaceOutputBuffer(usableBytes)
+            val oldLimit = inputBuffer.limit()
+            inputBuffer.limit(inputBuffer.position() + usableBytes)
+            outBuffer.put(inputBuffer)
+            inputBuffer.limit(oldLimit)
+            outBuffer.flip()
+            return
+        }
+
+        updateCoefficientsIfNeeded(force = false)
+
+        val chCount = channels
+        val totalSamples = frames * chCount
+        val invShort = 1f / 32768f
+
+        if (isFloatEncoding) {
+            ensureFloatScratch(totalSamples)
+            inputBuffer.asFloatBuffer().get(scratchFloats, 0, totalSamples)
+            inputBuffer.position(inputBuffer.position() + usableBytes)
+        } else {
+            ensureShortScratch(totalSamples)
+            inputBuffer.asShortBuffer().get(scratchShorts, 0, totalSamples)
+            inputBuffer.position(inputBuffer.position() + usableBytes)
+        }
+
+        val floats = scratchFloats
+        val shorts = scratchShorts
+        val useFloat = isFloatEncoding
+        val tgtGain = targetGain
+        var curGain = activeGain
+        var seed = ditherSeed
+
+        var sIdx = 0
+        for (f in 0 until frames) {
+            curGain += (tgtGain - curGain) * 0.008f
+            for (ch in 0 until chCount) {
+                var v = if (useFloat) floats[sIdx + ch] else shorts[sIdx + ch] * invShort
+                v *= curGain
+
+                // Cascade 6 RBJ biquad stages
+                for (st in 0 until 6) {
+                    val out = b0[st] * v +
+                        b1[st] * x1[st][ch] +
+                        b2[st] * x2[st][ch] -
+                        a1[st] * y1[st][ch] -
+                        a2[st] * y2[st][ch]
+                    x2[st][ch] = x1[st][ch]
+                    x1[st][ch] = v
+                    y2[st][ch] = y1[st][ch]
+                    y1[st][ch] = out
+                    v = out
+                }
+
+                val safe = softClip(v)
+                if (useFloat) {
+                    floats[sIdx + ch] = safe
+                } else {
+                    seed = seed xor (seed shl 13)
+                    seed = seed xor (seed ushr 17)
+                    seed = seed xor (seed shl 5)
+                    val tpdf = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
+                    shorts[sIdx + ch] = (safe * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
+                }
+            }
+            sIdx += chCount
+        }
+        activeGain = curGain
+        ditherSeed = seed
+
+        val outBuffer = replaceOutputBuffer(usableBytes)
+        if (useFloat) {
+            outBuffer.asFloatBuffer().put(floats, 0, totalSamples)
+        } else {
+            outBuffer.asShortBuffer().put(shorts, 0, totalSamples)
+        }
+        outBuffer.position(0)
+        outBuffer.limit(usableBytes)
+    }
+
+    override fun onFlush() {
+        clearFilterHistory()
+        updateCoefficientsIfNeeded(force = true)
+        activeGain = targetGain
+    }
+
+    override fun onReset() {
+        clearFilterHistory()
+        scratchShorts = ShortArray(0)
+        scratchFloats = FloatArray(0)
+    }
+
+    private fun clearFilterHistory() {
+        for (stage in 0 until 6) {
+            x1[stage].fill(0f)
+            x2[stage].fill(0f)
+            y1[stage].fill(0f)
+            y2[stage].fill(0f)
+        }
+    }
+
+    private fun updateCoefficientsIfNeeded(force: Boolean) {
+        if (!force && !coeffsDirty) return
+        coeffsDirty = false
+        val s = settings
+        val bands = s.normalizedBands()
+        val fs = sampleRate.toDouble().coerceAtLeast(8000.0)
+
+        targetGain = if (s.enabled) {
+            10.0.pow(s.preampDb.toDouble() / 20.0).toFloat()
+        } else {
+            1.0f
+        }
+
+        // Band 0: 60 Hz Low-Shelf
+        configureLowShelf(stage = 0, freqHz = 60.0, gainDb = bands[0].toDouble(), fs = fs)
+        // Band 1: 230 Hz Peaking
+        configurePeaking(stage = 1, freqHz = 230.0, q = 1.1, gainDb = bands[1].toDouble(), fs = fs)
+        // Band 2: 910 Hz Peaking
+        configurePeaking(stage = 2, freqHz = 910.0, q = 1.1, gainDb = bands[2].toDouble(), fs = fs)
+        // Band 3: 3600 Hz Peaking
+        configurePeaking(stage = 3, freqHz = 3600.0, q = 1.1, gainDb = bands[3].toDouble(), fs = fs)
+        // Band 4: 14000 Hz High-Shelf (clamped below Nyquist)
+        configureHighShelf(stage = 4, freqHz = minOf(14000.0, fs * 0.42), gainDb = bands[4].toDouble(), fs = fs)
+        // Stage 5: 95 Hz Bass Boost Shelf
+        configureLowShelf(stage = 5, freqHz = 95.0, gainDb = s.bassBoostDb.toDouble(), fs = fs)
+    }
+
+    private fun configurePeaking(stage: Int, freqHz: Double, q: Double, gainDb: Double, fs: Double) {
+        if (abs(gainDb) < 0.05) {
+            setUnity(stage)
+            return
+        }
+        val a = 10.0.pow(gainDb / 40.0)
+        val w0 = 2.0 * PI * freqHz.coerceIn(20.0, fs * 0.45) / fs
+        val cosW0 = cos(w0)
+        val alpha = sin(w0) / (2.0 * q)
+
+        val rawA0 = 1.0 + alpha / a
+        b0[stage] = ((1.0 + alpha * a) / rawA0).toFloat()
+        b1[stage] = ((-2.0 * cosW0) / rawA0).toFloat()
+        b2[stage] = ((1.0 - alpha * a) / rawA0).toFloat()
+        a1[stage] = ((-2.0 * cosW0) / rawA0).toFloat()
+        a2[stage] = ((1.0 - alpha / a) / rawA0).toFloat()
+    }
+
+    private fun configureLowShelf(stage: Int, freqHz: Double, gainDb: Double, fs: Double) {
+        if (abs(gainDb) < 0.05) {
+            setUnity(stage)
+            return
+        }
+        val a = 10.0.pow(gainDb / 40.0)
+        val w0 = 2.0 * PI * freqHz.coerceIn(20.0, fs * 0.45) / fs
+        val cosW0 = cos(w0)
+        val alpha = sin(w0) / 2.0 * kotlin.math.sqrt((a + 1.0 / a) * (1.0 / 0.9 - 1.0) + 2.0)
+        val twoSqrtAAlpha = 2.0 * kotlin.math.sqrt(a) * alpha
+
+        val rawA0 = (a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha
+        b0[stage] = ((a * ((a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha)) / rawA0).toFloat()
+        b1[stage] = ((2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0)) / rawA0).toFloat()
+        b2[stage] = ((a * ((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha)) / rawA0).toFloat()
+        a1[stage] = ((-2.0 * ((a - 1.0) + (a + 1.0) * cosW0)) / rawA0).toFloat()
+        a2[stage] = (((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha) / rawA0).toFloat()
+    }
+
+    private fun configureHighShelf(stage: Int, freqHz: Double, gainDb: Double, fs: Double) {
+        if (abs(gainDb) < 0.05) {
+            setUnity(stage)
+            return
+        }
+        val a = 10.0.pow(gainDb / 40.0)
+        val w0 = 2.0 * PI * freqHz.coerceIn(20.0, fs * 0.45) / fs
+        val cosW0 = cos(w0)
+        val alpha = sin(w0) / 2.0 * kotlin.math.sqrt((a + 1.0 / a) * (1.0 / 0.9 - 1.0) + 2.0)
+        val twoSqrtAAlpha = 2.0 * kotlin.math.sqrt(a) * alpha
+
+        val rawA0 = (a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha
+        b0[stage] = ((a * ((a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha)) / rawA0).toFloat()
+        b1[stage] = ((-2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0)) / rawA0).toFloat()
+        b2[stage] = ((a * ((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha)) / rawA0).toFloat()
+        a1[stage] = ((2.0 * ((a - 1.0) - (a + 1.0) * cosW0)) / rawA0).toFloat()
+        a2[stage] = (((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha) / rawA0).toFloat()
+    }
+
+    private fun setUnity(stage: Int) {
+        b0[stage] = 1f
+        b1[stage] = 0f
+        b2[stage] = 0f
+        a1[stage] = 0f
+        a2[stage] = 0f
+    }
+
+    private fun softClip(x: Float): Float {
+        if (abs(x) <= 0.94f) return x
+        return when {
+            x > 0.94f -> 0.94f + 0.06f * ((x - 0.94f) / (1f + abs(x - 0.94f)))
+            else -> -0.94f - 0.06f * ((-x - 0.94f) / (1f + abs(-x - 0.94f)))
+        }.coerceIn(-1f, 1f)
+    }
+
+    private fun ensureShortScratch(requiredSamples: Int) {
+        if (requiredSamples <= scratchShorts.size) return
+        scratchShorts = ShortArray(max(requiredSamples, scratchShorts.size * 2))
+    }
+
+    private fun ensureFloatScratch(requiredSamples: Int) {
+        if (requiredSamples <= scratchFloats.size) return
+        scratchFloats = FloatArray(max(requiredSamples, scratchFloats.size * 2))
+    }
+}

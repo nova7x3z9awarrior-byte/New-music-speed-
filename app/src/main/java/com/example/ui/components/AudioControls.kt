@@ -170,6 +170,99 @@ fun CenterOriginSleekSlider(
 }
 
 /**
+ * Left-origin sleek slider matching Solid Dark styling for Wet/Dry/Room & Bass Boost controls.
+ */
+@Composable
+fun UnipolarSleekSlider(
+    fraction: Float,
+    onFractionChange: (Float) -> Unit,
+    trackHeightDp: Float,
+    contentDescriptionText: String,
+    testTagName: String,
+    modifier: Modifier = Modifier
+) {
+    var isDragging by remember { mutableStateOf(false) }
+    val currentOnFractionChange by rememberUpdatedState(onFractionChange)
+
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.18f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "uniSliderThumbScale"
+    )
+    val accent = LocalAppAccent.current
+    val thumbColor = if (isDragging) accent.hover else accent.primary
+    val clamped = fraction.coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .testTag(testTagName)
+            .semantics { contentDescription = contentDescriptionText }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    currentOnFractionChange((offset.x / w).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        currentOnFractionChange((offset.x / w).coerceIn(0f, 1f))
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        currentOnFractionChange((change.position.x / w).coerceIn(0f, 1f))
+                    },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false }
+                )
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val h = if (isDragging) (trackHeightDp + 1f).dp.toPx() else trackHeightDp.dp.toPx()
+            val cy = size.height / 2f
+            val padX = 9.dp.toPx()
+            val trackW = (size.width - padX * 2f).coerceAtLeast(1f)
+            val corner = CornerRadius(h / 2f, h / 2f)
+
+            drawRoundRect(
+                color = TrackBg,
+                topLeft = Offset(padX, cy - h / 2f),
+                size = Size(trackW, h),
+                cornerRadius = corner
+            )
+
+            val fillW = trackW * clamped
+            if (fillW > 0.5f) {
+                drawRoundRect(
+                    color = accent.primary,
+                    topLeft = Offset(padX, cy - h / 2f),
+                    size = Size(fillW, h),
+                    cornerRadius = corner
+                )
+            }
+
+            val thumbX = padX + fillW
+            val outerR = 7.5.dp.toPx() * thumbScale
+            val borderW = 2.2.dp.toPx()
+            drawCircle(
+                color = Color.White,
+                radius = outerR,
+                center = Offset(thumbX, cy)
+            )
+            drawCircle(
+                color = thumbColor,
+                radius = (outerR - borderW).coerceAtLeast(1f),
+                center = Offset(thumbX, cy)
+            )
+        }
+    }
+}
+
+/**
  * Audio playback seekbar matching .seekbar-wrap with white-ringed thumb dot in the Solid Dark UI.
  */
 @Composable

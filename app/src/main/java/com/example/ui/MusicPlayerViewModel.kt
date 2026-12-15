@@ -22,8 +22,11 @@ import com.example.audio.AudioExporter
 import com.example.audio.AudioRecorderHelper
 import com.example.audio.DspEngineController
 import com.example.audio.DspQualityMode
+import com.example.audio.EqPreset
+import com.example.audio.EqualizerSettings
 import com.example.audio.ExportConfig
 import com.example.audio.PlaybackService
+import com.example.audio.QuickEffectPreset
 import com.example.audio.ReverbPreset
 import com.example.data.AppAccentTheme
 import com.example.data.AppPreferences
@@ -56,6 +59,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -87,6 +92,7 @@ private data class LibraryFilterKey(
 @Immutable
 data class MusicPlayerUiState(
     val allTracks: List<AudioTrackItem> = emptyList(),
+    val hiddenTracks: List<AudioTrackItem> = emptyList(),
     val queue: List<AudioTrackItem> = emptyList(),
     val currentQueueIndex: Int = -1,
     val currentTrack: AudioTrackItem? = null,
@@ -96,6 +102,12 @@ data class MusicPlayerUiState(
     val linkTempoAndPitch: Boolean = false,
     val reverbEnabled: Boolean = false,
     val reverbPreset: ReverbPreset = ReverbPreset.ROOM,
+    val reverbWetMix: Float = ReverbPreset.ROOM.wetMix,
+    val reverbDryMix: Float = ReverbPreset.ROOM.dryMix,
+    val reverbRoomSize: Float = ReverbPreset.ROOM.roomSize,
+    val equalizer: EqualizerSettings = EqualizerSettings(),
+    val preserveFormants: Boolean = true,
+    val activeQuickPreset: QuickEffectPreset? = QuickEffectPreset.DEFAULT,
     val repeatMode: RepeatModeState = RepeatModeState.ALL,
     val shuffleEnabled: Boolean = false,
     val activeTab: LibraryTab = LibraryTab.SONGS,
@@ -183,27 +195,83 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var mediaObserverDebounceJob: Job? = null
     private var mediaStoreObserver: ContentObserver? = null
 
-    private var lastParamSyncMs: Long = 0L
+    private var pendingSeekPositionMs: Long = 0L
+    private var pendingSeekTimestampMs: Long = 0L
     private var isCustomQueue: Boolean = false
     private var pendingQueueAndIndex: Pair<List<AudioTrackItem>, Int>? = null
     private var deviceTracksCache: List<AudioTrackItem> = emptyList()
     private var recordedTracksCache: List<AudioTrackItem> = emptyList()
     private var exportedTracksCache: List<AudioTrackItem> = emptyList()
     private var latestPrefs = AppPreferences()
+    private val latestTrackPresets = ConcurrentHashMap<String, TrackDspPreset>()
+    private var hasPrunedDeadImports = false
+
+    private fun resolveKnownDurationMs(controller: Player? = mediaController): Long {
+        val controllerDur = controller?.duration?.takeIf { it > 0L } ?: 0L
+        val progressDur = _progressState.value.durationMs.takeIf { it > 0L } ?: 0L
+        val trackDur = _uiState.value.currentTrack?.durationMs?.takeIf { it > 0L } ?: 0L
+        return maxOf(controllerDur, progressDur, trackDur)
+    }
+
+    private fun propagateDiscoveredDuration(durationMs: Long) {
+        if (durationMs <= 0L) return
+        val active = _uiState.value.currentTrack ?: return
+        if (active.durationMs > 0L) return
+        _uiState.update { state ->
+            val curr = state.currentTrack
+            if (curr == null || curr.id != active.id || curr.durationMs > 0L) state
+            else {
+                val updated = curr.copy(durationMs = durationMs)
+                state.copy(
+                    currentTrack = updated,
+                    queue = state.queue.map { if (it.id == updated.id && it.durationMs <= 0L) updated else it },
+                    allTracks = state.allTracks.map { if (it.id == updated.id && it.durationMs <= 0L) updated else it }
+                )
+            }
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.update { it.copy(isPlaying = isPlaying) }
-            if (isPlaying) startPositionPolling() else stopPositionPolling()
+            if (isPlaying) {
+                startPositionPolling()
+            } else {
+                stopPositionPolling()
+                mediaController?.let { p ->
+                    val dur = resolveKnownDurationMs(p)
+                    propagateDiscoveredDuration(p.duration)
+                    _progressState.value = PlaybackProgress(
+                        positionMs = p.currentPosition.coerceAtLeast(0L),
+                        durationMs = dur
+                    )
+                }
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            pendingSeekTimestampMs = 0L
             syncCurrentItemFromPlayer()
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            val p = mediaController ?: return
+            val dur = resolveKnownDurationMs(p)
+            propagateDiscoveredDuration(p.duration)
+            _progressState.value = PlaybackProgress(
+                positionMs = newPosition.positionMs.coerceAtLeast(0L),
+                durationMs = dur
+            )
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val p = mediaController ?: return
-            val dur = p.duration.takeIf { it > 0L } ?: _uiState.value.currentTrack?.durationMs ?: 0L
+            val dur = resolveKnownDurationMs(p)
+            propagateDiscoveredDuration(p.duration)
             _progressState.value = PlaybackProgress(
                 positionMs = p.currentPosition.coerceAtLeast(0L),
                 durationMs = dur
@@ -232,12 +300,24 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     init {
         viewModelScope.launch {
+            repo.ensureCleanDspDefaultsOnce()
             val initial = repo.preferencesFlow.first()
             latestPrefs = initial
+            latestTrackPresets.clear()
+            latestTrackPresets.putAll(initial.trackPresets)
+
             DspEngineController.hasInitializedFromPrefs = true
             DspEngineController.updateQualityMode(initial.dspQualityMode)
+            DspEngineController.updatePreserveFormants(initial.preserveFormants)
             DspEngineController.updateTempoAndPitch(initial.globalTempoPercent, initial.globalPitchSemitones)
-            DspEngineController.updateReverb(initial.globalReverbEnabled, initial.globalReverbPreset)
+            DspEngineController.updateReverb(
+                enabled = initial.globalReverbEnabled,
+                preset = initial.globalReverbPreset,
+                wetMix = initial.globalReverbWetMix,
+                dryMix = initial.globalReverbDryMix,
+                roomSize = initial.globalReverbRoomSize
+            )
+            DspEngineController.updateEqualizer(initial.equalizer)
             DspEngineController.updateBackgroundPlaybackEnabled(initial.backgroundPlaybackEnabled)
             DspEngineController.updatePauseOnHeadsetUnplug(initial.pauseOnHeadsetUnplug)
 
@@ -248,6 +328,20 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     linkTempoAndPitch = initial.linkTempoAndPitch,
                     reverbEnabled = initial.globalReverbEnabled,
                     reverbPreset = initial.globalReverbPreset,
+                    reverbWetMix = initial.globalReverbWetMix,
+                    reverbDryMix = initial.globalReverbDryMix,
+                    reverbRoomSize = initial.globalReverbRoomSize,
+                    equalizer = initial.equalizer,
+                    preserveFormants = initial.preserveFormants,
+                    activeQuickPreset = resolveMatchingQuickPreset(
+                        tempo = initial.globalTempoPercent,
+                        pitch = initial.globalPitchSemitones,
+                        reverbEnabled = initial.globalReverbEnabled,
+                        reverbPreset = initial.globalReverbPreset,
+                        wetMix = initial.globalReverbWetMix,
+                        dryMix = initial.globalReverbDryMix,
+                        roomSize = initial.globalReverbRoomSize
+                    ),
                     sliderThicknessDp = initial.sliderThicknessDp,
                     dspQualityMode = initial.dspQualityMode,
                     rememberPerTrackEffects = initial.rememberPerTrackEffects,
@@ -277,6 +371,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     it.copy(
                         sliderThicknessDp = prefs.sliderThicknessDp,
                         dspQualityMode = prefs.dspQualityMode,
+                        preserveFormants = prefs.preserveFormants,
                         rememberPerTrackEffects = prefs.rememberPerTrackEffects,
                         linkTempoAndPitch = prefs.linkTempoAndPitch,
                         seekStepSeconds = prefs.seekStepSeconds,
@@ -302,6 +397,28 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         connectMediaController()
+    }
+
+    private fun resolveMatchingQuickPreset(
+        tempo: Float,
+        pitch: Float,
+        reverbEnabled: Boolean,
+        reverbPreset: ReverbPreset,
+        wetMix: Float,
+        dryMix: Float,
+        roomSize: Float
+    ): QuickEffectPreset? {
+        return QuickEffectPreset.entries.firstOrNull { p ->
+            abs(tempo - p.tempoPercent) < 0.5f &&
+                abs(pitch - p.pitchSemitones) < 0.05f &&
+                reverbEnabled == p.reverbEnabled &&
+                (!reverbEnabled || (
+                    reverbPreset == p.reverbPreset &&
+                        abs(wetMix - p.reverbWetMix) < 0.02f &&
+                        abs(dryMix - p.reverbDryMix) < 0.02f &&
+                        abs(roomSize - p.reverbRoomSize) < 0.02f
+                    ))
+        }
     }
 
     private fun computeLibraryDisplayState(key: LibraryFilterKey): LibraryDisplayState {
@@ -362,7 +479,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 controller.addListener(playerListener)
 
                 if (controller.mediaItemCount > 0) {
-                    // Reattach to an active background playback session cleanly
                     val tracksById = _uiState.value.allTracks.associateBy { it.id }
                     val reconstructed = buildList(controller.mediaItemCount) {
                         for (i in 0 until controller.mediaItemCount) {
@@ -407,7 +523,21 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                             tempoPercent = DspEngineController.currentTempoPercent,
                             pitchSemitones = DspEngineController.currentPitchSemitones,
                             reverbEnabled = DspEngineController.currentReverbEnabled,
-                            reverbPreset = DspEngineController.currentReverbPreset
+                            reverbPreset = DspEngineController.currentReverbPreset,
+                            reverbWetMix = DspEngineController.currentReverbWetMix,
+                            reverbDryMix = DspEngineController.currentReverbDryMix,
+                            reverbRoomSize = DspEngineController.currentReverbRoomSize,
+                            equalizer = DspEngineController.currentEqualizerSettings,
+                            preserveFormants = DspEngineController.currentPreserveFormants,
+                            activeQuickPreset = resolveMatchingQuickPreset(
+                                tempo = DspEngineController.currentTempoPercent,
+                                pitch = DspEngineController.currentPitchSemitones,
+                                reverbEnabled = DspEngineController.currentReverbEnabled,
+                                reverbPreset = DspEngineController.currentReverbPreset,
+                                wetMix = DspEngineController.currentReverbWetMix,
+                                dryMix = DspEngineController.currentReverbDryMix,
+                                roomSize = DspEngineController.currentReverbRoomSize
+                            )
                         )
                     }
                     val dur = controller.duration.takeIf { it > 0L } ?: activeTrack?.durationMs ?: 0L
@@ -485,7 +615,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun refreshLibrary(
         hasPermission: Boolean = _uiState.value.hasAudioPermission,
-        showScanBar: Boolean = true
+        showScanBar: Boolean = true,
+        announceCount: Boolean = false
     ) {
         viewModelScope.launch {
             if (showScanBar) {
@@ -500,10 +631,35 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             } else {
                 deviceTracksCache = emptyList()
             }
+            if (!hasPrunedDeadImports && latestPrefs.importedTracks.isNotEmpty()) {
+                hasPrunedDeadImports = true
+                val valid = scanner.filterValidImportedTracks(latestPrefs.importedTracks)
+                if (valid.size != latestPrefs.importedTracks.size) {
+                    repo.saveImportedTracks(valid)
+                }
+            } else {
+                hasPrunedDeadImports = true
+            }
             recordedTracksCache = scanner.scanAppRecordings()
             exportedTracksCache = scanner.scanAppExports()
             rebuildAllTracksList()
             _uiState.update { it.copy(isScanning = false) }
+            if (announceCount) {
+                showToast("Scanned ${_uiState.value.allTracks.size} tracks")
+            }
+        }
+    }
+
+    private fun sortTracksList(rawList: List<AudioTrackItem>): List<AudioTrackItem> {
+        return when (latestPrefs.sortOrder) {
+            SortOrder.DATE_NEWEST -> rawList.sortedByDescending { it.dateAddedSec }
+            SortOrder.DATE_OLDEST -> rawList.sortedBy { it.dateAddedSec }
+            SortOrder.TITLE_ASC -> rawList.sortedBy { it.title.lowercase() }
+            SortOrder.TITLE_DESC -> rawList.sortedByDescending { it.title.lowercase() }
+            SortOrder.ARTIST_ASC -> rawList.sortedWith(
+                compareBy<AudioTrackItem> { it.artist.lowercase() }.thenBy { it.title.lowercase() }
+            )
+            SortOrder.DURATION_DESC -> rawList.sortedByDescending { it.durationMs }
         }
     }
 
@@ -514,26 +670,19 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         latestPrefs.importedTracks.forEach { combined[it.uri] = it }
         deviceTracksCache.forEach { combined[it.uri] = it }
 
-        val rawList = combined.values.toList()
-        val sorted = when (latestPrefs.sortOrder) {
-            SortOrder.DATE_NEWEST -> rawList.sortedByDescending { it.dateAddedSec }
-            SortOrder.DATE_OLDEST -> rawList.sortedBy { it.dateAddedSec }
-            SortOrder.TITLE_ASC -> rawList.sortedBy { it.title.lowercase() }
-            SortOrder.TITLE_DESC -> rawList.sortedByDescending { it.title.lowercase() }
-            SortOrder.ARTIST_ASC -> rawList.sortedWith(
-                compareBy<AudioTrackItem> { it.artist.lowercase() }.thenBy { it.title.lowercase() }
-            )
-            SortOrder.DURATION_DESC -> rawList.sortedByDescending { it.durationMs }
-        }
+        val hiddenIds = latestPrefs.hiddenTrackIds
+        val allCombined = combined.values.toList()
+        val sortedVisible = sortTracksList(allCombined.filterNot { it.id in hiddenIds })
+        val sortedHidden = sortTracksList(allCombined.filter { it.id in hiddenIds })
 
-        val sortedById = sorted.associateBy { it.id }
+        val sortedById = allCombined.associateBy { it.id }
 
         _uiState.update { state ->
             val hasLoadedControllerItems = (mediaController?.mediaItemCount ?: 0) > 0
             val updatedQueue = when {
-                state.queue.isEmpty() -> sorted
-                sorted.isEmpty() && !state.isPlaying -> emptyList()
-                !isCustomQueue && !hasLoadedControllerItems -> sorted
+                state.queue.isEmpty() -> sortedVisible
+                sortedVisible.isEmpty() && !state.isPlaying -> emptyList()
+                !isCustomQueue && !hasLoadedControllerItems -> sortedVisible
                 else -> state.queue.map { qTrack -> sortedById[qTrack.id] ?: qTrack }
             }
             val current = (state.currentTrack?.let { sortedById[it.id] ?: it }) ?: updatedQueue.firstOrNull()
@@ -542,11 +691,36 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 _progressState.value = _progressState.value.copy(durationMs = current.durationMs)
             }
             state.copy(
-                allTracks = sorted,
+                allTracks = sortedVisible,
+                hiddenTracks = sortedHidden,
                 queue = updatedQueue,
                 currentTrack = current,
                 currentQueueIndex = idx
             )
+        }
+    }
+
+    fun hideTrack(track: AudioTrackItem) {
+        viewModelScope.launch {
+            val updated = latestPrefs.hiddenTrackIds + track.id
+            repo.saveHiddenTrackIds(updated)
+            showToast("Hidden \"${track.title}\"")
+        }
+    }
+
+    fun unhideTrack(trackId: String) {
+        viewModelScope.launch {
+            val updated = latestPrefs.hiddenTrackIds - trackId
+            repo.saveHiddenTrackIds(updated)
+            showToast("Song restored to library")
+        }
+    }
+
+    fun unhideAllTracks() {
+        if (latestPrefs.hiddenTrackIds.isEmpty()) return
+        viewModelScope.launch {
+            repo.saveHiddenTrackIds(emptySet())
+            showToast("All hidden songs restored")
         }
     }
 
@@ -616,6 +790,44 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
             recordedTracksCache = scanner.scanAppRecordings()
             exportedTracksCache = scanner.scanAppExports()
+            if (track.uri.startsWith("content://") && _uiState.value.hasAudioPermission) {
+                deviceTracksCache = deviceTracksCache.map { if (it.id == track.id) renamed else it }
+            }
+
+            if (track.id != renamed.id) {
+                val updatedPlaylists = latestPrefs.playlists.map { pl ->
+                    if (pl.trackIds.contains(track.id)) {
+                        pl.copy(trackIds = pl.trackIds.map { id -> if (id == track.id) renamed.id else id })
+                    } else pl
+                }
+                if (updatedPlaylists != latestPrefs.playlists) {
+                    repo.savePlaylists(updatedPlaylists)
+                }
+
+                latestTrackPresets.remove(track.id)?.let { oldPreset ->
+                    latestTrackPresets[renamed.id] = oldPreset
+                    repo.saveTrackPresets(latestTrackPresets.toMap())
+                }
+
+                if (latestPrefs.hiddenTrackIds.contains(track.id)) {
+                    repo.saveHiddenTrackIds((latestPrefs.hiddenTrackIds - track.id) + renamed.id)
+                }
+            }
+
+            val qIdx = _uiState.value.queue.indexOfFirst { it.id == track.id }
+            mediaController?.let { controller ->
+                if (qIdx in 0 until controller.mediaItemCount) {
+                    val wasCurrent = qIdx == controller.currentMediaItemIndex
+                    val resumePos = if (wasCurrent) controller.currentPosition.coerceAtLeast(0L) else 0L
+                    val wasPlaying = controller.isPlaying
+                    controller.replaceMediaItem(qIdx, renamed.toMediaItem())
+                    if (wasCurrent && resumePos > 0L) {
+                        controller.seekTo(resumePos)
+                        if (wasPlaying) controller.play()
+                    }
+                }
+            }
+
             _uiState.update { state ->
                 val newQueue = state.queue.map { if (it.id == track.id) renamed else it }
                 val newCurrent = if (state.currentTrack?.id == track.id) renamed else state.currentTrack
@@ -641,6 +853,13 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             if (cleanedPlaylists != latestPrefs.playlists) {
                 repo.savePlaylists(cleanedPlaylists)
             }
+            if (latestTrackPresets.remove(track.id) != null) {
+                repo.saveTrackPresets(latestTrackPresets.toMap())
+            }
+            if (latestPrefs.hiddenTrackIds.contains(track.id)) {
+                repo.saveHiddenTrackIds(latestPrefs.hiddenTrackIds - track.id)
+            }
+            deviceTracksCache = deviceTracksCache.filterNot { it.id == track.id }
             recordedTracksCache = scanner.scanAppRecordings()
             exportedTracksCache = scanner.scanAppExports()
             rebuildAllTracksList()
@@ -729,15 +948,35 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun seekTo(positionMs: Long) {
-        val dur = _progressState.value.durationMs.coerceAtLeast(0L)
-        val clamped = positionMs.coerceIn(0L, dur)
-        _progressState.value = _progressState.value.copy(positionMs = clamped)
-        mediaController?.seekTo(clamped)
+        val controller = mediaController
+        val dur = resolveKnownDurationMs(controller)
+        val target = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+        pendingSeekPositionMs = target
+        pendingSeekTimestampMs = System.currentTimeMillis()
+        _progressState.value = PlaybackProgress(positionMs = target, durationMs = dur)
+        if (controller != null) {
+            if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
+                controller.prepare()
+            }
+            controller.seekTo(target)
+        }
     }
 
     fun seekRelative(deltaSeconds: Int) {
-        val current = mediaController?.currentPosition ?: _progressState.value.positionMs
-        seekTo(current + deltaSeconds * 1000L)
+        val controller = mediaController
+        val now = System.currentTimeMillis()
+        val dur = resolveKnownDurationMs(controller)
+        val basePos = if (now - pendingSeekTimestampMs < 450L) {
+            pendingSeekPositionMs
+        } else {
+            controller?.currentPosition?.takeIf { it >= 0L } ?: _progressState.value.positionMs
+        }.coerceAtLeast(0L)
+
+        var target = basePos + deltaSeconds * 1000L
+        if (deltaSeconds > 0 && dur > 600L && basePos < dur - 350L) {
+            target = target.coerceAtMost(dur - 300L)
+        }
+        seekTo(target)
     }
 
     fun skipToNext() {
@@ -907,7 +1146,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         showToast(if (next) "Shuffle On" else "Shuffle Off")
     }
 
-    // --- DSP Controls (Tempo, Pitch, Reverb, Link Mode) ---
+    // --- DSP Controls (Tempo, Pitch, Reverb + Mix/Room, Equalizer, Presets) ---
 
     fun setLinkTempoAndPitch(enabled: Boolean) {
         viewModelScope.launch {
@@ -931,7 +1170,21 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         if (_uiState.value.tempoPercent == clamped && _uiState.value.pitchSemitones == newPitch) return
-        _uiState.update { it.copy(tempoPercent = clamped, pitchSemitones = newPitch) }
+        _uiState.update {
+            it.copy(
+                tempoPercent = clamped,
+                pitchSemitones = newPitch,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = clamped,
+                    pitch = newPitch,
+                    reverbEnabled = it.reverbEnabled,
+                    reverbPreset = it.reverbPreset,
+                    wetMix = it.reverbWetMix,
+                    dryMix = it.reverbDryMix,
+                    roomSize = it.reverbRoomSize
+                )
+            )
+        }
         applyDspToPlayer(immediate = immediateSync)
         schedulePersistDsp()
     }
@@ -954,7 +1207,21 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             _uiState.value.tempoPercent
         }
         if (_uiState.value.pitchSemitones == roundedPitch && _uiState.value.tempoPercent == newTempo) return
-        _uiState.update { it.copy(pitchSemitones = roundedPitch, tempoPercent = newTempo) }
+        _uiState.update {
+            it.copy(
+                pitchSemitones = roundedPitch,
+                tempoPercent = newTempo,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = newTempo,
+                    pitch = roundedPitch,
+                    reverbEnabled = it.reverbEnabled,
+                    reverbPreset = it.reverbPreset,
+                    wetMix = it.reverbWetMix,
+                    dryMix = it.reverbDryMix,
+                    roomSize = it.reverbRoomSize
+                )
+            )
+        }
         applyDspToPlayer(immediate = immediateSync)
         schedulePersistDsp()
     }
@@ -968,7 +1235,21 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         } else {
             _uiState.value.tempoPercent
         }
-        _uiState.update { it.copy(pitchSemitones = next, tempoPercent = newTempo) }
+        _uiState.update {
+            it.copy(
+                pitchSemitones = next,
+                tempoPercent = newTempo,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = newTempo,
+                    pitch = next,
+                    reverbEnabled = it.reverbEnabled,
+                    reverbPreset = it.reverbPreset,
+                    wetMix = it.reverbWetMix,
+                    dryMix = it.reverbDryMix,
+                    roomSize = it.reverbRoomSize
+                )
+            )
+        }
         applyDspToPlayer(immediate = true)
         schedulePersistDsp()
     }
@@ -980,34 +1261,223 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun toggleReverb() {
         val next = !_uiState.value.reverbEnabled
-        val preset = _uiState.value.reverbPreset
-        _uiState.update { it.copy(reverbEnabled = next) }
-        DspEngineController.updateReverb(next, preset)
+        val s = _uiState.value
+        _uiState.update {
+            it.copy(
+                reverbEnabled = next,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = it.tempoPercent,
+                    pitch = it.pitchSemitones,
+                    reverbEnabled = next,
+                    reverbPreset = it.reverbPreset,
+                    wetMix = it.reverbWetMix,
+                    dryMix = it.reverbDryMix,
+                    roomSize = it.reverbRoomSize
+                )
+            )
+        }
+        DspEngineController.updateReverb(
+            enabled = next,
+            preset = s.reverbPreset,
+            wetMix = s.reverbWetMix,
+            dryMix = s.reverbDryMix,
+            roomSize = s.reverbRoomSize
+        )
         schedulePersistDsp()
-        showToast(if (next) "Reverb On (${preset.label})" else "Reverb Off")
+        showToast(if (next) "Reverb On (${s.reverbPreset.label})" else "Reverb Off")
     }
 
     fun selectReverbPreset(preset: ReverbPreset) {
-        _uiState.update { it.copy(reverbEnabled = true, reverbPreset = preset) }
-        DspEngineController.updateReverb(true, preset)
+        _uiState.update {
+            it.copy(
+                reverbEnabled = true,
+                reverbPreset = preset,
+                reverbWetMix = preset.wetMix,
+                reverbDryMix = preset.dryMix,
+                reverbRoomSize = preset.roomSize,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = it.tempoPercent,
+                    pitch = it.pitchSemitones,
+                    reverbEnabled = true,
+                    reverbPreset = preset,
+                    wetMix = preset.wetMix,
+                    dryMix = preset.dryMix,
+                    roomSize = preset.roomSize
+                )
+            )
+        }
+        DspEngineController.updateReverb(
+            enabled = true,
+            preset = preset,
+            wetMix = preset.wetMix,
+            dryMix = preset.dryMix,
+            roomSize = preset.roomSize
+        )
         schedulePersistDsp()
         showToast("Reverb: ${preset.label}")
     }
 
+    fun setReverbWetMix(wetMix: Float) {
+        val clamped = wetMix.coerceIn(0f, 1f)
+        val s = _uiState.value
+        _uiState.update {
+            it.copy(
+                reverbWetMix = clamped,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = it.tempoPercent,
+                    pitch = it.pitchSemitones,
+                    reverbEnabled = it.reverbEnabled,
+                    reverbPreset = it.reverbPreset,
+                    wetMix = clamped,
+                    dryMix = it.reverbDryMix,
+                    roomSize = it.reverbRoomSize
+                )
+            )
+        }
+        DspEngineController.updateReverb(
+            enabled = s.reverbEnabled,
+            preset = s.reverbPreset,
+            wetMix = clamped,
+            dryMix = s.reverbDryMix,
+            roomSize = s.reverbRoomSize
+        )
+        schedulePersistDsp()
+    }
+
+    fun setReverbDryMix(dryMix: Float) {
+        val clamped = dryMix.coerceIn(0f, 1f)
+        val s = _uiState.value
+        _uiState.update {
+            it.copy(
+                reverbDryMix = clamped,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = it.tempoPercent,
+                    pitch = it.pitchSemitones,
+                    reverbEnabled = it.reverbEnabled,
+                    reverbPreset = it.reverbPreset,
+                    wetMix = it.reverbWetMix,
+                    dryMix = clamped,
+                    roomSize = it.reverbRoomSize
+                )
+            )
+        }
+        DspEngineController.updateReverb(
+            enabled = s.reverbEnabled,
+            preset = s.reverbPreset,
+            wetMix = s.reverbWetMix,
+            dryMix = clamped,
+            roomSize = s.reverbRoomSize
+        )
+        schedulePersistDsp()
+    }
+
+    fun setReverbRoomSize(roomSize: Float) {
+        val clamped = roomSize.coerceIn(0.05f, 0.98f)
+        val s = _uiState.value
+        _uiState.update {
+            it.copy(
+                reverbRoomSize = clamped,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = it.tempoPercent,
+                    pitch = it.pitchSemitones,
+                    reverbEnabled = it.reverbEnabled,
+                    reverbPreset = it.reverbPreset,
+                    wetMix = it.reverbWetMix,
+                    dryMix = it.reverbDryMix,
+                    roomSize = clamped
+                )
+            )
+        }
+        DspEngineController.updateReverb(
+            enabled = s.reverbEnabled,
+            preset = s.reverbPreset,
+            wetMix = s.reverbWetMix,
+            dryMix = s.reverbDryMix,
+            roomSize = clamped
+        )
+        schedulePersistDsp()
+    }
+
     fun resetReverb() {
-        _uiState.update { it.copy(reverbEnabled = false, reverbPreset = ReverbPreset.ROOM) }
-        DspEngineController.updateReverb(false, ReverbPreset.ROOM)
+        val def = ReverbPreset.ROOM
+        _uiState.update {
+            it.copy(
+                reverbEnabled = false,
+                reverbPreset = def,
+                reverbWetMix = def.wetMix,
+                reverbDryMix = def.dryMix,
+                reverbRoomSize = def.roomSize,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = it.tempoPercent,
+                    pitch = it.pitchSemitones,
+                    reverbEnabled = false,
+                    reverbPreset = def,
+                    wetMix = def.wetMix,
+                    dryMix = def.dryMix,
+                    roomSize = def.roomSize
+                )
+            )
+        }
+        DspEngineController.updateReverb(false, def, def.wetMix, def.dryMix, def.roomSize)
         schedulePersistDsp()
         showToast("Reverb reset")
     }
 
+    fun applyQuickEffectPreset(preset: QuickEffectPreset) {
+        _uiState.update {
+            it.copy(
+                tempoPercent = preset.tempoPercent,
+                pitchSemitones = preset.pitchSemitones,
+                reverbEnabled = preset.reverbEnabled,
+                reverbPreset = preset.reverbPreset,
+                reverbWetMix = preset.reverbWetMix,
+                reverbDryMix = preset.reverbDryMix,
+                reverbRoomSize = preset.reverbRoomSize,
+                activeQuickPreset = preset
+            )
+        }
+        applyDspToPlayer(immediate = true)
+        schedulePersistDsp()
+        showToast("Preset: ${preset.label}")
+    }
+
+    fun updateEqualizer(settings: EqualizerSettings) {
+        _uiState.update { it.copy(equalizer = settings) }
+        DspEngineController.updateEqualizer(settings)
+        schedulePersistDsp()
+    }
+
+    fun selectEqPreset(preset: EqPreset) {
+        val current = _uiState.value.equalizer
+        val next = current.copy(
+            enabled = preset != EqPreset.FLAT || current.enabled,
+            bandGainsDb = preset.bandGainsDb,
+            bassBoostDb = preset.bassBoostDb
+        )
+        updateEqualizer(next)
+        showToast("EQ: ${preset.label}")
+    }
+
+    fun resetEqualizer() {
+        val reset = EqualizerSettings(enabled = false)
+        updateEqualizer(reset)
+        showToast("Equalizer reset")
+    }
+
     fun resetAllEffects() {
+        val def = ReverbPreset.ROOM
+        val eqReset = EqualizerSettings()
         _uiState.update {
             it.copy(
                 tempoPercent = 100f,
                 pitchSemitones = 0f,
                 reverbEnabled = false,
-                reverbPreset = ReverbPreset.ROOM
+                reverbPreset = def,
+                reverbWetMix = def.wetMix,
+                reverbDryMix = def.dryMix,
+                reverbRoomSize = def.roomSize,
+                equalizer = eqReset,
+                activeQuickPreset = QuickEffectPreset.DEFAULT
             )
         }
         applyDspToPlayer(immediate = true)
@@ -1017,22 +1487,28 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun applyDspToPlayer(immediate: Boolean = false) {
         val s = _uiState.value
+        DspEngineController.updatePreserveFormants(s.preserveFormants)
         DspEngineController.updateTempoAndPitch(s.tempoPercent, s.pitchSemitones)
-        DspEngineController.updateReverb(s.reverbEnabled, s.reverbPreset)
+        DspEngineController.updateReverb(
+            enabled = s.reverbEnabled,
+            preset = s.reverbPreset,
+            wetMix = s.reverbWetMix,
+            dryMix = s.reverbDryMix,
+            roomSize = s.reverbRoomSize
+        )
+        DspEngineController.updateEqualizer(s.equalizer)
 
         if (immediate) {
             paramSyncJob?.cancel()
-            lastParamSyncMs = System.currentTimeMillis()
             mediaController?.playbackParameters =
                 DspEngineController.buildPlaybackParameters(s.tempoPercent, s.pitchSemitones)
         } else {
             // Live DSP parameters are already pushed directly via DspEngineController;
-            // debounce MediaSession PlaybackParameters IPC to avoid audio clock hitches while dragging.
+            // debounce MediaSession PlaybackParameters IPC to 80ms so the player clock stays tight.
             paramSyncJob?.cancel()
             paramSyncJob = viewModelScope.launch {
-                delay(220L)
+                delay(80L)
                 val latest = _uiState.value
-                lastParamSyncMs = System.currentTimeMillis()
                 mediaController?.playbackParameters =
                     DspEngineController.buildPlaybackParameters(latest.tempoPercent, latest.pitchSemitones)
             }
@@ -1044,16 +1520,30 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         saveDspJob = viewModelScope.launch {
             delay(450L)
             val s = _uiState.value
-            repo.saveGlobalDsp(s.tempoPercent, s.pitchSemitones, s.reverbEnabled, s.reverbPreset)
             if (s.rememberPerTrackEffects && s.currentTrack != null) {
-                val map = latestPrefs.trackPresets.toMutableMap()
-                map[s.currentTrack.id] = TrackDspPreset(
+                latestTrackPresets[s.currentTrack.id] = TrackDspPreset(
                     tempoPercent = s.tempoPercent,
                     pitchSemitones = s.pitchSemitones,
                     reverbEnabled = s.reverbEnabled,
-                    reverbPreset = s.reverbPreset
+                    reverbPreset = s.reverbPreset,
+                    reverbWetMix = s.reverbWetMix,
+                    reverbDryMix = s.reverbDryMix,
+                    reverbRoomSize = s.reverbRoomSize,
+                    preserveFormants = s.preserveFormants,
+                    equalizer = s.equalizer
                 )
-                repo.saveTrackPresets(map)
+                repo.saveTrackPresets(latestTrackPresets.toMap())
+            } else {
+                repo.saveGlobalDsp(
+                    tempoPercent = s.tempoPercent,
+                    pitchSemitones = s.pitchSemitones,
+                    reverbEnabled = s.reverbEnabled,
+                    reverbPreset = s.reverbPreset,
+                    reverbWetMix = s.reverbWetMix,
+                    reverbDryMix = s.reverbDryMix,
+                    reverbRoomSize = s.reverbRoomSize,
+                    equalizer = s.equalizer
+                )
             }
         }
     }
@@ -1061,25 +1551,44 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private fun persistCurrentTrackPresetIfNeeded() {
         val s = _uiState.value
         if (!s.rememberPerTrackEffects || s.currentTrack == null) return
-        val map = latestPrefs.trackPresets.toMutableMap()
-        map[s.currentTrack.id] = TrackDspPreset(
+        latestTrackPresets[s.currentTrack.id] = TrackDspPreset(
             tempoPercent = s.tempoPercent,
             pitchSemitones = s.pitchSemitones,
             reverbEnabled = s.reverbEnabled,
-            reverbPreset = s.reverbPreset
+            reverbPreset = s.reverbPreset,
+            reverbWetMix = s.reverbWetMix,
+            reverbDryMix = s.reverbDryMix,
+            reverbRoomSize = s.reverbRoomSize,
+            preserveFormants = s.preserveFormants,
+            equalizer = s.equalizer
         )
-        viewModelScope.launch { repo.saveTrackPresets(map) }
+        val snapshot = latestTrackPresets.toMap()
+        viewModelScope.launch { repo.saveTrackPresets(snapshot) }
     }
 
     private fun restoreTrackPresetIfNeeded(track: AudioTrackItem) {
         if (!_uiState.value.rememberPerTrackEffects) return
-        val saved = latestPrefs.trackPresets[track.id] ?: TrackDspPreset()
+        val saved = latestTrackPresets[track.id] ?: TrackDspPreset()
         _uiState.update {
             it.copy(
                 tempoPercent = saved.tempoPercent,
                 pitchSemitones = saved.pitchSemitones,
                 reverbEnabled = saved.reverbEnabled,
-                reverbPreset = saved.reverbPreset
+                reverbPreset = saved.reverbPreset,
+                reverbWetMix = saved.reverbWetMix,
+                reverbDryMix = saved.reverbDryMix,
+                reverbRoomSize = saved.reverbRoomSize,
+                preserveFormants = saved.preserveFormants,
+                equalizer = saved.equalizer,
+                activeQuickPreset = resolveMatchingQuickPreset(
+                    tempo = saved.tempoPercent,
+                    pitch = saved.pitchSemitones,
+                    reverbEnabled = saved.reverbEnabled,
+                    reverbPreset = saved.reverbPreset,
+                    wetMix = saved.reverbWetMix,
+                    dryMix = saved.reverbDryMix,
+                    roomSize = saved.reverbRoomSize
+                )
             )
         }
         applyDspToPlayer(immediate = true)
@@ -1097,6 +1606,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             pitchSemitones = s.pitchSemitones,
             reverbEnabled = s.reverbEnabled,
             reverbPreset = s.reverbPreset,
+            reverbWetMix = s.reverbWetMix,
+            reverbDryMix = s.reverbDryMix,
+            reverbRoomSize = s.reverbRoomSize,
+            equalizer = s.equalizer,
+            preserveFormants = s.preserveFormants,
             qualityMode = s.dspQualityMode
         )
 
@@ -1185,6 +1699,36 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun renamePlaylist(playlistId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val updated = latestPrefs.playlists.map { pl ->
+                if (pl.id == playlistId) pl.copy(name = trimmed) else pl
+            }
+            repo.savePlaylists(updated)
+            showToast("Playlist renamed to \"$trimmed\"")
+        }
+    }
+
+    fun movePlaylistTrack(playlistId: String, fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            val updated = latestPrefs.playlists.map { pl ->
+                if (pl.id == playlistId) {
+                    val visibleIds = _uiState.value.allTracks.map { it.id }.toSet()
+                    val activeIds = pl.trackIds.filter { it in visibleIds }.toMutableList()
+                    if (fromIndex in activeIds.indices && toIndex in activeIds.indices && fromIndex != toIndex) {
+                        val moved = activeIds.removeAt(fromIndex)
+                        activeIds.add(toIndex, moved)
+                        val hiddenIds = pl.trackIds.filterNot { it in visibleIds }
+                        pl.copy(trackIds = activeIds + hiddenIds)
+                    } else pl
+                } else pl
+            }
+            repo.savePlaylists(updated)
+        }
+    }
+
     fun addTrackToPlaylist(playlistId: String, track: AudioTrackItem) {
         viewModelScope.launch {
             val updated = latestPrefs.playlists.map { pl ->
@@ -1220,9 +1764,14 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setSliderThickness(dp: Float) {
+        val label = when {
+            dp <= 4f -> "Thin"
+            dp >= 7.5f -> "Thick"
+            else -> "Medium"
+        }
         viewModelScope.launch {
             repo.setSliderThickness(dp)
-            showToast("Bar thickness: ${dp.toInt()}px")
+            showToast("Bar thickness: $label")
         }
     }
 
@@ -1231,6 +1780,18 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             repo.setDspQualityMode(mode)
             showToast(mode.label)
+        }
+    }
+
+    fun setPreserveFormants(enabled: Boolean) {
+        DspEngineController.updatePreserveFormants(enabled)
+        _uiState.update { it.copy(preserveFormants = enabled) }
+        viewModelScope.launch {
+            repo.setPreserveFormants(enabled)
+            if (_uiState.value.rememberPerTrackEffects) {
+                schedulePersistDsp()
+            }
+            showToast(if (enabled) "Vocal formants preserved" else "Classic pitch scaling")
         }
     }
 
@@ -1259,7 +1820,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         DspEngineController.updateBackgroundPlaybackEnabled(enabled)
         viewModelScope.launch {
             repo.setBackgroundPlaybackEnabled(enabled)
-            showToast(if (enabled) "Background playback ON" else "App stops audio when closed")
+            showToast(if (enabled) "Background playback ON" else "Stops audio when app is closed")
         }
     }
 
@@ -1399,12 +1960,17 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun stopAndSaveRecording() {
+        val fallbackDurationMs = (_uiState.value.recordingSeconds.coerceAtLeast(1)) * 1000L
         recordingJob?.cancel()
         val file = recorderHelper.stopAndSave()
         _uiState.update { it.copy(isRecording = false, recordingSeconds = 0, recordingAmplitude = 0f) }
         if (file != null) {
             viewModelScope.launch {
-                recordedTracksCache = scanner.scanAppRecordings()
+                recordedTracksCache = scanner.scanAppRecordings().map { item ->
+                    if (item.title == file.nameWithoutExtension && item.durationMs <= 0L) {
+                        item.copy(durationMs = fallbackDurationMs)
+                    } else item
+                }
                 rebuildAllTracksList()
                 val newTrack = recordedTracksCache.firstOrNull { it.title == file.nameWithoutExtension }
                 if (newTrack != null) {
@@ -1462,7 +2028,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 val p = mediaController
                 if (p != null) {
                     val pos = p.currentPosition.coerceAtLeast(0L)
-                    val dur = p.duration.takeIf { it > 0L } ?: _uiState.value.currentTrack?.durationMs ?: 0L
+                    val dur = resolveKnownDurationMs(p)
+                    propagateDiscoveredDuration(p.duration)
                     _progressState.value = PlaybackProgress(positionMs = pos, durationMs = dur)
                 }
                 delay(200L)
@@ -1482,11 +2049,14 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         albumArtUri?.let {
             metaBuilder.setArtworkUri(Uri.parse(it))
         }
-        return MediaItem.Builder()
+        val builder = MediaItem.Builder()
             .setMediaId(id)
             .setUri(Uri.parse(uri))
             .setMediaMetadata(metaBuilder.build())
-            .build()
+        if (mimeType.startsWith("audio/") && mimeType != "audio/*") {
+            builder.setMimeType(mimeType)
+        }
+        return builder.build()
     }
 
     override fun onCleared() {

@@ -2,6 +2,7 @@ package com.example.data
 
 import androidx.compose.runtime.Immutable
 import com.example.audio.DspQualityMode
+import com.example.audio.EqualizerSettings
 import com.example.audio.ReverbPreset
 
 @Immutable
@@ -34,7 +35,12 @@ data class TrackDspPreset(
     val tempoPercent: Float = 100f,
     val pitchSemitones: Float = 0f,
     val reverbEnabled: Boolean = false,
-    val reverbPreset: ReverbPreset = ReverbPreset.ROOM
+    val reverbPreset: ReverbPreset = ReverbPreset.ROOM,
+    val reverbWetMix: Float = ReverbPreset.ROOM.wetMix,
+    val reverbDryMix: Float = ReverbPreset.ROOM.dryMix,
+    val reverbRoomSize: Float = ReverbPreset.ROOM.roomSize,
+    val preserveFormants: Boolean = true,
+    val equalizer: EqualizerSettings = EqualizerSettings()
 )
 
 @Immutable
@@ -102,6 +108,7 @@ enum class AppAccentTheme(
 data class AppPreferences(
     val sliderThicknessDp: Float = 6f,
     val dspQualityMode: DspQualityMode = DspQualityMode.SMOOTH_LOW_END,
+    val preserveFormants: Boolean = true,
     val rememberPerTrackEffects: Boolean = false,
     val linkTempoAndPitch: Boolean = false,
     val seekStepSeconds: Int = 10,
@@ -117,6 +124,11 @@ data class AppPreferences(
     val globalPitchSemitones: Float = 0f,
     val globalReverbEnabled: Boolean = false,
     val globalReverbPreset: ReverbPreset = ReverbPreset.ROOM,
+    val globalReverbWetMix: Float = ReverbPreset.ROOM.wetMix,
+    val globalReverbDryMix: Float = ReverbPreset.ROOM.dryMix,
+    val globalReverbRoomSize: Float = ReverbPreset.ROOM.roomSize,
+    val equalizer: EqualizerSettings = EqualizerSettings(),
+    val hiddenTrackIds: Set<String> = emptySet(),
     val importedTracks: List<AudioTrackItem> = emptyList(),
     val playlists: List<PlaylistItem> = emptyList(),
     val trackPresets: Map<String, TrackDspPreset> = emptyMap()
