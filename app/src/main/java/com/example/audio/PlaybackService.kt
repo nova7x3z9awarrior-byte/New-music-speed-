@@ -153,7 +153,6 @@ class PlaybackService : MediaSessionService() {
             override fun applyPlaybackParameters(playbackParameters: PlaybackParameters): PlaybackParameters {
                 timePitchProcessor.setTempo(playbackParameters.speed)
                 timePitchProcessor.setPitchFactor(playbackParameters.pitch)
-                timePitchProcessor.resetDurationCounters()
                 return playbackParameters
             }
 
@@ -167,8 +166,8 @@ class PlaybackService : MediaSessionService() {
         }
 
         val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-            .setMinPcmBufferDurationUs(180_000)
-            .setMaxPcmBufferDurationUs(360_000)
+            .setMinPcmBufferDurationUs(260_000)
+            .setMaxPcmBufferDurationUs(480_000)
             .build()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {

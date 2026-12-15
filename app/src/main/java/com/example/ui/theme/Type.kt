@@ -8,54 +8,46 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val ChakraPetchFont = FontFamily(
-    Font(R.font.chakra_petch, FontWeight.Normal),
-    Font(R.font.chakra_petch, FontWeight.Medium),
-    Font(R.font.chakra_petch, FontWeight.SemiBold),
-    Font(R.font.chakra_petch, FontWeight.Bold)
-)
-
+// Single Regular font weight allows Android/Skia to synthesize SemiBold, Bold, and ExtraBold weights crisply
 val PlusJakartaSansFont = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal)
 )
 
 val AppTypography = Typography(
     headlineSmall = TextStyle(
-        fontFamily = ChakraPetchFont,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        letterSpacing = 0.5.sp
+        fontFamily = PlusJakartaSansFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        letterSpacing = (-0.44).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = ChakraPetchFont,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = PlusJakartaSansFont,
+        fontWeight = FontWeight.Bold,
         fontSize = 17.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = (-0.34).sp
     ),
     bodyLarge = TextStyle(
         fontFamily = PlusJakartaSansFont,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        letterSpacing = (-0.15).sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.5.sp,
+        letterSpacing = (-0.22).sp
     ),
     bodyMedium = TextStyle(
         fontFamily = PlusJakartaSansFont,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        letterSpacing = (-0.1).sp
+        letterSpacing = (-0.2).sp
     ),
     labelMedium = TextStyle(
         fontFamily = PlusJakartaSansFont,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.5.sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.5.sp,
+        letterSpacing = (-0.15).sp
     ),
     labelSmall = TextStyle(
-        fontFamily = ChakraPetchFont,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        letterSpacing = 0.3.sp
+        fontFamily = PlusJakartaSansFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.5.sp,
+        letterSpacing = (-0.15).sp
     )
 )

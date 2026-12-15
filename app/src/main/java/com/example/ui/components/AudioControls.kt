@@ -14,13 +14,14 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
@@ -39,6 +40,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -46,23 +49,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.BgBar
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.CenterTick
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.ReverbSwitchBorder
-import com.example.ui.theme.TextMuted
+import com.example.ui.theme.SurfaceIcon
+import com.example.ui.theme.TextSubtle
 import com.example.ui.theme.TrackBg
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Center-origin sleek slider matching .sleek-slider-wrap in the UI specification.
- * Supports smooth drag & tap, configurable bar thickness (3dp / 5dp / 7dp), center tick at 0.5,
- * and scale animation on thumb while dragging.
+ * Center-origin sleek slider matching .sleek-slider-wrap with white-ringed thumb dot in the Solid Dark UI.
  */
 @Composable
 fun CenterOriginSleekSlider(
@@ -116,11 +116,11 @@ fun CenterOriginSleekSlider(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val h = if (isDragging) (trackHeightDp + 1f).dp.toPx() else trackHeightDp.dp.toPx()
             val cy = size.height / 2f
-            val padX = 8.dp.toPx()
+            val padX = 9.dp.toPx()
             val trackW = (size.width - padX * 2f).coerceAtLeast(1f)
             val corner = CornerRadius(h / 2f, h / 2f)
 
-            // Background track
+            // Background track (#292E38)
             drawRoundRect(
                 color = TrackBg,
                 topLeft = Offset(padX, cy - h / 2f),
@@ -128,9 +128,9 @@ fun CenterOriginSleekSlider(
                 cornerRadius = corner
             )
 
-            // Center neutral tick (50%)
+            // Center neutral tick (50%, #525968)
             val tickW = 2.dp.toPx()
-            val tickH = 11.dp.toPx()
+            val tickH = 12.dp.toPx()
             val centerX = padX + trackW * 0.5f
             drawRoundRect(
                 color = CenterTick,
@@ -139,7 +139,7 @@ fun CenterOriginSleekSlider(
                 cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
             )
 
-            // Center-origin lime fill
+            // Center-origin accent fill
             val thumbX = padX + trackW * clamped
             val fillLeft = min(centerX, thumbX)
             val fillWidth = abs(thumbX - centerX)
@@ -152,11 +152,11 @@ fun CenterOriginSleekSlider(
                 )
             }
 
-            // Dot thumb with dark border matching --bg-main
-            val outerR = 8.dp.toPx() * thumbScale
+            // 17dp dot thumb with 2.5dp white ring
+            val outerR = 8.5.dp.toPx() * thumbScale
             val borderW = 2.5.dp.toPx()
             drawCircle(
-                color = BgMain,
+                color = Color.White,
                 radius = outerR,
                 center = Offset(thumbX, cy)
             )
@@ -170,7 +170,7 @@ fun CenterOriginSleekSlider(
 }
 
 /**
- * Audio playback seekbar matching .seekbar-wrap in the UI specification.
+ * Audio playback seekbar matching .seekbar-wrap with white-ringed thumb dot in the Solid Dark UI.
  */
 @Composable
 fun AudioSeekbar(
@@ -229,7 +229,7 @@ fun AudioSeekbar(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val h = 6.dp.toPx()
             val cy = size.height / 2f
-            val padX = 8.dp.toPx()
+            val padX = 9.dp.toPx()
             val trackW = (size.width - padX * 2f).coerceAtLeast(1f)
             val corner = CornerRadius(h / 2f, h / 2f)
 
@@ -251,10 +251,10 @@ fun AudioSeekbar(
             }
 
             val thumbX = padX + fillW
-            val outerR = 8.dp.toPx() * thumbScale
+            val outerR = 8.5.dp.toPx() * thumbScale
             val borderW = 2.5.dp.toPx()
             drawCircle(
-                color = BgBar,
+                color = Color.White,
                 radius = outerR,
                 center = Offset(thumbX, cy)
             )
@@ -268,7 +268,7 @@ fun AudioSeekbar(
 }
 
 /**
- * Custom rounded-square Reverb toggle switch matching .reverb-switch (48dp x 28dp, 9dp corner).
+ * Solid pill Reverb toggle switch matching .reverb-switch (52dp x 30dp, CircleShape, 20dp knob).
  */
 @Composable
 fun ReverbSquareSwitch(
@@ -286,11 +286,11 @@ fun ReverbSquareSwitch(
         label = "reverbBorder"
     )
     val knobColor by animateColorAsState(
-        targetValue = if (checked) BgMain else TextMuted,
+        targetValue = if (checked) BgMain else TextSubtle,
         label = "reverbKnob"
     )
     val knobOffset by animateDpAsState(
-        targetValue = if (checked) 23.dp else 5.dp,
+        targetValue = if (checked) 27.dp else 5.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "reverbKnobOffset"
     )
@@ -306,22 +306,22 @@ fun ReverbSquareSwitch(
                 indication = ripple(bounded = false, radius = 26.dp),
                 onClick = onCheckedChange
             )
-            .padding(vertical = 10.dp),
+            .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(width = 48.dp, height = 28.dp)
-                .clip(RoundedCornerShape(9.dp))
+                .size(width = 52.dp, height = 30.dp)
+                .clip(CircleShape)
                 .background(bgColor)
-                .border(2.dp, borderColor, RoundedCornerShape(9.dp)),
+                .border(2.dp, borderColor, CircleShape),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
                 modifier = Modifier
                     .offset(x = knobOffset)
-                    .size(18.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .size(20.dp)
+                    .clip(CircleShape)
                     .background(knobColor)
             )
         }
@@ -329,7 +329,8 @@ fun ReverbSquareSwitch(
 }
 
 /**
- * Sharp-rounded icon button with 48dp minimum touch target and optional press-and-hold repeat.
+ * Icon button with 48dp minimum touch target, optional solid circular inner background (.circle-btn),
+ * and optional press-and-hold repeat.
  */
 @Composable
 fun SharpIconButton(
@@ -338,23 +339,63 @@ fun SharpIconButton(
     testTagName: String,
     modifier: Modifier = Modifier,
     touchSize: Dp = 48.dp,
+    visualCircleSize: Dp? = null,
+    visualCircleColor: Color = SurfaceIcon,
     repeatOnHold: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val currentOnClick by rememberUpdatedState(onClick)
+    val clipShape = if (visualCircleSize != null) CircleShape else RoundedCornerShape(10.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isClickablePressed by interactionSource.collectIsPressedAsState()
+    var isHoldPressed by remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (isClickablePressed || isHoldPressed) 0.92f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "iconBtnPressScale"
+    )
 
     val baseModifier = modifier
         .size(touchSize)
-        .clip(RoundedCornerShape(10.dp))
+        .clip(clipShape)
         .testTag(testTagName)
         .semantics { contentDescription = contentDescriptionText }
+
+    val innerContent: @Composable () -> Unit = {
+        if (visualCircleSize != null) {
+            Box(
+                modifier = Modifier
+                    .size(visualCircleSize)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                    .clip(CircleShape)
+                    .background(visualCircleColor),
+                contentAlignment = Alignment.Center
+            ) {
+                content()
+            }
+        } else {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
+                contentAlignment = Alignment.Center
+            ) {
+                content()
+            }
+        }
+    }
 
     if (repeatOnHold) {
         Box(
             modifier = baseModifier.pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    isHoldPressed = true
                     currentOnClick()
                     val job = scope.launch {
                         delay(360L)
@@ -368,24 +409,25 @@ fun SharpIconButton(
                             val event = awaitPointerEvent()
                         } while (event.changes.any { it.pressed })
                     } finally {
+                        isHoldPressed = false
                         job.cancel()
                     }
                 }
             },
             contentAlignment = Alignment.Center
         ) {
-            content()
+            innerContent()
         }
     } else {
         Box(
             modifier = baseModifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = ripple(bounded = true, color = Color.White),
                 onClick = onClick
             ),
             contentAlignment = Alignment.Center
         ) {
-            content()
+            innerContent()
         }
     }
 }
@@ -399,14 +441,16 @@ fun TrackArtworkBox(
     iconTint: Color,
     boxSize: Dp,
     cornerRadius: Dp = 12.dp,
-    iconSize: Dp = 20.dp,
+    iconSize: Dp = 18.dp,
+    shape: Shape = RoundedCornerShape(cornerRadius),
+    backgroundColor: Color = SurfaceIcon,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .size(boxSize)
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(com.example.ui.theme.SurfaceIcon),
+            .clip(shape)
+            .background(backgroundColor),
         contentAlignment = Alignment.Center
     ) {
         MusicNoteBoxIcon(color = iconTint, size = iconSize)
@@ -423,4 +467,3 @@ fun TrackArtworkBox(
         }
     }
 }
-

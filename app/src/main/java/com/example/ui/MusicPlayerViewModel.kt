@@ -104,7 +104,7 @@ data class MusicPlayerUiState(
     val selectedGroupFilter: String? = null,
     val selectedPlaylistId: String? = null,
     val playlists: List<PlaylistItem> = emptyList(),
-    val sliderThicknessDp: Float = 5f,
+    val sliderThicknessDp: Float = 6f,
     val dspQualityMode: DspQualityMode = DspQualityMode.SMOOTH_LOW_END,
     val rememberPerTrackEffects: Boolean = false,
     val seekStepSeconds: Int = 10,
@@ -115,7 +115,7 @@ data class MusicPlayerUiState(
     val musicFilesOnly: Boolean = false,
     val minTrackDurationSec: Int = 1,
     val sortOrder: SortOrder = SortOrder.DATE_NEWEST,
-    val accentTheme: AppAccentTheme = AppAccentTheme.ELECTRIC_LIME,
+    val accentTheme: AppAccentTheme = AppAccentTheme.SOLID_ORANGE,
     val sleepTimerRemainingSec: Int = 0,
     val sleepTimerSelectedMinutes: Int = 0,
     val hasAudioPermission: Boolean = false,
@@ -1020,16 +1020,17 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         DspEngineController.updateTempoAndPitch(s.tempoPercent, s.pitchSemitones)
         DspEngineController.updateReverb(s.reverbEnabled, s.reverbPreset)
 
-        val now = System.currentTimeMillis()
-        if (immediate || now - lastParamSyncMs >= 65L) {
+        if (immediate) {
             paramSyncJob?.cancel()
-            lastParamSyncMs = now
+            lastParamSyncMs = System.currentTimeMillis()
             mediaController?.playbackParameters =
                 DspEngineController.buildPlaybackParameters(s.tempoPercent, s.pitchSemitones)
         } else {
+            // Live DSP parameters are already pushed directly via DspEngineController;
+            // debounce MediaSession PlaybackParameters IPC to avoid audio clock hitches while dragging.
             paramSyncJob?.cancel()
             paramSyncJob = viewModelScope.launch {
-                delay(70L)
+                delay(220L)
                 val latest = _uiState.value
                 lastParamSyncMs = System.currentTimeMillis()
                 mediaController?.playbackParameters =

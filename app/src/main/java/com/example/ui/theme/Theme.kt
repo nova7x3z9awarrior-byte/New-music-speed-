@@ -25,7 +25,7 @@ fun accentColorsForTheme(theme: AppAccentTheme): AppAccentColors {
 
 @Composable
 fun MusicSpeedTheme(
-    accentTheme: AppAccentTheme = AppAccentTheme.ELECTRIC_LIME,
+    accentTheme: AppAccentTheme = AppAccentTheme.SOLID_ORANGE,
     content: @Composable () -> Unit
 ) {
     val accentColors = remember(accentTheme) { accentColorsForTheme(accentTheme) }

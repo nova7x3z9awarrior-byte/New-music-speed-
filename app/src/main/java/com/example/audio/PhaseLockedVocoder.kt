@@ -133,6 +133,58 @@ internal class PhaseLockedVocoder(
         framesSinceTransient = 10
     }
 
+    /**
+     * Seeds the vocoder lookback window from recent neutral/varispeed audio so entering
+     * time-stretching mid-playback never swallows initial lookahead frames or stutters.
+     */
+    fun seedHistoryFromBypass(historyInterleaved: FloatArray, availableFrames: Int) {
+        reset()
+        val copyFrames = min(halfN, availableFrames)
+        if (copyFrames <= 0) return
+        val srcOffset = (availableFrames - copyFrames) * channels
+        val dstOffset = (halfN - copyFrames) * channels
+        System.arraycopy(historyInterleaved, srcOffset, inData, dstOffset, copyFrames * channels)
+    }
+
+    /**
+     * Minimum frames after [splitFrame] required so the very first vocoder process() call clears
+     * the initial half-window overlap pad and emits audio immediately.
+     */
+    fun minInputFramesAfterHistoryForImmediateOutput(stretchRatio: Double): Int {
+        val ratio = stretchRatio.coerceAtLeast(1.0)
+        return kotlin.math.ceil(halfN.toDouble() * ratio).toInt() + halfN + 48
+    }
+
+    /**
+     * Seeds the halfN lookback window ending at [splitFrame] and appends all remaining frames
+     * [splitFrame .. totalFrames) in one zero-gap operation.
+     */
+    fun seedFromCombinedWindow(
+        srcInterleaved: FloatArray,
+        splitFrame: Int,
+        totalFrames: Int
+    ) {
+        reset()
+        val histCount = min(halfN, splitFrame)
+        if (histCount > 0) {
+            val srcHistOffset = (splitFrame - histCount) * channels
+            val dstHistOffset = (halfN - histCount) * channels
+            System.arraycopy(srcInterleaved, srcHistOffset, inData, dstHistOffset, histCount * channels)
+        }
+        val futureCount = (totalFrames - splitFrame).coerceAtLeast(0)
+        if (futureCount > 0) {
+            ensureInCapacity(halfN + futureCount + fftSize)
+            System.arraycopy(
+                srcInterleaved,
+                splitFrame * channels,
+                inData,
+                halfN * channels,
+                futureCount * channels
+            )
+            inFrames = halfN + futureCount
+        }
+    }
+
     fun hasBufferedState(): Boolean {
         return inFrames > halfN || olaAvailableEnd > 0
     }
@@ -317,19 +369,33 @@ internal class PhaseLockedVocoder(
         }
 
         val normFlux = fluxSum / (magSum + 1e-6f)
-        val isTransient = !hasPrevFrame ||
+        val firstFrameInit = !hasPrevFrame
+        val isTransient = !firstFrameInit &&
             (normFlux > max(0.28f, 2.35f * avgFlux) && framesSinceTransient >= 4)
-        avgFlux = avgFlux * 0.88f + normFlux * 0.12f
+        avgFlux = if (firstFrameInit) normFlux else avgFlux * 0.88f + normFlux * 0.12f
 
-        if (isTransient) {
-            // Transient phase reset: preserve 100% original attack alignment across all bins
+        if (firstFrameInit) {
+            // Preserve 100% original alignment on initial frame
             System.arraycopy(specLRe, 0, outLRe, 0, hN + 1)
             System.arraycopy(specLIm, 0, outLIm, 0, hN + 1)
             if (c >= 2) {
                 System.arraycopy(specRRe, 0, outRRe, 0, hN + 1)
                 System.arraycopy(specRIm, 0, outRIm, 0, hN + 1)
             }
+        } else if (isTransient) {
             framesSinceTransient = 0
+            // Apply phase vocoder for sustained sub-bass/fundamental bins, reset only transient-surge bins
+            applyPeakLockedPhaseVocoder(hopSynth, stretchAmount, framePower)
+            for (k in minFluxBin..hN) {
+                if (power[k] >= 1.32f * prevPower[k]) {
+                    outLRe[k] = specLRe[k]
+                    outLIm[k] = specLIm[k]
+                    if (c >= 2) {
+                        outRRe[k] = specRRe[k]
+                        outRIm[k] = specRIm[k]
+                    }
+                }
+            }
         } else {
             framesSinceTransient++
             applyPeakLockedPhaseVocoder(hopSynth, stretchAmount, framePower)
@@ -409,7 +475,7 @@ internal class PhaseLockedVocoder(
         val hN = halfN
         val c = channels
         val pow = power
-        val pFloor = framePower * 1e-10f
+        val pFloor = framePower * 1e-8f
 
         // DC and Nyquist stay purely real
         outLRe[0] = specLRe[0]
@@ -476,7 +542,8 @@ internal class PhaseLockedVocoder(
                 hN - 1
             }
 
-            // Reassigned true angular frequency from derivative window X_w'
+            // Reassigned true angular frequency from derivative window X_w',
+            // stabilized against interfering polyphonic harmonics via parabolic lobe offset
             val pk = pow[p]
             val lReP = specLRe[p]
             val lImP = specLIm[p]
@@ -486,7 +553,20 @@ internal class PhaseLockedVocoder(
                 (derivLIm[p] * lReP - derivLRe[p] * lImP) +
                     (derivRIm[p] * specRRe[p] - derivRRe[p] * specRIm[p])
             }
-            val deltaOmega = (-crossIm / (pk + 1e-24f)).coerceIn(-maxFreqDev, maxFreqDev)
+            var deltaOmega = (-crossIm / (pk + 1e-24f)).coerceIn(-maxFreqDev, maxFreqDev)
+
+            if (p in 2 until (hN - 1)) {
+                val mL = mag[p - 1]
+                val mC = mag[p]
+                val mR = mag[p + 1]
+                val denom = mL - 2f * mC + mR
+                if (denom < -1e-7f) {
+                    val parabBinShift = (0.5f * (mL - mR) / denom).coerceIn(-0.6f, 0.6f)
+                    val parabOmega = parabBinShift * binOmega
+                    val bound = 0.58f * binOmega
+                    deltaOmega = deltaOmega.coerceIn(parabOmega - bound, parabOmega + bound)
+                }
+            }
             val omegaTrue = p * binOmega + deltaOmega
 
             // Track peak center +/-1 bin across vibrato/pitch-bends without losing lock
@@ -505,8 +585,8 @@ internal class PhaseLockedVocoder(
             if (p > noiseStartBin && stretchAmount > 0.05f) {
                 val edgeVal = 0.5f * (pow[basinStart] + pow[basinEnd])
                 val prom = pk / (edgeVal + 1e-24f)
-                if (prom < 2.2f) {
-                    val noiseWeight = ((2.2f - prom) / 1.2f).coerceIn(0f, 1f) * stretchAmount * 0.50f
+                if (prom < 1.85f) {
+                    val noiseWeight = ((1.85f - prom) / 0.85f).coerceIn(0f, 1f) * stretchAmount * 0.36f
                     noiseJitter = nextRandomSigned() * PI.toFloat() * noiseWeight
                 }
             }
@@ -520,16 +600,29 @@ internal class PhaseLockedVocoder(
             } else {
                 anaPhaseL
             }
-            val rotL = newSynthL - anaPhaseL
+            val rotL = wrapPhase(newSynthL - anaPhaseL)
             val cosL = cos(rotL)
             val sinL = sin(rotL)
+
+            val valleyThreshold = pk * 0.06f
 
             if (c == 1) {
                 for (k in basinStart..basinEnd) {
                     val r = specLRe[k]
                     val im = specLIm[k]
-                    outLRe[k] = r * cosL - im * sinL
-                    outLIm[k] = r * sinL + im * cosL
+                    val dist = abs(k - p)
+                    if (dist <= 2 || pow[k] >= valleyThreshold) {
+                        outLRe[k] = r * cosL - im * sinL
+                        outLIm[k] = r * sinL + im * cosL
+                    } else {
+                        // Gentle partial lock in weak valley regions avoids chorusing on dense mixes
+                        val blend = (3.5f / dist).coerceIn(0.35f, 0.85f)
+                        val rotScaled = rotL * blend
+                        val cs = cos(rotScaled)
+                        val sn = sin(rotScaled)
+                        outLRe[k] = r * cs - im * sn
+                        outLIm[k] = r * sn + im * cs
+                    }
                 }
             } else {
                 val rReP = specRRe[p]
@@ -543,29 +636,40 @@ internal class PhaseLockedVocoder(
                     anaPhaseR
                 }
 
-                // Inter-channel stereo phase coherence lock
+                // Frequency-aware inter-channel stereo phase coherence lock
                 val powL = lReP * lReP + lImP * lImP
                 val powR = rReP * rReP + rImP * rImP
+                val cohRate = if (p <= noiseStartBin) 0.22f else 0.10f
                 val newSynthR = if (min(powL, powR) > 0.04f * pk) {
                     val targetDiff = wrapPhase(anaPhaseR - anaPhaseL)
                     val curDiff = wrapPhase(rawSynthR - newSynthL)
-                    newSynthL + curDiff + 0.12f * wrapPhase(targetDiff - curDiff)
+                    newSynthL + curDiff + cohRate * wrapPhase(targetDiff - curDiff)
                 } else {
                     rawSynthR
                 }
 
-                val rotR = newSynthR - anaPhaseR
+                val rotR = wrapPhase(newSynthR - anaPhaseR)
                 val cosR = cos(rotR)
                 val sinR = sin(rotR)
 
                 for (k in basinStart..basinEnd) {
                     val lr = specLRe[k]; val li = specLIm[k]
-                    outLRe[k] = lr * cosL - li * sinL
-                    outLIm[k] = lr * sinL + li * cosL
-
                     val rr = specRRe[k]; val ri = specRIm[k]
-                    outRRe[k] = rr * cosR - ri * sinR
-                    outRIm[k] = rr * sinR + ri * cosR
+                    val dist = abs(k - p)
+                    if (dist <= 2 || pow[k] >= valleyThreshold) {
+                        outLRe[k] = lr * cosL - li * sinL
+                        outLIm[k] = lr * sinL + li * cosL
+                        outRRe[k] = rr * cosR - ri * sinR
+                        outRIm[k] = rr * sinR + ri * cosR
+                    } else {
+                        val blend = (3.5f / dist).coerceIn(0.35f, 0.85f)
+                        val csL = cos(rotL * blend); val snL = sin(rotL * blend)
+                        val csR = cos(rotR * blend); val snR = sin(rotR * blend)
+                        outLRe[k] = lr * csL - li * snL
+                        outLIm[k] = lr * snL + li * csL
+                        outRRe[k] = rr * csR - ri * snR
+                        outRIm[k] = rr * snR + ri * csR
+                    }
                 }
             }
 

@@ -85,6 +85,7 @@ enum class AppAccentTheme(
     val accentArgb: Long,
     val accentHoverArgb: Long
 ) {
+    SOLID_ORANGE("Solid Orange", 0xFFF58A2CL, 0xFFFF9A40L),
     ELECTRIC_LIME("Electric Lime", 0xFFC6F600L, 0xFFD4FF1AL),
     CYAN_PULSE("Cyan Pulse", 0xFF00E5FFL, 0xFF5CF0FFL),
     AMBER_GOLD("Amber Gold", 0xFFFFB800L, 0xFFFFCE4DL),
@@ -94,12 +95,12 @@ enum class AppAccentTheme(
 
     companion object {
         fun fromName(name: String): AppAccentTheme =
-            entries.firstOrNull { it.name == name } ?: ELECTRIC_LIME
+            entries.firstOrNull { it.name == name } ?: SOLID_ORANGE
     }
 }
 
 data class AppPreferences(
-    val sliderThicknessDp: Float = 5f,
+    val sliderThicknessDp: Float = 6f,
     val dspQualityMode: DspQualityMode = DspQualityMode.SMOOTH_LOW_END,
     val rememberPerTrackEffects: Boolean = false,
     val linkTempoAndPitch: Boolean = false,
@@ -111,7 +112,7 @@ data class AppPreferences(
     val musicFilesOnly: Boolean = false,
     val minTrackDurationSec: Int = 1,
     val sortOrder: SortOrder = SortOrder.DATE_NEWEST,
-    val accentTheme: AppAccentTheme = AppAccentTheme.ELECTRIC_LIME,
+    val accentTheme: AppAccentTheme = AppAccentTheme.SOLID_ORANGE,
     val globalTempoPercent: Float = 100f,
     val globalPitchSemitones: Float = 0f,
     val globalReverbEnabled: Boolean = false,

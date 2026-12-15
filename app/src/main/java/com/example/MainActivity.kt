@@ -17,15 +17,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,11 +75,11 @@ import com.example.ui.screens.SongOptionsBottomSheet
 import com.example.ui.screens.TrackInfoDialog
 import com.example.ui.screens.fractionToPitch
 import com.example.ui.screens.fractionToTempo
+import com.example.ui.theme.BackdropColor
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.MusicSpeedTheme
 import kotlinx.coroutines.launch
 import java.io.File
-import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -244,6 +242,7 @@ fun MusicSpeedAppRoot(
         wasExporting = state.isExporting
     }
 
+    val smoothEaseOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     val playerExpansion = remember { Animatable(0f) }
     var isPlayerExpandedState by remember { mutableStateOf(false) }
 
@@ -254,7 +253,7 @@ fun MusicSpeedAppRoot(
         scope.launch {
             playerExpansion.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                animationSpec = tween(durationMillis = 280, easing = smoothEaseOut)
             )
         }
     }
@@ -264,7 +263,7 @@ fun MusicSpeedAppRoot(
         scope.launch {
             playerExpansion.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                animationSpec = tween(durationMillis = 260, easing = smoothEaseOut)
             )
         }
     }
@@ -274,7 +273,9 @@ fun MusicSpeedAppRoot(
         playlistDialogTrack != null || createPlaylistDialogOpen ||
         exportTargetTrack != null || renameTargetTrack != null ||
         deleteTrackConfirm != null || deletePlaylistConfirm != null ||
-        isPlayerExpandedState
+        isPlayerExpandedState ||
+        state.selectedGroupFilter != null ||
+        state.selectedPlaylistId != null
 
     BackHandler(enabled = hasAnyOverlay) {
         when {
@@ -299,6 +300,8 @@ fun MusicSpeedAppRoot(
             settingsScreenOpen -> settingsScreenOpen = false
             drawerOpen -> drawerOpen = false
             isPlayerExpandedState -> closePlayerAnimated()
+            state.selectedPlaylistId != null -> viewModel.selectPlaylist(null)
+            state.selectedGroupFilter != null -> viewModel.selectGroupFilter(null)
         }
     }
 
@@ -318,31 +321,9 @@ fun MusicSpeedAppRoot(
                 val density = LocalDensity.current
                 val containerHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
                 val miniDockHeightDp = 76.dp
-                var librarySwipeDx by remember { mutableFloatStateOf(0f) }
-                var librarySwipeDy by remember { mutableFloatStateOf(0f) }
 
-                // Layer 1: Library Screen + sensitive Left-to-Right swipe to open Side Drawer
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(isPlayerExpandedState, drawerOpen, settingsScreenOpen) {
-                            if (!isPlayerExpandedState && !drawerOpen && !settingsScreenOpen) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = {
-                                        librarySwipeDx = 0f
-                                        librarySwipeDy = 0f
-                                    },
-                                    onHorizontalDrag = { _, dragAmount ->
-                                        librarySwipeDx += dragAmount
-                                        if (librarySwipeDx > 40f && abs(librarySwipeDx) > abs(librarySwipeDy) * 1.2f) {
-                                            drawerOpen = true
-                                            librarySwipeDx = 0f
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                ) {
+                // Layer 1: Library Screen (handles horizontal tab pager + left-edge/Songs drawer swipe)
+                Box(modifier = Modifier.fillMaxSize()) {
                     LibraryScreen(
                         state = state,
                         displayState = displayState,
@@ -412,18 +393,25 @@ fun MusicSpeedAppRoot(
                             onTogglePlayPause = { viewModel.togglePlayPause() },
                             onSwipeNext = { viewModel.skipToNext() },
                             onSwipePrev = { viewModel.skipToPrevious() },
-                            modifier = Modifier.align(Alignment.BottomCenter)
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .graphicsLayer {
+                                    val t = (playerExpansion.value * 2.5f).coerceIn(0f, 1f)
+                                    alpha = 1f - t
+                                    translationY = t * 18.dp.toPx()
+                                }
                         )
                     }
                 }
 
-                // Layer 2: Full Player Screen using GPU graphicsLayer translation
+                // Layer 2: Full Player Screen using GPU graphicsLayer translation & HTML opacity curve
                 if (playerExpansion.value > 0.005f || isPlayerExpandedState) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
                                 translationY = (1f - playerExpansion.value) * containerHeightPx
+                                alpha = (playerExpansion.value * 1.4f).coerceIn(0f, 1f)
                             }
                     ) {
                         FullPlayerScreen(
@@ -483,8 +471,14 @@ fun MusicSpeedAppRoot(
                 // Layer 2.5: Dedicated Full-Screen Settings Page
                 AnimatedVisibility(
                     visible = settingsScreenOpen,
-                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+                    enter = slideInHorizontally(
+                        animationSpec = tween(durationMillis = 260, easing = smoothEaseOut),
+                        initialOffsetX = { it }
+                    ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                    exit = slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 240, easing = smoothEaseOut),
+                        targetOffsetX = { it }
+                    ) + fadeOut(animationSpec = tween(durationMillis = 180))
                 ) {
                     SettingsScreen(
                         state = state,
@@ -494,7 +488,6 @@ fun MusicSpeedAppRoot(
                         onAutoDetectNewSongsChange = { viewModel.setAutoDetectNewSongs(it) },
                         onMusicFilesOnlyChange = { viewModel.setMusicFilesOnly(it) },
                         onMinTrackDurationSelected = { viewModel.setMinTrackDurationSec(it) },
-                        onSortOrderSelected = { viewModel.setSortOrder(it) },
                         onAccentThemeSelected = { viewModel.setAccentTheme(it) },
                         onThicknessSelected = { viewModel.setSliderThickness(it) },
                         onQualityModeSelected = { viewModel.setDspQualityMode(it) },
@@ -519,20 +512,26 @@ fun MusicSpeedAppRoot(
                 // Layer 3: Side Drawer Backdrop + Drawer
                 AnimatedVisibility(
                     visible = drawerOpen,
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                    enter = fadeIn(animationSpec = tween(durationMillis = 200)),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 200))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.65f))
+                            .background(BackdropColor.copy(alpha = 0.85f))
                             .clickable { drawerOpen = false }
                     )
                 }
                 AnimatedVisibility(
                     visible = drawerOpen,
-                    enter = slideInHorizontally(initialOffsetX = { -it }),
-                    exit = slideOutHorizontally(targetOffsetX = { -it })
+                    enter = slideInHorizontally(
+                        animationSpec = tween(durationMillis = 240, easing = smoothEaseOut),
+                        initialOffsetX = { -it }
+                    ),
+                    exit = slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 220, easing = smoothEaseOut),
+                        targetOffsetX = { -it }
+                    )
                 ) {
                     SideDrawerContent(
                         state = state,

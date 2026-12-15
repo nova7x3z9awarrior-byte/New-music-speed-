@@ -1,5 +1,6 @@
 package com.example.audio
 
+import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
@@ -81,6 +82,11 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         }
         if (inputAudioFormat.channelCount <= 0 || inputAudioFormat.sampleRate <= 0) {
             return AudioProcessor.AudioFormat.NOT_SET
+        }
+
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        } catch (_: Throwable) {
         }
 
         sampleRate = inputAudioFormat.sampleRate
@@ -398,26 +404,39 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                 val inputL = (delL * 0.82f + delR * 0.18f) * FIXED_GAIN + 1e-18f
                 val inputR = (delR * 0.82f + delL * 0.18f) * FIXED_GAIN + 1e-18f
 
+                val cL0 = cLBank[0]; val cL1 = cLBank[1]; val cL2 = cLBank[2]; val cL3 = cLBank[3]
+                val cL4 = cLBank[4]; val cL5 = cLBank[5]; val cL6 = cLBank[6]; val cL7 = cLBank[7]
+                val cR0 = cRBank[0]; val cR1 = cRBank[1]; val cR2 = cRBank[2]; val cR3 = cRBank[3]
+                val cR4 = cRBank[4]; val cR5 = cRBank[5]; val cR6 = cRBank[6]; val cR7 = cRBank[7]
+
                 var outL = 0f
                 var outR = 0f
 
                 for (i in 0 until 8) {
-                    val cL = cLBank[i]
+                    val cL = when (i) {
+                        0 -> cL0; 1 -> cL1; 2 -> cL2; 3 -> cL3
+                        4 -> cL4; 5 -> cL5; 6 -> cL6; else -> cL7
+                    }
                     val idxL = cIdxL[i]
                     val sL = cL[idxL]
                     val stL = sL * d2 + cStoreL[i] * d1
                     cStoreL[i] = stL
                     cL[idxL] = inputL + stL * fb
-                    cIdxL[i] = if (idxL + 1 >= cL.size) 0 else idxL + 1
+                    val nextL = idxL + 1
+                    cIdxL[i] = if (nextL >= cL.size) 0 else nextL
                     outL += sL
 
-                    val cR = cRBank[i]
+                    val cR = when (i) {
+                        0 -> cR0; 1 -> cR1; 2 -> cR2; 3 -> cR3
+                        4 -> cR4; 5 -> cR5; 6 -> cR6; else -> cR7
+                    }
                     val idxR = cIdxR[i]
                     val sR = cR[idxR]
                     val stR = sR * d2 + cStoreR[i] * d1
                     cStoreR[i] = stR
                     cR[idxR] = inputR + stR * fb
-                    cIdxR[i] = if (idxR + 1 >= cR.size) 0 else idxR + 1
+                    val nextR = idxR + 1
+                    cIdxR[i] = if (nextR >= cR.size) 0 else nextR
                     outR += sR
                 }
 
@@ -427,7 +446,8 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     val bufOutL = aL[idxL]
                     val newOutL = -outL + bufOutL
                     aL[idxL] = outL + bufOutL * 0.5f
-                    aIdxL[i] = if (idxL + 1 >= aL.size) 0 else idxL + 1
+                    val nextL = idxL + 1
+                    aIdxL[i] = if (nextL >= aL.size) 0 else nextL
                     outL = newOutL
 
                     val aR = aRBank[i]
@@ -435,7 +455,8 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     val bufOutR = aR[idxR]
                     val newOutR = -outR + bufOutR
                     aR[idxR] = outR + bufOutR * 0.5f
-                    aIdxR[i] = if (idxR + 1 >= aR.size) 0 else idxR + 1
+                    val nextR = idxR + 1
+                    aIdxR[i] = if (nextR >= aR.size) 0 else nextR
                     outR = newOutR
                 }
 
@@ -446,8 +467,10 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     1f - (f - fadeStart).toFloat() / fadeSpan
                 } else 1f
 
-                val finalL = softClip((dryL * dry + (warmL * wet1 + warmR * wet2) * wet) * tailGain)
-                val finalR = softClip((dryR * dry + (warmR * wet1 + warmL * wet2) * wet) * tailGain)
+                val rawL = (dryL * dry + (warmL * wet1 + warmR * wet2) * wet) * tailGain
+                val rawR = (dryR * dry + (warmR * wet1 + warmL * wet2) * wet) * tailGain
+                val finalL = if (abs(rawL) <= 0.95f) rawL else softClip(rawL)
+                val finalR = if (abs(rawR) <= 0.95f) rawR else softClip(rawR)
 
                 if (useFloat) {
                     floats[sIdx] = finalL
@@ -460,14 +483,9 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                     seed = seed xor (seed shl 13)
                     seed = seed xor (seed ushr 17)
                     seed = seed xor (seed shl 5)
-                    val tpdfL = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
-                    seed = seed xor (seed shl 13)
-                    seed = seed xor (seed ushr 17)
-                    seed = seed xor (seed shl 5)
-                    val tpdfR = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
-
-                    shorts[sIdx] = (finalL * 32767f + tpdfL).roundToInt().coerceIn(-32768, 32767).toShort()
-                    shorts[sIdx + 1] = (finalR * 32767f + tpdfR).roundToInt().coerceIn(-32768, 32767).toShort()
+                    val tpdf = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
+                    shorts[sIdx] = (finalL * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
+                    shorts[sIdx + 1] = (finalR * 32767f - tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
                     if (chCount > 2) {
                         val centerS = (((finalL + finalR) * 0.5f) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
                         for (extra in 2 until chCount) shorts[sIdx + extra] = centerS

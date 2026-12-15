@@ -3,11 +3,11 @@ package com.example.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -60,46 +61,56 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.example.R
 import com.example.audio.ReverbPreset
 import com.example.data.AudioTrackItem
 import com.example.data.ExportFormat
 import com.example.data.LibraryTab
 import com.example.data.PlaylistItem
 import com.example.ui.MusicPlayerUiState
+import com.example.ui.components.MusicNoteBoxIcon
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.TrackArtworkBox
+import com.example.ui.theme.ActiveSubtextOnAccent
+import com.example.ui.theme.BackdropColor
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderDrawer
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.BorderSubtle
-import com.example.ui.theme.ChakraPetchFont
 import com.example.ui.theme.DividerColor
+import com.example.ui.theme.DragHandleColor
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.PlusJakartaSansFont
-import com.example.ui.theme.SplashBg
+import com.example.ui.theme.SurfaceArtInactive
 import com.example.ui.theme.SurfaceDrawer
+import com.example.ui.theme.SurfaceDrawerItem
 import com.example.ui.theme.SurfaceIcon
 import com.example.ui.theme.SurfaceInput
 import com.example.ui.theme.SurfaceSheet
+import com.example.ui.theme.SurfaceToast
 import com.example.ui.theme.TextDim
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -107,6 +118,7 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextSubtle
 import com.example.ui.theme.ToastBorder
 import com.example.ui.theme.TrackBg
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -130,10 +142,18 @@ fun SideDrawerContent(
 
     Column(
         modifier = modifier
-            .width(270.dp)
+            .width(274.dp)
             .fillMaxHeight()
             .background(SurfaceDrawer)
-            .border(1.dp, BorderDrawer)
+            .drawBehind {
+                val stroke = 1.dp.toPx()
+                drawLine(
+                    color = BorderDrawer,
+                    start = Offset(size.width - stroke / 2f, 0f),
+                    end = Offset(size.width - stroke / 2f, size.height),
+                    strokeWidth = stroke
+                )
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
             .pointerInput(Unit) {
@@ -141,7 +161,7 @@ fun SideDrawerContent(
                     onDragStart = { dragDx = 0f },
                     onHorizontalDrag = { _, dragAmount ->
                         dragDx += dragAmount
-                        if (dragDx < -60f) {
+                        if (dragDx < -50f) {
                             onCloseDrawer()
                         }
                     }
@@ -155,28 +175,22 @@ fun SideDrawerContent(
                 .fillMaxWidth()
                 .padding(top = 6.dp, bottom = 18.dp, start = 6.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SplashBg)
-                    .border(1.dp, BorderDrawer, RoundedCornerShape(14.dp)),
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(accent.primary),
                 contentAlignment = Alignment.Center
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.app_logo),
-                    contentDescription = "Music Speed Logo",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(36.dp)
-                )
+                MusicNoteBoxIcon(color = BgMain, size = 22.dp)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Music Speed",
-                    fontFamily = ChakraPetchFont,
-                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     color = TextPrimary
                 )
@@ -190,6 +204,9 @@ fun SideDrawerContent(
                 )
             }
         }
+
+        HorizontalDivider(thickness = 1.dp, color = BorderDrawer)
+        Spacer(modifier = Modifier.height(10.dp))
 
         val inMainLibraryTab = state.activeTab == LibraryTab.SONGS ||
             state.activeTab == LibraryTab.ALBUMS ||
@@ -264,7 +281,7 @@ fun SideDrawerContent(
         )
 
         Spacer(modifier = Modifier.height(8.dp))
-        HorizontalDivider(thickness = 1.dp, color = DividerColor)
+        HorizontalDivider(thickness = 1.dp, color = BorderDrawer)
         Spacer(modifier = Modifier.height(8.dp))
 
         DrawerItem(
@@ -286,8 +303,8 @@ fun SideDrawerContent(
             },
             fontFamily = PlusJakartaSansFont,
             fontSize = 11.5.sp,
-            color = if (state.backgroundPlaybackEnabled) accent.primary.copy(alpha = 0.85f) else TextDim,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            color = if (state.backgroundPlaybackEnabled) accent.primary else TextDim,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
         )
     }
 }
@@ -297,39 +314,35 @@ private fun DrawerItem(
     label: String,
     icon: ImageVector,
     selected: Boolean = false,
-    highlightAccent: Boolean = false,
     testTagName: String? = null,
     onClick: () -> Unit
 ) {
     val accent = LocalAppAccent.current
-    val tintColor = when {
-        selected || highlightAccent -> accent.primary
-        else -> TextSecondary
-    }
+    val contentColor = if (selected) BgMain else TextSecondary
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) accent.tint else Color.Transparent)
+            .clip(CircleShape)
+            .background(if (selected) accent.primary else Color.Transparent)
             .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = tintColor,
+            tint = contentColor,
             modifier = Modifier.size(18.dp)
         )
         Text(
             text = label,
             fontFamily = PlusJakartaSansFont,
-            fontWeight = if (selected || highlightAccent) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 14.sp,
-            color = tintColor
+            color = contentColor
         )
     }
 }
@@ -354,8 +367,8 @@ fun QueueBottomSheet(
             Column {
                 Text(
                     text = "Up Next Queue",
-                    fontFamily = ChakraPetchFont,
-                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     color = TextPrimary
                 )
@@ -376,27 +389,31 @@ fun QueueBottomSheet(
                     Text(
                         text = "Clear",
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
                         color = TextMuted,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(CircleShape)
                             .testTag("clear_queue_button")
                             .clickable(onClick = onClearQueue)
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
-                Text(
-                    text = "+ Load Audio",
-                    fontFamily = PlusJakartaSansFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.5.sp,
-                    color = accent.primary,
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(CircleShape)
+                        .background(accent.primary)
                         .clickable(onClick = onLoadAudioClick)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "+ Load Audio",
+                        fontFamily = PlusJakartaSansFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = BgMain
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
@@ -409,51 +426,60 @@ fun QueueBottomSheet(
                 modifier = Modifier.padding(vertical = 20.dp)
             )
         } else {
-            LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 300.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 itemsIndexed(state.queue) { idx, track ->
                     val active = idx == state.currentQueueIndex
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) accent.tint else Color.Transparent)
+                            .clip(CircleShape)
+                            .background(if (active) accent.primary else SurfaceDrawerItem)
                             .clickable {
                                 onSelectQueueIndex(idx)
                                 onDismiss()
                             }
-                            .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = if (active) "▶" else "${idx + 1}",
-                            fontFamily = ChakraPetchFont,
+                            fontFamily = PlusJakartaSansFont,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            color = if (active) accent.primary else TextMuted,
-                            modifier = Modifier.width(24.dp)
+                            color = if (active) BgMain else TextMuted,
+                            modifier = Modifier.width(22.dp)
                         )
                         TrackArtworkBox(
                             albumArtUri = track.albumArtUri,
-                            iconTint = if (active) accent.primary else TextSubtle,
-                            boxSize = 36.dp,
-                            cornerRadius = 9.dp,
-                            iconSize = 16.dp
+                            iconTint = accent.primary,
+                            boxSize = 34.dp,
+                            shape = CircleShape,
+                            backgroundColor = if (active) BgMain else SurfaceArtInactive,
+                            iconSize = 15.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = track.title,
                                 fontFamily = PlusJakartaSansFont,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
-                                color = if (active) accent.primary else TextSecondary,
+                                color = if (active) BgMain else TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = formatTimeMs(track.durationMs),
-                                fontFamily = ChakraPetchFont,
-                                fontSize = 11.sp,
-                                color = if (active) accent.primary.copy(alpha = 0.8f) else TextMuted
+                                style = TextStyle(
+                                    fontFamily = PlusJakartaSansFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp,
+                                    color = if (active) ActiveSubtextOnAccent else TextMuted,
+                                    fontFeatureSettings = "tnum"
+                                )
                             )
                         }
                         if (idx > 0) {
@@ -466,7 +492,7 @@ fun QueueBottomSheet(
                                 Icon(
                                     imageVector = Icons.Outlined.KeyboardArrowUp,
                                     contentDescription = null,
-                                    tint = TextMuted,
+                                    tint = if (active) BgMain else TextMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -481,7 +507,7 @@ fun QueueBottomSheet(
                                 Icon(
                                     imageVector = Icons.Outlined.KeyboardArrowDown,
                                     contentDescription = null,
-                                    tint = TextMuted,
+                                    tint = if (active) BgMain else TextMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -495,7 +521,7 @@ fun QueueBottomSheet(
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = null,
-                                tint = TextSubtle,
+                                tint = if (active) BgMain else TextSubtle,
                                 modifier = Modifier.size(17.dp)
                             )
                         }
@@ -506,6 +532,9 @@ fun QueueBottomSheet(
     }
 }
 
+/**
+ * Track 3-dot bottom sheet: flush bottom-attached (#16191F) with vertical swipe-down to dismiss.
+ */
 @Composable
 fun SongOptionsBottomSheet(
     track: AudioTrackItem,
@@ -523,7 +552,7 @@ fun SongOptionsBottomSheet(
     onDismiss: () -> Unit
 ) {
     val accent = LocalAppAccent.current
-    FloatingBottomSheetContainer(onDismiss = onDismiss) {
+    BottomSheetContainer(onDismiss = onDismiss) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -531,15 +560,16 @@ fun SongOptionsBottomSheet(
             TrackArtworkBox(
                 albumArtUri = track.albumArtUri,
                 iconTint = accent.primary,
-                boxSize = 44.dp,
-                cornerRadius = 12.dp,
-                iconSize = 19.dp
+                boxSize = 42.dp,
+                shape = CircleShape,
+                backgroundColor = SurfaceIcon,
+                iconSize = 18.dp
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
                     fontFamily = PlusJakartaSansFont,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     color = TextPrimary,
                     maxLines = 1,
@@ -556,14 +586,15 @@ fun SongOptionsBottomSheet(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(thickness = 1.dp, color = DividerColor)
-        Spacer(modifier = Modifier.height(6.dp))
+        HorizontalDivider(thickness = 1.dp, color = BorderSheet)
+        Spacer(modifier = Modifier.height(8.dp))
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 310.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             SheetActionRow(label = "Play Now", icon = Icons.Outlined.PlayArrow, accent = true, onClick = onPlayNow)
             SheetActionRow(label = "Play Next", icon = Icons.Outlined.PlaylistPlay, onClick = onPlayNext)
@@ -609,10 +640,10 @@ private fun SheetActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(CircleShape)
             .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -625,7 +656,7 @@ private fun SheetActionRow(
         Text(
             text = label,
             fontFamily = PlusJakartaSansFont,
-            fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (accent) FontWeight.Bold else FontWeight.Medium,
             fontSize = 14.sp,
             color = if (accent) accentColors.primary else TextPrimary
         )
@@ -652,16 +683,16 @@ fun ExportAudioDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(18.dp))
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "Export with Effects",
-                fontFamily = ChakraPetchFont,
-                fontWeight = FontWeight.SemiBold,
+                fontFamily = PlusJakartaSansFont,
+                fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = accent.primary
             )
@@ -677,7 +708,8 @@ fun ExportAudioDialog(
             Text(
                 text = "Tempo ${tempoPercent.roundToInt()}% • Pitch ${formatPitch(pitchSemitones)}" +
                     if (reverbEnabled) " • ${reverbPreset.label}" else "",
-                fontFamily = ChakraPetchFont,
+                fontFamily = PlusJakartaSansFont,
+                fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 color = TextMuted
             )
@@ -689,7 +721,7 @@ fun ExportAudioDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
+                            .clip(CircleShape),
                         color = accent.primary,
                         trackColor = TrackBg
                     )
@@ -703,10 +735,10 @@ fun ExportAudioDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .background(SurfaceIcon)
                         .clickable(onClick = onCancelExport)
-                        .padding(vertical = 10.dp),
+                        .padding(vertical = 11.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -724,13 +756,8 @@ fun ExportAudioDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) accent.tint else SurfaceInput)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (active) accent.border else BorderSubtle,
-                                    shape = RoundedCornerShape(10.dp)
-                                )
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) accent.primary else SurfaceIcon)
                                 .clickable { selectedFormat = fmt }
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
@@ -738,9 +765,9 @@ fun ExportAudioDialog(
                             Text(
                                 text = fmt.label,
                                 fontFamily = PlusJakartaSansFont,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
-                                color = if (active) accent.primary else TextSecondary,
+                                color = if (active) BgMain else TextSecondary,
                                 maxLines = 1
                             )
                         }
@@ -756,23 +783,23 @@ fun ExportAudioDialog(
                         fontSize = 13.5.sp,
                         color = TextMuted,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(CircleShape)
                             .clickable(onClick = onDismiss)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(CircleShape)
                             .background(accent.primary)
                             .testTag("confirm_export_button")
                             .clickable { onStartExport(selectedFormat) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(horizontal = 18.dp, vertical = 9.dp)
                     ) {
                         Text(
                             text = "Export",
                             fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
                             color = BgMain
                         )
@@ -796,26 +823,26 @@ fun RenameTrackDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(18.dp))
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "Rename Audio File",
-                fontFamily = ChakraPetchFont,
-                fontWeight = FontWeight.SemiBold,
+                fontFamily = PlusJakartaSansFont,
+                fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = TextPrimary
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(CircleShape)
                     .background(SurfaceInput)
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .border(1.dp, BorderSubtle, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
                 BasicTextField(
                     value = nameInput,
@@ -840,14 +867,14 @@ fun RenameTrackDialog(
                     fontSize = 13.5.sp,
                     color = TextMuted,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CircleShape)
                         .clickable(onClick = onDismiss)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .background(accent.primary)
                         .clickable {
                             if (nameInput.isNotBlank()) {
@@ -855,12 +882,12 @@ fun RenameTrackDialog(
                                 onDismiss()
                             }
                         }
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
                 ) {
                     Text(
                         text = "Save",
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = BgMain
                     )
@@ -883,16 +910,16 @@ fun DeleteConfirmDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(18.dp))
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = title,
-                fontFamily = ChakraPetchFont,
-                fontWeight = FontWeight.SemiBold,
+                fontFamily = PlusJakartaSansFont,
+                fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = TextPrimary
             )
@@ -912,25 +939,25 @@ fun DeleteConfirmDialog(
                     fontSize = 13.5.sp,
                     color = TextMuted,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CircleShape)
                         .clickable(onClick = onDismiss)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .background(accent.primary)
                         .clickable {
                             onConfirm()
                             onDismiss()
                         }
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
                 ) {
                     Text(
                         text = confirmLabel,
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = BgMain
                     )
@@ -950,13 +977,16 @@ fun AudioRecorderBottomSheet(
     onCancel: () -> Unit
 ) {
     val accent = LocalAppAccent.current
-    BottomSheetContainer(onDismiss = {
-        if (!isRecording) onCancel()
-    }) {
+    BottomSheetContainer(
+        allowSwipeDismiss = !isRecording,
+        onDismiss = {
+            if (!isRecording) onCancel()
+        }
+    ) {
         Text(
             text = "Audio Recorder",
-            fontFamily = ChakraPetchFont,
-            fontWeight = FontWeight.SemiBold,
+            fontFamily = PlusJakartaSansFont,
+            fontWeight = FontWeight.Bold,
             fontSize = 17.sp,
             color = TextPrimary
         )
@@ -973,19 +1003,22 @@ fun AudioRecorderBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(CircleShape)
                 .background(SurfaceInput)
-                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp),
+                .border(1.dp, BorderSubtle, CircleShape)
+                .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = formatTimeSec(recordingSeconds),
-                fontFamily = ChakraPetchFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = if (isRecording) accent.primary else TextSecondary
+                style = TextStyle(
+                    fontFamily = PlusJakartaSansFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = if (isRecording) accent.primary else TextSecondary,
+                    fontFeatureSettings = "tnum"
+                )
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -998,7 +1031,7 @@ fun AudioRecorderBottomSheet(
                         modifier = Modifier
                             .width(6.dp)
                             .height(if (lit) 22.dp else 10.dp)
-                            .clip(RoundedCornerShape(3.dp))
+                            .clip(CircleShape)
                             .background(if (lit) accent.primary else TrackBg)
                     )
                 }
@@ -1014,9 +1047,9 @@ fun AudioRecorderBottomSheet(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(CircleShape)
                     .background(SurfaceIcon)
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                    .border(1.dp, BorderSubtle, CircleShape)
                     .clickable(onClick = onCancel)
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
@@ -1024,7 +1057,7 @@ fun AudioRecorderBottomSheet(
                 Text(
                     text = if (isRecording) "Discard" else "Close",
                     fontFamily = PlusJakartaSansFont,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     color = TextSecondary
                 )
@@ -1033,7 +1066,7 @@ fun AudioRecorderBottomSheet(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(CircleShape)
                     .background(accent.primary)
                     .clickable {
                         if (isRecording) onStopAndSave() else onStartRecord()
@@ -1054,7 +1087,7 @@ fun AudioRecorderBottomSheet(
                     Text(
                         text = if (isRecording) "Stop & Save" else "Record",
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = BgMain
                     )
@@ -1079,15 +1112,15 @@ fun CreateOrPickPlaylistDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(18.dp))
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp)
         ) {
             Text(
                 text = if (targetTrack != null) "Add to Playlist" else "Create Playlist",
-                fontFamily = ChakraPetchFont,
-                fontWeight = FontWeight.SemiBold,
+                fontFamily = PlusJakartaSansFont,
+                fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = TextPrimary
             )
@@ -1098,19 +1131,19 @@ fun CreateOrPickPlaylistDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(CircleShape)
                                 .clickable {
                                     onSelectPlaylist(pl)
                                     onDismiss()
                                 }
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = pl.name,
                                 fontFamily = PlusJakartaSansFont,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                                 color = TextPrimary
                             )
@@ -1130,10 +1163,10 @@ fun CreateOrPickPlaylistDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(CircleShape)
                     .background(SurfaceInput)
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .border(1.dp, BorderSubtle, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
                 if (nameInput.isEmpty()) {
                     Text(
@@ -1168,14 +1201,14 @@ fun CreateOrPickPlaylistDialog(
                     fontSize = 13.5.sp,
                     color = TextMuted,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CircleShape)
                         .clickable(onClick = onDismiss)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .background(accent.primary)
                         .clickable {
                             if (nameInput.isNotBlank()) {
@@ -1183,12 +1216,12 @@ fun CreateOrPickPlaylistDialog(
                                 onDismiss()
                             }
                         }
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
                 ) {
                     Text(
                         text = "Create",
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = BgMain
                     )
@@ -1208,16 +1241,16 @@ fun TrackInfoDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(18.dp))
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Track Info",
-                fontFamily = ChakraPetchFont,
-                fontWeight = FontWeight.SemiBold,
+                fontFamily = PlusJakartaSansFont,
+                fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = accent.primary
             )
@@ -1235,10 +1268,10 @@ fun TrackInfoDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(CircleShape)
                     .background(SurfaceIcon)
                     .clickable(onClick = onDismiss)
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 11.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1278,88 +1311,132 @@ private fun InfoLine(label: String, value: String) {
     }
 }
 
-@Composable
-private fun FloatingBottomSheetContainer(
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    val slideOffset = remember { Animatable(220f) }
-    val alphaAnim = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        slideOffset.animateTo(0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-    }
-    LaunchedEffect(Unit) {
-        alphaAnim.animateTo(1f, animationSpec = spring(stiffness = Spring.StiffnessMedium))
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f * alphaAnim.value))
-            .clickable(onClick = onDismiss),
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 14.dp)
-                .graphicsLayer {
-                    translationY = slideOffset.value
-                    alpha = alphaAnim.value
-                }
-                .clip(RoundedCornerShape(22.dp))
-                .background(SurfaceSheet)
-                .border(1.dp, BorderSubtle, RoundedCornerShape(22.dp))
-                .clickable(enabled = false) {}
-                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 16.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(TextDim)
-                    .align(Alignment.CenterHorizontally)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            content()
-        }
-    }
-}
-
+/**
+ * Flush bottom-attached sheet container (#16191F, rounded-t-[26dp]) with interactive vertical swipe-down to dismiss.
+ */
 @Composable
 private fun BottomSheetContainer(
+    allowSwipeDismiss: Boolean = true,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val sheetOffsetY = remember { Animatable(240f) }
+    val backdropAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        launch {
+            sheetOffsetY.animateTo(0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+        }
+        launch {
+            backdropAlpha.animateTo(1f, animationSpec = spring(stiffness = Spring.StiffnessMedium))
+        }
+    }
+
+    fun finishDrag() {
+        scope.launch {
+            if (allowSwipeDismiss && sheetOffsetY.value > 110f) {
+                sheetOffsetY.animateTo(600f, animationSpec = spring(stiffness = Spring.StiffnessMedium))
+                currentOnDismiss()
+            } else {
+                sheetOffsetY.animateTo(0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            }
+        }
+    }
+
+    // Also allow pulling down on the sheet when an inner scrollable child (Queue/Options list) is at the top
+    val sheetNestedScroll = remember(allowSwipeDismiss) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (allowSwipeDismiss && source == NestedScrollSource.UserInput && sheetOffsetY.value > 0f && available.y < 0f) {
+                    val consumedY = available.y.coerceAtLeast(-sheetOffsetY.value)
+                    scope.launch { sheetOffsetY.snapTo((sheetOffsetY.value + consumedY).coerceAtLeast(0f)) }
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (allowSwipeDismiss && source == NestedScrollSource.UserInput && available.y > 0f) {
+                    scope.launch { sheetOffsetY.snapTo((sheetOffsetY.value + available.y).coerceAtLeast(0f)) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (allowSwipeDismiss && sheetOffsetY.value > 0f) {
+                    if (available.y > 900f || sheetOffsetY.value > 110f) {
+                        sheetOffsetY.animateTo(600f, animationSpec = spring(stiffness = Spring.StiffnessMedium))
+                        currentOnDismiss()
+                    } else {
+                        sheetOffsetY.animateTo(0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                    }
+                    return available
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (sheetOffsetY.value > 0f) {
+                    finishDrag()
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f))
+            .background(BackdropColor.copy(alpha = 0.85f * backdropAlpha.value))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .graphicsLayer {
+                    translationY = sheetOffsetY.value.coerceAtLeast(0f)
+                }
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(SurfaceSheet)
                 .border(
                     width = 1.dp,
                     color = BorderSheet,
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+                    shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
                 )
+                .nestedScroll(sheetNestedScroll)
+                .pointerInput(allowSwipeDismiss) {
+                    if (allowSwipeDismiss) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, dragAmount ->
+                                val next = (sheetOffsetY.value + dragAmount).coerceAtLeast(0f)
+                                if (next > 0f || dragAmount > 0f) {
+                                    change.consume()
+                                    scope.launch { sheetOffsetY.snapTo(next) }
+                                }
+                            },
+                            onDragEnd = { finishDrag() },
+                            onDragCancel = { finishDrag() }
+                        )
+                    }
+                }
                 .clickable(enabled = false) {}
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp)
         ) {
             Box(
                 modifier = Modifier
                     .width(40.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(TextDim)
+                    .clip(CircleShape)
+                    .background(DragHandleColor)
                     .align(Alignment.CenterHorizontally)
             )
             Spacer(modifier = Modifier.height(14.dp))
@@ -1376,16 +1453,16 @@ fun FloatingToastBanner(
     Box(
         modifier = modifier
             .statusBarsPadding()
-            .padding(top = 58.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(SurfaceIcon)
-            .border(1.dp, ToastBorder, RoundedCornerShape(10.dp))
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .padding(top = 60.dp)
+            .clip(CircleShape)
+            .background(SurfaceToast)
+            .border(1.dp, ToastBorder, CircleShape)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Text(
             text = message,
             fontFamily = PlusJakartaSansFont,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             fontSize = 12.sp,
             color = TextPrimary,
             maxLines = 1,

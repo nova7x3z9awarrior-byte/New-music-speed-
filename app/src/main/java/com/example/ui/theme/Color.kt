@@ -3,44 +3,54 @@ package com.example.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
-val BgMain = Color(0xFF0B0E11)
-val BgBar = Color(0xFF080A0C)
-val SplashBg = Color(0xFF05080D)
-val SurfaceIcon = Color(0xFF161B21)
-val SurfaceSheet = Color(0xFF101419)
-val SurfaceMenu = Color(0xFF13171D)
-val SurfaceDrawer = Color(0xFF0E1216)
-val SurfaceInput = Color(0xFF14191F)
+val BgOuter = Color(0xFF0A0B0D)
+val BgMain = Color(0xFF111317)
+val BgBar = Color(0xFF0C0E11)
+val SplashBg = Color(0xFF131419)
 
-val DividerColor = Color(0xFF171C22)
-val DividerSubtle = Color(0xFF14181E)
-val BorderSubtle = Color(0xFF222933)
-val BorderSheet = Color(0xFF1E252D)
-val BorderDrawer = Color(0xFF1B222A)
-val ToastBorder = Color(0xFF262E38)
+val SurfaceIcon = Color(0xFF1B1E24)
+val SurfaceHover = Color(0xFF242830)
+val SurfaceArtInactive = Color(0xFF262B34)
+val SurfaceSheet = Color(0xFF16191F)
+val SurfaceMenu = Color(0xFF1B1E24)
+val SurfaceDrawer = Color(0xFF14171C)
+val SurfaceDrawerItem = Color(0xFF1F232B)
+val SurfaceInput = Color(0xFF1B1E24)
+val SurfaceToast = Color(0xFF1D2128)
 
-val TrackBg = Color(0xFF222830)
-val MiniTrackBg = Color(0xFF1C2129)
-val CenterTick = Color(0xFF46505E)
-val ReverbSwitchBorder = Color(0xFF48525E)
+val DividerColor = Color(0xFF20242B)
+val DividerSubtle = Color(0xFF262B34)
+val BorderSubtle = Color(0xFF2A2F3A)
+val BorderSheet = Color(0xFF262B34)
+val BorderDrawer = Color(0xFF242832)
+val ToastBorder = Color(0xFF2F3540)
+val DragHandleColor = Color(0xFF343A46)
+val BackdropColor = Color(0xFF07080A)
 
-val AccentLime = Color(0xFFC6F600)
-val AccentLimeHover = Color(0xFFD4FF1A)
-val AccentLimeTint = Color(0x24C6F600)
-val AccentLimeRow = Color(0x0FC6F600)
-val AccentLimeBorder = Color(0x66C6F600)
+val TrackBg = Color(0xFF292E38)
+val MiniTrackBg = Color(0xFF242830)
+val CenterTick = Color(0xFF525968)
+val ReverbSwitchBorder = Color(0xFF3A404D)
 
-val TextPrimary = Color(0xFFF1F5F9)
+val AccentOrange = Color(0xFFF58A2C)
+val AccentOrangeHover = Color(0xFFFF9A40)
+val AccentOrangeTint = Color(0x24F58A2C)
+val AccentOrangeRow = Color(0x14F58A2C)
+val AccentOrangeBorder = Color(0x66F58A2C)
+
+val TextPrimary = Color(0xFFFFFFFF)
 val TextSecondary = Color(0xFFE5E7EB)
-val TextMuted = Color(0xFF8A94A0)
+val TextLightGray = Color(0xFFD1D5DB)
+val TextMuted = Color(0xFF8F96A3)
 val TextSubtle = Color(0xFF9CA3AF)
-val TextDim = Color(0xFF6B7280)
+val TextDim = Color(0xFF727987)
+val ActiveSubtextOnAccent = Color(0xFF2B1F14)
 
 @Immutable
 data class AppAccentColors(
-    val primary: Color = AccentLime,
-    val hover: Color = AccentLimeHover,
-    val tint: Color = AccentLimeTint,
-    val row: Color = AccentLimeRow,
-    val border: Color = AccentLimeBorder
+    val primary: Color = AccentOrange,
+    val hover: Color = AccentOrangeHover,
+    val tint: Color = AccentOrangeTint,
+    val row: Color = AccentOrangeRow,
+    val border: Color = AccentOrangeBorder
 )

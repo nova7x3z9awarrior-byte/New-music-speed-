@@ -332,5 +332,95 @@ class DspAudioProcessorTest {
         assertTrue("Expected ~330Hz when slowing to 65%, got $slowFreq Hz", slowFreq in 320.0..340.0)
         assertTrue("Expected stereo phase coherence (L-R drift < 0.01), got $stereoDriftRms", stereoDriftRms < 0.01)
     }
+
+    @Test
+    fun reverbWithMidStreamPitchAndTempoSweep_doesNotStallOrDropFrames() {
+        val sampleRate = 44100
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val timePitch = NaturalTimePitchAudioProcessor()
+        val reverb = FreeverbAudioProcessor()
+
+        timePitch.configure(format)
+        timePitch.flush()
+        reverb.configure(format)
+        reverb.flush()
+
+        reverb.setReverb(enabled = true, preset = ReverbPreset.HALL)
+        timePitch.setQualityMode(DspQualityMode.SMOOTH_LOW_END)
+        timePitch.setTempo(1.0f)
+        timePitch.setPitchSemitones(0.0f)
+
+        val chunkFrames = 2048
+        val totalChunks = 30 // ~1.4s total audio
+        val allReverbOut = mutableListOf<Short>()
+
+        for (c in 0 until totalChunks) {
+            // Mid-stream transitions with Reverb ON:
+            // chunks 0..5: neutral bypass (100% / 0st)
+            // chunks 6..13: pitch -3.5st at 100% tempo (tests bypassHistory seeding!)
+            // chunks 14..21: pitch +2.5st & tempo 85%
+            // chunks 22..29: back to neutral 100% / 0st
+            when (c) {
+                6 -> {
+                    timePitch.setPitchSemitones(-3.5f)
+                }
+                14 -> {
+                    timePitch.setTempo(0.85f)
+                    timePitch.setPitchSemitones(2.5f)
+                }
+                22 -> {
+                    timePitch.setTempo(1.0f)
+                    timePitch.setPitchSemitones(0.0f)
+                }
+            }
+
+            val input = generateStereoSinePcm16(sampleRate, chunkFrames, freqHz = 330.0)
+            timePitch.queueInput(input)
+            val stretched = drainProcessor(timePitch)
+
+            // Every chunk after initial pre-fill should emit audio continuously without stalls
+            if (c >= 2) {
+                assertTrue("Expected continuous frames at chunk $c with reverb+pitch change", stretched.isNotEmpty())
+            }
+
+            if (stretched.isNotEmpty()) {
+                val pcmOut = ByteBuffer.allocateDirect(stretched.size * 2).order(ByteOrder.nativeOrder())
+                for (s in stretched) pcmOut.putShort(s)
+                pcmOut.flip()
+                reverb.queueInput(pcmOut)
+                allReverbOut.addAll(drainProcessor(reverb))
+            }
+        }
+
+        timePitch.queueEndOfStream()
+        val tail = drainProcessor(timePitch)
+        if (tail.isNotEmpty()) {
+            val pcmTail = ByteBuffer.allocateDirect(tail.size * 2).order(ByteOrder.nativeOrder())
+            for (s in tail) pcmTail.putShort(s)
+            pcmTail.flip()
+            reverb.queueInput(pcmTail)
+            allReverbOut.addAll(drainProcessor(reverb))
+        }
+        reverb.queueEndOfStream()
+        allReverbOut.addAll(drainProcessor(reverb))
+
+        val totalFrames = allReverbOut.size / 2
+        assertTrue("Expected full continuous output frames with reverb + sweep, got $totalFrames", totalFrames > sampleRate)
+
+        // Ensure no silent dropout chunk (>= 512 consecutive near-zero frames) in steady state
+        var zeroRun = 0
+        var maxZeroRun = 0
+        for (f in 2048 until totalFrames - 2048) {
+            val amp = abs(allReverbOut[f * 2].toInt())
+            if (amp < 15) {
+                zeroRun++
+                if (zeroRun > maxZeroRun) maxZeroRun = zeroRun
+            } else {
+                zeroRun = 0
+            }
+        }
+        assertTrue("Detected silent stall run of $maxZeroRun frames during Reverb + Pitch/Tempo change", maxZeroRun < 512)
+    }
 }
+
 

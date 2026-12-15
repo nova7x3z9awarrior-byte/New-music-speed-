@@ -73,8 +73,15 @@ class AppSettingsRepository(private val context: Context) {
             fileTracks
         }
 
+        val rawThickness = prefs[Keys.SLIDER_THICKNESS] ?: 6f
+        val normalizedThickness = when (rawThickness) {
+            5f -> 6f
+            7f -> 8f
+            else -> rawThickness
+        }
+
         AppPreferences(
-            sliderThicknessDp = prefs[Keys.SLIDER_THICKNESS] ?: 5f,
+            sliderThicknessDp = normalizedThickness,
             dspQualityMode = DspQualityMode.fromName(prefs[Keys.DSP_QUALITY_MODE] ?: ""),
             rememberPerTrackEffects = prefs[Keys.REMEMBER_PER_TRACK] ?: false,
             linkTempoAndPitch = prefs[Keys.LINK_TEMPO_PITCH] ?: false,

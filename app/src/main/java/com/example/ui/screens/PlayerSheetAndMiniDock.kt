@@ -1,10 +1,16 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,15 +26,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -56,7 +60,6 @@ import com.example.ui.MusicPlayerUiState
 import com.example.ui.components.AudioSeekbar
 import com.example.ui.components.CenterOriginSleekSlider
 import com.example.ui.components.DiamondMoreIcon
-import com.example.ui.components.DocumentNextIcon
 import com.example.ui.components.QueueSortIcon
 import com.example.ui.components.ResetCircleIcon
 import com.example.ui.components.ReverbSquareSwitch
@@ -73,16 +76,20 @@ import com.example.ui.components.TransportPrevIcon
 import com.example.ui.components.TransportRepeatIcon
 import com.example.ui.components.TransportRewindIcon
 import com.example.ui.components.TransportShuffleIcon
+import com.example.ui.components.TransportShuffleOffIcon
 import com.example.ui.theme.BgBar
 import com.example.ui.theme.BgMain
+import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.BorderSubtle
-import com.example.ui.theme.ChakraPetchFont
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.MiniTrackBg
 import com.example.ui.theme.PlusJakartaSansFont
+import com.example.ui.theme.SurfaceHover
 import com.example.ui.theme.SurfaceIcon
 import com.example.ui.theme.SurfaceMenu
+import com.example.ui.theme.TextLightGray
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextSubtle
@@ -92,7 +99,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Persistent Mini-Player Dock with interactive drag-up-to-expand and horizontal swipe to skip track.
+ * Persistent Mini-Player Dock matching Solid Dark UI with drag-up-to-expand and horizontal swipe to skip track.
  */
 @Composable
 fun MiniPlayerDock(
@@ -173,7 +180,7 @@ fun MiniPlayerDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -185,7 +192,8 @@ fun MiniPlayerDock(
                     albumArtUri = state.currentTrack?.albumArtUri,
                     iconTint = accent.primary,
                     boxSize = 40.dp,
-                    cornerRadius = 12.dp,
+                    shape = CircleShape,
+                    backgroundColor = SurfaceIcon,
                     iconSize = 18.dp
                 )
 
@@ -195,38 +203,63 @@ fun MiniPlayerDock(
                     Text(
                         text = title,
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
+                        letterSpacing = (-0.2).sp,
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = metaText,
-                        fontFamily = ChakraPetchFont,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 11.sp,
-                        color = accent.primary,
+                        style = TextStyle(
+                            fontFamily = PlusJakartaSansFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.5.sp,
+                            color = accent.primary,
+                            fontFeatureSettings = "tnum"
+                        ),
                         maxLines = 1
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
+            val miniPlayInteraction = remember { MutableInteractionSource() }
+            val miniPlayPressed by miniPlayInteraction.collectIsPressedAsState()
+            val miniPlayScale by animateFloatAsState(
+                targetValue = if (miniPlayPressed) 0.92f else 1f,
+                animationSpec = spring(stiffness = Spring.StiffnessHigh),
+                label = "miniPlayScale"
+            )
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.primary)
+                    .size(48.dp)
                     .testTag("mini_play_button")
-                    .clickable(onClick = onTogglePlayPause),
+                    .clickable(
+                        interactionSource = miniPlayInteraction,
+                        indication = null,
+                        onClick = onTogglePlayPause
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                if (state.isPlaying) {
-                    TransportPauseIcon(color = BgMain, size = 20.dp)
-                } else {
-                    TransportPlayIcon(color = BgMain, size = 20.dp)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer {
+                            scaleX = miniPlayScale
+                            scaleY = miniPlayScale
+                        }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (state.isPlaying) {
+                        TransportPauseIcon(color = BgMain, size = 18.dp)
+                    } else {
+                        TransportPlayIcon(color = BgMain, size = 18.dp)
+                    }
                 }
             }
         }
@@ -244,20 +277,20 @@ private fun MiniProgressStrip(progressFlow: StateFlow<PlaybackProgress>) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(2.5.dp)
+            .height(3.dp)
             .background(MiniTrackBg)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(frac)
-                .height(2.5.dp)
+                .height(3.dp)
                 .background(accent.primary)
         )
     }
 }
 
 /**
- * Full-Screen Player View matching the exact layout, controls, and gestures.
+ * Flat, Zero-Card Full-Screen Player matching the Solid Dark HTML design 100%.
  */
 @Composable
 fun FullPlayerScreen(
@@ -328,7 +361,7 @@ fun FullPlayerScreen(
                         }
                     )
                 }
-                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -340,18 +373,20 @@ fun FullPlayerScreen(
                     onClick = onCollapseClick,
                     contentDescriptionText = "Back to Library",
                     testTagName = "collapse_player_button",
-                    touchSize = 48.dp
+                    touchSize = 48.dp,
+                    visualCircleSize = 40.dp
                 ) {
-                    SharpChevronDownIcon(color = TextSecondary, size = 19.dp)
+                    SharpChevronDownIcon(color = TextSecondary, size = 18.dp)
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 TrackArtworkBox(
                     albumArtUri = state.currentTrack?.albumArtUri,
                     iconTint = accent.primary,
                     boxSize = 40.dp,
-                    cornerRadius = 12.dp,
+                    shape = CircleShape,
+                    backgroundColor = SurfaceIcon,
                     iconSize = 19.dp,
                     modifier = Modifier
                         .testTag("player_quick_load_button")
@@ -364,8 +399,9 @@ fun FullPlayerScreen(
                     Text(
                         text = state.currentTrack?.title ?: "No track selected",
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
+                        letterSpacing = (-0.24).sp,
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -374,6 +410,7 @@ fun FullPlayerScreen(
                         Text(
                             text = "Custom Audio Loaded",
                             fontFamily = PlusJakartaSansFont,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp,
                             color = accent.primary,
                             maxLines = 1
@@ -381,32 +418,28 @@ fun FullPlayerScreen(
                     } else if (state.sleepTimerRemainingSec > 0) {
                         Text(
                             text = "Sleep ${formatTimeSec(state.sleepTimerRemainingSec)}",
-                            fontFamily = ChakraPetchFont,
+                            fontFamily = PlusJakartaSansFont,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp,
                             color = accent.primary,
                             maxLines = 1
-                        )
-                    } else if (state.currentTrack != null) {
-                        Text(
-                            text = state.currentTrack.artist,
-                            fontFamily = PlusJakartaSansFont,
-                            fontSize = 11.sp,
-                            color = TextSubtle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 SharpIconButton(
                     onClick = onOpenQueueSheet,
                     contentDescriptionText = "Playlist Queue",
                     testTagName = "header_queue_button",
-                    touchSize = 48.dp
+                    touchSize = 48.dp,
+                    visualCircleSize = 40.dp
                 ) {
-                    QueueSortIcon(color = TextSecondary, size = 19.dp)
+                    QueueSortIcon(color = TextSecondary, size = 17.dp)
                 }
 
                 Box {
@@ -414,26 +447,29 @@ fun FullPlayerScreen(
                         onClick = { topMenuExpanded = true },
                         contentDescriptionText = "Player Options",
                         testTagName = "player_menu_button",
-                        touchSize = 48.dp
+                        touchSize = 48.dp,
+                        visualCircleSize = 40.dp
                     ) {
-                        DiamondMoreIcon(color = TextSecondary, size = 20.dp)
+                        DiamondMoreIcon(color = TextSecondary, size = 18.dp)
                     }
 
                     DropdownMenu(
                         expanded = topMenuExpanded,
                         onDismissRequest = { topMenuExpanded = false },
-                        modifier = Modifier
-                            .background(SurfaceMenu)
-                            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = SurfaceMenu,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        border = BorderStroke(1.dp, BorderSubtle)
                     ) {
                         DropdownMenuItem(
                             text = {
                                 Text(
                                     text = "Load MP3 / WAV",
                                     fontFamily = PlusJakartaSansFont,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = TextSecondary
+                                    color = TextPrimary
                                 )
                             },
                             onClick = {
@@ -447,8 +483,8 @@ fun FullPlayerScreen(
                                     Text(
                                         text = "Export with Effects",
                                         fontFamily = PlusJakartaSansFont,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = accent.primary
                                     )
                                 },
@@ -463,9 +499,9 @@ fun FullPlayerScreen(
                                 Text(
                                     text = if (state.linkTempoAndPitch) "Unlink Tempo & Pitch" else "Link Tempo & Pitch",
                                     fontFamily = PlusJakartaSansFont,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (state.linkTempoAndPitch) accent.primary else TextSecondary
+                                    color = if (state.linkTempoAndPitch) accent.primary else TextPrimary
                                 )
                             },
                             onClick = {
@@ -478,9 +514,9 @@ fun FullPlayerScreen(
                                 Text(
                                     text = "Reset All",
                                     fontFamily = PlusJakartaSansFont,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = TextSecondary
+                                    color = TextPrimary
                                 )
                             },
                             onClick = {
@@ -493,8 +529,8 @@ fun FullPlayerScreen(
                                 Text(
                                     text = "Settings",
                                     fontFamily = PlusJakartaSansFont,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = accent.primary
                                 )
                             },
@@ -503,29 +539,24 @@ fun FullPlayerScreen(
                                 onOpenSettingsSheet()
                             }
                         )
-                        HorizontalDivider(thickness = 1.dp, color = DividerColor)
+                        HorizontalDivider(thickness = 1.dp, color = BorderSheet)
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Text(
                                 text = "BAR THICKNESS",
                                 fontFamily = PlusJakartaSansFont,
-                                fontSize = 10.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = TextSubtle
+                                color = TextMuted
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(3f, 5f, 7f).forEach { thick ->
+                                listOf(3f, 6f, 8f).forEach { thick ->
                                     val active = state.sliderThicknessDp == thick
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (active) accent.tint else Color.White.copy(alpha = 0.05f))
-                                            .border(
-                                                width = if (active) 1.dp else 0.dp,
-                                                color = if (active) accent.border else Color.Transparent,
-                                                shape = RoundedCornerShape(6.dp)
-                                            )
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (active) accent.primary else SurfaceHover)
                                             .clickable {
                                                 onThicknessSelected(thick)
                                                 topMenuExpanded = false
@@ -537,8 +568,8 @@ fun FullPlayerScreen(
                                             text = "${thick.toInt()}px",
                                             fontFamily = PlusJakartaSansFont,
                                             fontSize = 12.sp,
-                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (active) accent.primary else TextSecondary
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (active) BgMain else TextLightGray
                                         )
                                     }
                                 }
@@ -550,7 +581,7 @@ fun FullPlayerScreen(
         }
         HorizontalDivider(thickness = 1.dp, color = DividerColor)
 
-        // Flat Controls Stack (Tempo, Pitch, Link Toggle, Reverb)
+        // Flat Controls Stack (Tempo, Pitch, Reverb — ZERO CARDS)
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -560,15 +591,19 @@ fun FullPlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .padding(top = 14.dp, bottom = 14.dp)
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp)
+                ) {
                     Text(
                         text = "Tempo",
-                        fontFamily = ChakraPetchFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = PlusJakartaSansFont,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
-                        letterSpacing = 0.4.sp,
+                        letterSpacing = (-0.34).sp,
                         color = TextPrimary,
                         modifier = Modifier.align(Alignment.CenterStart)
                     )
@@ -576,9 +611,10 @@ fun FullPlayerScreen(
                     Text(
                         text = "${state.tempoPercent.roundToInt()}%",
                         style = TextStyle(
-                            fontFamily = ChakraPetchFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
+                            fontFamily = PlusJakartaSansFont,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 24.sp,
+                            letterSpacing = (-0.48).sp,
                             color = accent.primary,
                             fontFeatureSettings = "tnum"
                         ),
@@ -587,7 +623,7 @@ fun FullPlayerScreen(
                             .clip(RoundedCornerShape(8.dp))
                             .testTag("tempo_value_button")
                             .clickable(onClick = onTempoReset)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 10.dp, vertical = 2.dp)
                     )
 
                     SharpIconButton(
@@ -595,27 +631,31 @@ fun FullPlayerScreen(
                         contentDescriptionText = "Reset Tempo to 100%",
                         testTagName = "tempo_reset_button",
                         touchSize = 48.dp,
+                        visualCircleSize = 32.dp,
                         modifier = Modifier.align(Alignment.CenterEnd)
                     ) {
-                        ResetCircleIcon(color = TextSecondary, size = 17.dp)
+                        ResetCircleIcon(color = TextLightGray, size = 15.dp)
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     SharpIconButton(
                         onClick = { onTempoStep(-1f) },
                         contentDescriptionText = "Decrease Tempo",
                         testTagName = "tempo_minus_button",
                         touchSize = 48.dp,
+                        visualCircleSize = 32.dp,
                         repeatOnHold = true
                     ) {
-                        SharpMinusIcon(color = TextSecondary, size = 16.dp)
+                        SharpMinusIcon(color = TextSecondary, size = 14.dp)
                     }
 
                     CenterOriginSleekSlider(
@@ -632,9 +672,10 @@ fun FullPlayerScreen(
                         contentDescriptionText = "Increase Tempo",
                         testTagName = "tempo_plus_button",
                         touchSize = 48.dp,
+                        visualCircleSize = 32.dp,
                         repeatOnHold = true
                     ) {
-                        SharpPlusIcon(color = TextSecondary, size = 16.dp)
+                        SharpPlusIcon(color = TextSecondary, size = 14.dp)
                     }
                 }
             }
@@ -644,43 +685,30 @@ fun FullPlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .padding(top = 14.dp, bottom = 14.dp)
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp)
+                ) {
+                    Text(
+                        text = "Pitch",
+                        fontFamily = PlusJakartaSansFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        letterSpacing = (-0.34).sp,
+                        color = TextPrimary,
                         modifier = Modifier.align(Alignment.CenterStart)
-                    ) {
-                        Text(
-                            text = "Pitch",
-                            fontFamily = ChakraPetchFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 17.sp,
-                            letterSpacing = 0.4.sp,
-                            color = TextPrimary
-                        )
-                        SharpIconButton(
-                            onClick = onToggleLinkTempoPitch,
-                            contentDescriptionText = if (state.linkTempoAndPitch) "Unlink Tempo and Pitch" else "Link Tempo and Pitch",
-                            testTagName = "link_tempo_pitch_button",
-                            touchSize = 48.dp
-                        ) {
-                            Icon(
-                                imageVector = if (state.linkTempoAndPitch) Icons.Outlined.Link else Icons.Outlined.LinkOff,
-                                contentDescription = null,
-                                tint = if (state.linkTempoAndPitch) accent.primary else TextSubtle.copy(alpha = 0.65f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
+                    )
 
                     Text(
                         text = formatPitch(state.pitchSemitones),
                         style = TextStyle(
-                            fontFamily = ChakraPetchFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
+                            fontFamily = PlusJakartaSansFont,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 24.sp,
+                            letterSpacing = (-0.48).sp,
                             color = accent.primary,
                             fontFeatureSettings = "tnum"
                         ),
@@ -689,7 +717,7 @@ fun FullPlayerScreen(
                             .clip(RoundedCornerShape(8.dp))
                             .testTag("pitch_value_button")
                             .clickable(onClick = onPitchReset)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 10.dp, vertical = 2.dp)
                     )
 
                     SharpIconButton(
@@ -697,27 +725,31 @@ fun FullPlayerScreen(
                         contentDescriptionText = "Reset Pitch to 0.00",
                         testTagName = "pitch_reset_button",
                         touchSize = 48.dp,
+                        visualCircleSize = 32.dp,
                         modifier = Modifier.align(Alignment.CenterEnd)
                     ) {
-                        ResetCircleIcon(color = TextSecondary, size = 17.dp)
+                        ResetCircleIcon(color = TextLightGray, size = 15.dp)
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     SharpIconButton(
                         onClick = { onPitchStep(-1) },
                         contentDescriptionText = "Decrease Pitch",
                         testTagName = "pitch_minus_button",
                         touchSize = 48.dp,
+                        visualCircleSize = 32.dp,
                         repeatOnHold = true
                     ) {
-                        SharpMinusIcon(color = TextSecondary, size = 16.dp)
+                        SharpMinusIcon(color = TextSecondary, size = 14.dp)
                     }
 
                     CenterOriginSleekSlider(
@@ -734,9 +766,10 @@ fun FullPlayerScreen(
                         contentDescriptionText = "Increase Pitch",
                         testTagName = "pitch_plus_button",
                         touchSize = 48.dp,
+                        visualCircleSize = 32.dp,
                         repeatOnHold = true
                     ) {
-                        SharpPlusIcon(color = TextSecondary, size = 16.dp)
+                        SharpPlusIcon(color = TextSecondary, size = 14.dp)
                     }
                 }
             }
@@ -746,7 +779,7 @@ fun FullPlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -756,46 +789,55 @@ fun FullPlayerScreen(
                     Box {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .testTag("reverb_preset_button")
                                 .clickable { reverbPopoverExpanded = true }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                                .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = "Reverb",
-                                fontFamily = ChakraPetchFont,
-                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = PlusJakartaSansFont,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp,
-                                letterSpacing = 0.4.sp,
+                                letterSpacing = (-0.34).sp,
                                 color = TextPrimary
                             )
                             if (state.reverbEnabled) {
-                                Text(
-                                    text = state.reverbPreset.label,
-                                    fontFamily = PlusJakartaSansFont,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp,
-                                    color = accent.primary
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(accent.primary)
+                                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = state.reverbPreset.label,
+                                        fontFamily = PlusJakartaSansFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = BgMain
+                                    )
+                                }
                             }
-                            SharpChevronDownIcon(color = TextSubtle, size = 15.dp)
+                            SharpChevronDownIcon(color = TextMuted, size = 14.dp)
                         }
 
                         DropdownMenu(
                             expanded = reverbPopoverExpanded,
                             onDismissRequest = { reverbPopoverExpanded = false },
-                            modifier = Modifier
-                                .background(SurfaceMenu)
-                                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = SurfaceMenu,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                            border = BorderStroke(1.dp, BorderSubtle)
                         ) {
                             Text(
                                 text = "REVERB SPACE",
                                 fontFamily = PlusJakartaSansFont,
-                                fontSize = 10.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = TextSubtle,
+                                color = TextMuted,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                             )
                             ReverbPreset.entries.forEach { preset ->
@@ -809,14 +851,15 @@ fun FullPlayerScreen(
                                             Text(
                                                 text = preset.label,
                                                 fontFamily = PlusJakartaSansFont,
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 13.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                fontSize = 13.sp,
                                                 color = if (selected) accent.primary else TextSecondary
                                             )
                                             if (selected) {
                                                 Text(
                                                     text = "✓",
-                                                    fontSize = 13.5.sp,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
                                                     color = accent.primary
                                                 )
                                             }
@@ -833,7 +876,7 @@ fun FullPlayerScreen(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         ReverbSquareSwitch(
                             checked = state.reverbEnabled,
@@ -844,9 +887,10 @@ fun FullPlayerScreen(
                             onClick = onResetReverb,
                             contentDescriptionText = "Reset Reverb",
                             testTagName = "reverb_reset_button",
-                            touchSize = 48.dp
+                            touchSize = 48.dp,
+                            visualCircleSize = 32.dp
                         ) {
-                            ResetCircleIcon(color = TextSecondary, size = 17.dp)
+                            ResetCircleIcon(color = TextLightGray, size = 15.dp)
                         }
                     }
                 }
@@ -854,7 +898,7 @@ fun FullPlayerScreen(
             HorizontalDivider(thickness = 1.dp, color = DividerColor)
         }
 
-        // Bottom Playback & Transport Footer
+        // Bottom Playback & Transport Footer (Solid Dark #0C0E11)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -888,7 +932,7 @@ fun FullPlayerScreen(
                             touchSize = 48.dp
                         ) {
                             TransportRepeatIcon(
-                                color = if (state.repeatMode != RepeatModeState.OFF) accent.primary else TextSecondary,
+                                color = if (state.repeatMode != RepeatModeState.OFF) accent.primary else TextLightGray,
                                 size = 20.dp
                             )
                         }
@@ -896,9 +940,9 @@ fun FullPlayerScreen(
                             Box(
                                 modifier = Modifier
                                     .offset(x = (-4).dp, y = 4.dp)
-                                    .clip(RoundedCornerShape(4.dp))
+                                    .clip(CircleShape)
                                     .background(accent.primary)
-                                    .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                    .padding(horizontal = 4.5.dp, vertical = 0.5.dp)
                             ) {
                                 Text(
                                     text = "1",
@@ -929,13 +973,28 @@ fun FullPlayerScreen(
                         TransportRewindIcon(color = TextSecondary, size = 21.dp)
                     }
 
+                    val playBtnInteraction = remember { MutableInteractionSource() }
+                    val playBtnPressed by playBtnInteraction.collectIsPressedAsState()
+                    val playBtnScale by animateFloatAsState(
+                        targetValue = if (playBtnPressed) 0.93f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+                        label = "playerPlayBtnScale"
+                    )
                     Box(
                         modifier = Modifier
                             .size(60.dp)
+                            .graphicsLayer {
+                                scaleX = playBtnScale
+                                scaleY = playBtnScale
+                            }
                             .clip(RoundedCornerShape(16.dp))
                             .background(accent.primary)
                             .testTag("play_pause_button")
-                            .clickable(onClick = onTogglePlayPause),
+                            .clickable(
+                                interactionSource = playBtnInteraction,
+                                indication = null,
+                                onClick = onTogglePlayPause
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         if (state.isPlaying) {
@@ -969,35 +1028,43 @@ fun FullPlayerScreen(
                         testTagName = "shuffle_button",
                         touchSize = 48.dp
                     ) {
-                        TransportShuffleIcon(
-                            color = if (state.shuffleEnabled) accent.primary else TextSecondary,
-                            size = 19.dp
-                        )
+                        if (state.shuffleEnabled) {
+                            TransportShuffleIcon(color = accent.primary, size = 20.dp)
+                        } else {
+                            TransportShuffleOffIcon(color = TextLightGray, size = 20.dp)
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                // Centered Playing Next Pill (#1B1E24 + orange dot)
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(CircleShape)
+                            .background(SurfaceIcon)
                             .testTag("playing_next_button")
                             .clickable(onClick = onOpenQueueSheet)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DocumentNextIcon(color = accent.primary, size = 15.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(accent.primary)
+                        )
                         Text(
                             text = "Next: ${state.nextTrack?.title ?: "None"}",
                             fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.5.sp,
-                            color = accent.hover,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1029,9 +1096,10 @@ private fun PlayerSeekbarSection(
         Text(
             text = formatTimeMs(displayedPositionMs),
             style = TextStyle(
-                fontFamily = ChakraPetchFont,
-                fontSize = 14.sp,
-                color = TextSecondary,
+                fontFamily = PlusJakartaSansFont,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = TextLightGray,
                 fontFeatureSettings = "tnum"
             ),
             textAlign = TextAlign.Start,
@@ -1054,9 +1122,10 @@ private fun PlayerSeekbarSection(
         Text(
             text = formatTimeMs(progress.durationMs),
             style = TextStyle(
-                fontFamily = ChakraPetchFont,
-                fontSize = 14.sp,
-                color = TextSecondary,
+                fontFamily = PlusJakartaSansFont,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = TextLightGray,
                 fontFeatureSettings = "tnum"
             ),
             textAlign = TextAlign.End,

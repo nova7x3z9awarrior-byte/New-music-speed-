@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,11 +31,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -47,25 +47,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.DspQualityMode
 import com.example.data.AppAccentTheme
-import com.example.data.SortOrder
 import com.example.ui.MusicPlayerUiState
 import com.example.ui.components.SharpIconButton
-import com.example.ui.theme.BgBar
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.BorderSubtle
-import com.example.ui.theme.ChakraPetchFont
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.DividerSubtle
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.PlusJakartaSansFont
 import com.example.ui.theme.ReverbSwitchBorder
+import com.example.ui.theme.SurfaceHover
 import com.example.ui.theme.SurfaceIcon
-import com.example.ui.theme.SurfaceInput
 import com.example.ui.theme.SurfaceSheet
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.TextSubtle
 import com.example.ui.theme.TrackBg
 
 @Composable
@@ -77,7 +75,6 @@ fun SettingsScreen(
     onAutoDetectNewSongsChange: (Boolean) -> Unit,
     onMusicFilesOnlyChange: (Boolean) -> Unit,
     onMinTrackDurationSelected: (Int) -> Unit,
-    onSortOrderSelected: (SortOrder) -> Unit,
     onAccentThemeSelected: (AppAccentTheme) -> Unit,
     onThicknessSelected: (Float) -> Unit,
     onQualityModeSelected: (DspQualityMode) -> Unit,
@@ -104,29 +101,31 @@ fun SettingsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(BgBar)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .background(BgMain)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SharpIconButton(
                 onClick = onBack,
                 contentDescriptionText = "Back from Settings",
                 testTagName = "settings_back_button",
-                touchSize = 48.dp
+                touchSize = 48.dp,
+                visualCircleSize = 40.dp
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = null,
-                    tint = accent.primary
+                    tint = TextPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Settings",
-                fontFamily = ChakraPetchFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 20.sp,
-                letterSpacing = 0.4.sp,
+                fontFamily = PlusJakartaSansFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                letterSpacing = (-0.44).sp,
                 color = TextPrimary
             )
         }
@@ -202,16 +201,16 @@ fun SettingsScreen(
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) accent.tint else SurfaceInput)
+                                        .clip(CircleShape)
+                                        .background(if (selected) SurfaceHover else SurfaceIcon)
                                         .border(
-                                            width = 1.dp,
-                                            color = if (selected) accent.border else BorderSubtle,
-                                            shape = RoundedCornerShape(10.dp)
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) accent.primary else BorderSubtle,
+                                            shape = CircleShape
                                         )
                                         .clickable { onAccentThemeSelected(theme) }
                                         .testTag("theme_${theme.name.lowercase()}")
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -234,7 +233,7 @@ fun SettingsScreen(
                                     Text(
                                         text = theme.label,
                                         fontFamily = PlusJakartaSansFont,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 12.5.sp,
                                         color = if (selected) accent.primary else TextSecondary,
                                         maxLines = 1,
@@ -242,13 +241,16 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
                 HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
                 SettingsChipRow(
                     title = "Slider Bar Thickness",
-                    options = listOf(3f to "3px", 5f to "5px", 7f to "7px"),
+                    options = listOf(3f to "3px", 6f to "6px", 8f to "8px"),
                     selectedValue = state.sliderThicknessDp,
                     onSelect = onThicknessSelected
                 )
@@ -268,20 +270,20 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) accent.tint else SurfaceInput)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) SurfaceHover else SurfaceIcon)
                             .border(
-                                width = 1.dp,
-                                color = if (selected) accent.border else BorderSubtle,
-                                shape = RoundedCornerShape(10.dp)
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) accent.primary else BorderSubtle,
+                                shape = RoundedCornerShape(14.dp)
                             )
                             .clickable { onQualityModeSelected(mode) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .padding(horizontal = 14.dp, vertical = 11.dp)
                     ) {
                         Text(
                             text = mode.label,
                             fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
                             color = if (selected) accent.primary else TextPrimary
                         )
@@ -319,12 +321,12 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SurfaceInput)
-                        .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
+                        .background(SurfaceIcon)
+                        .border(1.dp, BorderSubtle, CircleShape)
                         .clickable(onClick = onResetAllEffects)
                         .testTag("settings_reset_effects")
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
@@ -338,7 +340,7 @@ fun SettingsScreen(
                     Text(
                         text = "Reset Tempo, Pitch & Reverb",
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = accent.primary
                     )
@@ -370,59 +372,15 @@ fun SettingsScreen(
                     onSelect = onMinTrackDurationSelected
                 )
                 HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
-                Text(
-                    text = "Sort Library By",
-                    fontFamily = PlusJakartaSansFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.5.sp,
-                    color = TextPrimary
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SortOrder.entries.forEach { order ->
-                        val active = order == state.sortOrder
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) accent.tint else SurfaceInput)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (active) accent.border else BorderSubtle,
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                                .clickable { onSortOrderSelected(order) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = order.label,
-                                fontFamily = PlusJakartaSansFont,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                fontSize = 13.sp,
-                                color = if (active) accent.primary else TextSecondary
-                            )
-                            if (active) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = accent.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .background(SurfaceIcon)
-                        .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                        .border(1.dp, BorderSubtle, CircleShape)
                         .clickable(onClick = onRescanLibrary)
                         .testTag("settings_rescan_library")
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
@@ -436,7 +394,7 @@ fun SettingsScreen(
                     Text(
                         text = if (state.isScanning) "Scanning Device Audio..." else "Rescan Device Library Now",
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = accent.primary
                     )
@@ -457,17 +415,17 @@ private fun SettingsSectionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(SurfaceSheet)
-            .border(1.dp, BorderSheet, RoundedCornerShape(16.dp))
+            .border(1.dp, BorderSheet, RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = title.uppercase(),
-            fontFamily = ChakraPetchFont,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
+            fontFamily = PlusJakartaSansFont,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.5.sp,
             letterSpacing = 0.8.sp,
             color = accent.primary
         )
@@ -493,11 +451,11 @@ private fun SettingsToggleRow(
         label = "settingBorder"
     )
     val knobColor by animateColorAsState(
-        targetValue = if (checked) BgMain else TextMuted,
+        targetValue = if (checked) BgMain else TextSubtle,
         label = "settingKnob"
     )
     val knobOffset by animateDpAsState(
-        targetValue = if (checked) 23.dp else 5.dp,
+        targetValue = if (checked) 27.dp else 5.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "settingKnobOffset"
     )
@@ -529,17 +487,17 @@ private fun SettingsToggleRow(
         }
         Box(
             modifier = Modifier
-                .size(width = 48.dp, height = 28.dp)
-                .clip(RoundedCornerShape(9.dp))
+                .size(width = 52.dp, height = 30.dp)
+                .clip(CircleShape)
                 .background(bgColor)
-                .border(2.dp, borderColor, RoundedCornerShape(9.dp)),
+                .border(2.dp, borderColor, CircleShape),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
                 modifier = Modifier
                     .offset(x = knobOffset)
-                    .size(18.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .size(20.dp)
+                    .clip(CircleShape)
                     .background(knobColor)
             )
         }
@@ -568,13 +526,8 @@ private fun <T> SettingsChipRow(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) accent.tint else SurfaceInput)
-                        .border(
-                            width = 1.dp,
-                            color = if (active) accent.border else BorderSubtle,
-                            shape = RoundedCornerShape(8.dp)
-                        )
+                        .clip(CircleShape)
+                        .background(if (active) accent.primary else SurfaceIcon)
                         .clickable { onSelect(value) }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center
@@ -582,9 +535,9 @@ private fun <T> SettingsChipRow(
                     Text(
                         text = label,
                         fontFamily = PlusJakartaSansFont,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.sp,
-                        color = if (active) accent.primary else TextSecondary,
+                        color = if (active) BgMain else TextSecondary,
                         maxLines = 1
                     )
                 }
