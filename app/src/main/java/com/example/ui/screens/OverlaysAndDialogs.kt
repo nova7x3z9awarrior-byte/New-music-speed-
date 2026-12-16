@@ -192,7 +192,7 @@ fun SideDrawerContent(
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(R.drawable.app_logo),
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
                     contentDescription = "Music Speed Logo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
