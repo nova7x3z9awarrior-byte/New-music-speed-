@@ -1972,11 +1972,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(isRecording = false, recordingSeconds = 0, recordingAmplitude = 0f) }
     }
 
-    fun showToast(message: String) {
+    fun showToast(@Suppress("UNUSED_PARAMETER") message: String) {
         toastJob?.cancel()
-        _uiState.update { it.copy(toastMessage = message) }
-        toastJob = viewModelScope.launch {
-            delay(1800L)
+        if (_uiState.value.toastMessage != null) {
             _uiState.update { it.copy(toastMessage = null) }
         }
     }

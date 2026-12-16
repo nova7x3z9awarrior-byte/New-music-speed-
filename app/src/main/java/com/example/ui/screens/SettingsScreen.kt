@@ -48,8 +48,6 @@ import com.example.ui.components.AppVectors
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgMain
-import com.example.ui.theme.BorderSheet
-import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.DividerSubtle
 import com.example.ui.theme.InterFont
@@ -205,11 +203,6 @@ fun SettingsScreen(
                                         .minimumInteractiveComponentSize()
                                         .clip(CircleShape)
                                         .background(if (selected) SurfaceHover else SurfaceIcon)
-                                        .border(
-                                            width = if (selected) 1.5.dp else 1.dp,
-                                            color = if (selected) accent.primary else BorderSubtle,
-                                            shape = CircleShape
-                                        )
                                         .premiumClickable(pressScale = 0.95f) { onAccentThemeSelected(theme) }
                                         .testTag("theme_${theme.name.lowercase()}")
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -275,11 +268,6 @@ fun SettingsScreen(
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (selected) SurfaceHover else SurfaceIcon)
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accent.primary else BorderSubtle,
-                                shape = RoundedCornerShape(14.dp)
-                            )
                             .premiumClickable(pressScale = 0.975f) { onQualityModeSelected(mode) }
                             .padding(horizontal = 14.dp, vertical = 11.dp)
                     ) {
@@ -335,7 +323,6 @@ fun SettingsScreen(
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(SurfaceIcon)
-                        .border(1.dp, BorderSubtle, CircleShape)
                         .premiumClickable(pressScale = 0.97f, onClick = onResetAllEffects)
                         .testTag("settings_reset_effects")
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -390,7 +377,6 @@ fun SettingsScreen(
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(SurfaceIcon)
-                        .border(1.dp, BorderSubtle, CircleShape)
                         .premiumClickable(pressScale = 0.97f, onClick = onOpenHiddenTracks)
                         .testTag("settings_hidden_tracks")
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -430,7 +416,6 @@ fun SettingsScreen(
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(SurfaceIcon)
-                        .border(1.dp, BorderSubtle, CircleShape)
                         .premiumClickable(pressScale = 0.97f, onClick = onRescanLibrary)
                         .testTag("settings_rescan_library")
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -470,7 +455,6 @@ private fun SettingsSectionCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(SurfaceSheet)
-            .border(1.dp, BorderSheet, RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

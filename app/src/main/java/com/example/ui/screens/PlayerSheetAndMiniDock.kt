@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -48,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -71,7 +69,6 @@ import com.example.ui.MusicPlayerUiState
 import com.example.ui.components.AudioSeekbar
 import com.example.ui.components.CenterOriginSleekSlider
 import com.example.ui.components.DiamondMoreIcon
-import com.example.ui.components.QueueSortIcon
 import com.example.ui.components.ResetCircleIcon
 import com.example.ui.components.ReverbSquareSwitch
 import com.example.ui.components.SharpChevronDownIcon
@@ -473,30 +470,16 @@ fun FullPlayerScreen(
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
+            Box {
                 SharpIconButton(
-                    onClick = onOpenQueueSheet,
-                    contentDescriptionText = "Playlist Queue",
-                    testTagName = "header_queue_button",
+                    onClick = { topMenuExpanded = true },
+                    contentDescriptionText = "Player Options",
+                    testTagName = "player_menu_button",
                     touchSize = 48.dp,
                     visualCircleSize = 40.dp
                 ) {
-                    QueueSortIcon(color = TextSecondary, size = 17.dp)
+                    DiamondMoreIcon(color = TextSecondary, size = 20.dp)
                 }
-
-                Box {
-                    SharpIconButton(
-                        onClick = { topMenuExpanded = true },
-                        contentDescriptionText = "Player Options",
-                        testTagName = "player_menu_button",
-                        touchSize = 48.dp,
-                        visualCircleSize = 40.dp
-                    ) {
-                        DiamondMoreIcon(color = TextSecondary, size = 20.dp)
-                    }
 
                     DropdownMenu(
                         expanded = topMenuExpanded,
@@ -504,8 +487,7 @@ fun FullPlayerScreen(
                         shape = RoundedCornerShape(16.dp),
                         containerColor = SurfaceMenu,
                         tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                        border = BorderStroke(1.dp, BorderSubtle)
+                        shadowElevation = 0.dp
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -698,7 +680,6 @@ fun FullPlayerScreen(
                     }
                 }
             }
-        }
         HorizontalDivider(thickness = 1.dp, color = DividerColor)
 
         // Flat Controls Stack (Tempo, Pitch, Expandable Reverb — ZERO CARDS, NO EQ on main player)
@@ -1026,11 +1007,6 @@ fun FullPlayerScreen(
                                             .minimumInteractiveComponentSize()
                                             .clip(CircleShape)
                                             .background(if (selected) accent.primary else SurfaceIcon)
-                                            .border(
-                                                width = 1.dp,
-                                                color = if (selected) accent.primary else BorderSubtle,
-                                                shape = CircleShape
-                                            )
                                             .testTag("quick_preset_${preset.name.lowercase()}")
                                             .premiumClickable(
                                                 pressScale = 0.94f,
@@ -1151,11 +1127,11 @@ fun FullPlayerScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Redesigned Bottom Transport Controls: sculpted dark circles for Prev/Seek/Next + halo gradient Play/Pause
+                // Original Solid Dark Bottom Transport Controls
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp),
+                        .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -1202,12 +1178,9 @@ fun FullPlayerScreen(
                             onClick = onPreviousTrack,
                             contentDescriptionText = "Previous Track",
                             testTagName = "prev_track_button",
-                            touchSize = 48.dp,
-                            visualCircleSize = 40.dp,
-                            visualCircleColor = SurfaceIcon,
-                            visualCircleBorderColor = BorderSubtle
+                            touchSize = 48.dp
                         ) {
-                            TransportPrevIcon(color = TextPrimary, size = 19.dp)
+                            TransportPrevIcon(color = TextPrimary, size = 21.dp)
                         }
                     }
 
@@ -1219,52 +1192,35 @@ fun FullPlayerScreen(
                             onClick = onRewindStep,
                             contentDescriptionText = "Rewind ${state.seekStepSeconds} seconds",
                             testTagName = "rewind_button",
-                            touchSize = 48.dp,
-                            visualCircleSize = 40.dp,
-                            visualCircleColor = SurfaceIcon,
-                            visualCircleBorderColor = BorderSubtle
+                            touchSize = 48.dp
                         ) {
-                            TransportRewindIcon(color = TextSecondary, size = 19.dp)
+                            TransportRewindIcon(color = TextPrimary, size = 21.dp)
                         }
                     }
 
-                    // Center Sculptural Play / Pause Control
+                    // Solid 60dp Rounded-Square Play / Pause Button
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(accent.primary.copy(alpha = 0.14f))
-                            .border(1.dp, accent.primary.copy(alpha = 0.24f), CircleShape),
+                            .padding(horizontal = 6.dp)
+                            .size(60.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(accent.primary)
+                            .testTag("play_pause_button")
+                            .semantics {
+                                contentDescription = if (state.isPlaying) "Pause" else "Play"
+                            }
+                            .premiumClickable(
+                                pressScale = 0.93f,
+                                glowOnAccent = true,
+                                role = Role.Button,
+                                onClick = onTogglePlayPause
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(accent.hover, accent.primary)
-                                    )
-                                )
-                                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                                .testTag("play_pause_button")
-                                .semantics {
-                                    contentDescription = if (state.isPlaying) "Pause" else "Play"
-                                }
-                                .premiumClickable(
-                                    pressScale = 0.90f,
-                                    glowOnAccent = true,
-                                    role = Role.Button,
-                                    onClick = onTogglePlayPause
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (state.isPlaying) {
-                                TransportPauseIcon(color = BgMain, size = 25.dp)
-                            } else {
-                                TransportPlayIcon(color = BgMain, size = 25.dp)
-                            }
+                        if (state.isPlaying) {
+                            TransportPauseIcon(color = BgMain, size = 28.dp)
+                        } else {
+                            TransportPlayIcon(color = BgMain, size = 28.dp)
                         }
                     }
 
@@ -1276,12 +1232,9 @@ fun FullPlayerScreen(
                             onClick = onForwardStep,
                             contentDescriptionText = "Forward ${state.seekStepSeconds} seconds",
                             testTagName = "forward_button",
-                            touchSize = 48.dp,
-                            visualCircleSize = 40.dp,
-                            visualCircleColor = SurfaceIcon,
-                            visualCircleBorderColor = BorderSubtle
+                            touchSize = 48.dp
                         ) {
-                            TransportForwardIcon(color = TextSecondary, size = 19.dp)
+                            TransportForwardIcon(color = TextPrimary, size = 21.dp)
                         }
                     }
 
@@ -1293,12 +1246,9 @@ fun FullPlayerScreen(
                             onClick = onNextTrack,
                             contentDescriptionText = "Next Track",
                             testTagName = "next_track_button",
-                            touchSize = 48.dp,
-                            visualCircleSize = 40.dp,
-                            visualCircleColor = SurfaceIcon,
-                            visualCircleBorderColor = BorderSubtle
+                            touchSize = 48.dp
                         ) {
-                            TransportNextIcon(color = TextPrimary, size = 19.dp)
+                            TransportNextIcon(color = TextPrimary, size = 21.dp)
                         }
                     }
 
@@ -1321,8 +1271,9 @@ fun FullPlayerScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
+                // Flat Playing Next Link (No Card, No Border)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1333,11 +1284,9 @@ fun FullPlayerScreen(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .background(SurfaceIcon)
-                            .border(1.dp, BorderSubtle, CircleShape)
                             .testTag("playing_next_button")
                             .premiumClickable(pressScale = 0.96f, onClick = onOpenQueueSheet)
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -1350,9 +1299,9 @@ fun FullPlayerScreen(
                         Text(
                             text = "Next: ${state.nextTrack?.title ?: "None"}",
                             fontFamily = InterFont,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.5.sp,
-                            color = TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

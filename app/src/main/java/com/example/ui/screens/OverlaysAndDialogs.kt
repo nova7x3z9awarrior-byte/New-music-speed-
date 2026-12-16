@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -150,21 +151,16 @@ fun SideDrawerContent(
     onScanDeviceLibrary: () -> Unit,
     onAddMusicFolder: () -> Unit,
     onOpenHiddenTracks: () -> Unit,
-    onToggleBackgroundPlayback: () -> Unit,
     onOpenFullSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = LocalAppAccent.current
     var dragDx by remember { mutableFloatStateOf(0f) }
-    val drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 28.dp)
 
     Column(
         modifier = modifier
             .width(276.dp)
             .fillMaxHeight()
-            .clip(drawerShape)
             .background(SurfaceDrawer)
-            .border(width = 1.dp, color = BorderDrawer, shape = drawerShape)
             .statusBarsPadding()
             .navigationBarsPadding()
             .pointerInput(Unit) {
@@ -192,17 +188,14 @@ fun SideDrawerContent(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SplashBg)
-                    .border(1.dp, BorderDrawer, RoundedCornerShape(12.dp)),
+                    .background(SplashBg),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
                     painter = painterResource(R.drawable.app_logo),
                     contentDescription = "Music Speed Logo",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(3.dp)
+                    modifier = Modifier.fillMaxSize()
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -330,36 +323,6 @@ fun SideDrawerContent(
                 onOpenFullSettings()
             }
         )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .minimumInteractiveComponentSize()
-                .clip(CircleShape)
-                .background(SurfaceDrawerItem)
-                .border(1.dp, BorderSubtle, CircleShape)
-                .testTag("drawer_background_playback_toggle")
-                .premiumClickable(pressScale = 0.97f, onClick = onToggleBackgroundPlayback)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Background playback",
-                fontFamily = InterFont,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = TextSecondary
-            )
-            Text(
-                text = if (state.backgroundPlaybackEnabled) "ON" else "OFF",
-                fontFamily = OutfitFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                color = if (state.backgroundPlaybackEnabled) accent.primary else TextDim
-            )
-        }
     }
 }
 
@@ -445,11 +408,6 @@ fun EqualizerBottomSheet(
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (settings.enabled) accent.primary else SurfaceIcon)
-                        .border(
-                            width = 1.dp,
-                            color = if (settings.enabled) accent.primary else BorderSubtle,
-                            shape = CircleShape
-                        )
                         .testTag("eq_toggle_button")
                         .premiumClickable(
                             pressScale = 0.94f,
@@ -496,11 +454,6 @@ fun EqualizerBottomSheet(
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (activePreset) accent.primary else SurfaceIcon)
-                        .border(
-                            width = 1.dp,
-                            color = if (activePreset) accent.primary else BorderSubtle,
-                            shape = CircleShape
-                        )
                         .testTag("eq_preset_${preset.name.lowercase()}")
                         .premiumClickable(
                             pressScale = 0.94f,
@@ -728,7 +681,6 @@ fun SleepTimerDialog(
                                 .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .background(if (active) accent.primary else SurfaceIcon)
-                                .border(1.dp, if (active) accent.primary else BorderSubtle, CircleShape)
                                 .premiumClickable(pressScale = 0.94f, glowOnAccent = active) {
                                     onSelectMinutes(minutes)
                                     onDismiss()
@@ -2207,7 +2159,10 @@ private fun BottomSheetContainer(
         modifier = Modifier
             .fillMaxSize()
             .background(BackdropColor.copy(alpha = 0.85f * backdropAlphaAnim.value * dragAlphaFactor))
-            .clickable { dismissSmoothly() },
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { dismissSmoothly() },
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
@@ -2223,11 +2178,6 @@ private fun BottomSheetContainer(
                 }
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(SurfaceSheet)
-                .border(
-                    width = 1.dp,
-                    color = BorderSheet,
-                    shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-                )
                 .nestedScroll(sheetNestedScroll)
                 .pointerInput(allowSwipeDismiss) {
                     if (allowSwipeDismiss) {

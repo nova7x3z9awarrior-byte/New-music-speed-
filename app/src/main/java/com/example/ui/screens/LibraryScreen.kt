@@ -1,12 +1,18 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,14 +30,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,24 +65,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.AudioTrackItem
 import com.example.data.LibraryTab
@@ -110,6 +129,7 @@ import com.example.ui.theme.TrackBg
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun LibraryScreen(
@@ -145,6 +165,7 @@ fun LibraryScreen(
     var libMenuExpanded by remember { mutableStateOf(false) }
     var sortDialogOpen by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val tabs = LibraryTab.entries
     val tabRowScrollState = rememberScrollState()
 
@@ -185,10 +206,14 @@ fun LibraryScreen(
 
     LaunchedEffect(state.searchVisible) {
         if (state.searchVisible) {
+            delay(60L)
             try {
                 searchFocusRequester.requestFocus()
+                keyboardController?.show()
             } catch (_: Throwable) {
             }
+        } else {
+            keyboardController?.hide()
         }
     }
 
@@ -299,8 +324,7 @@ fun LibraryScreen(
                         shape = RoundedCornerShape(16.dp),
                         containerColor = SurfaceMenu,
                         tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                        border = BorderStroke(1.dp, BorderSubtle)
+                        shadowElevation = 0.dp
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -500,6 +524,8 @@ fun LibraryScreen(
                         onValueChange = onSearchQueryChange,
                         singleLine = true,
                         cursorBrush = SolidColor(accent.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
                         textStyle = TextStyle(
                             fontFamily = InterFont,
                             fontSize = 14.sp,
@@ -682,16 +708,19 @@ fun LibraryScreen(
                             }
                         } else {
                             val summaries = displayState.playlistSummaries
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 2.dp,
-                                    bottom = bottomInsetPadding.calculateBottomPadding() + 16.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            val playlistsListState = rememberLazyListState()
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LazyColumn(
+                                    state = playlistsListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 2.dp,
+                                        bottom = bottomInsetPadding.calculateBottomPadding() + 16.dp
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                 item {
                                     Row(
                                         modifier = Modifier
@@ -814,8 +843,14 @@ fun LibraryScreen(
                                     }
                                 }
                             }
+                            LazyListFastScrollbar(
+                                listState = playlistsListState,
+                                bottomInsetDp = bottomInsetPadding.calculateBottomPadding(),
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                            )
                         }
                     }
+                }
 
                     LibraryTab.ALBUMS -> {
                         GroupedTracksView(
@@ -869,16 +904,19 @@ fun LibraryScreen(
                                 onTrackMoreClick = onTrackMoreClick
                             )
                         } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 2.dp,
-                                    bottom = bottomInsetPadding.calculateBottomPadding() + 16.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            val foldersListState = rememberLazyListState()
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LazyColumn(
+                                    state = foldersListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 2.dp,
+                                        bottom = bottomInsetPadding.calculateBottomPadding() + 16.dp
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                 item {
                                     Row(
                                         modifier = Modifier
@@ -919,8 +957,14 @@ fun LibraryScreen(
                                     }
                                 }
                             }
+                            LazyListFastScrollbar(
+                                listState = foldersListState,
+                                bottomInsetDp = bottomInsetPadding.calculateBottomPadding(),
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                            )
                         }
                     }
+                }
                 }
             }
         }
@@ -1010,18 +1054,21 @@ private fun TrackListColumn(
     onMoveDown: ((Int) -> Unit)? = null
 ) {
     val accent = LocalAppAccent.current
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("library_song_list"),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 2.dp,
-            bottom = bottomPadding.calculateBottomPadding() + 12.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    val listState = rememberLazyListState()
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("library_song_list"),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 2.dp,
+                bottom = bottomPadding.calculateBottomPadding() + 12.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
         itemsIndexed(tracks, key = { _, it -> it.id }, contentType = { _, _ -> "track" }) { idx, track ->
             val isCurrent = track.id == currentTrackId
             Row(
@@ -1127,6 +1174,150 @@ private fun TrackListColumn(
                 }
             }
         }
+        }
+        LazyListFastScrollbar(
+            listState = listState,
+            bottomInsetDp = bottomPadding.calculateBottomPadding(),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
+    }
+}
+
+@Composable
+private fun LazyListFastScrollbar(
+    listState: LazyListState,
+    bottomInsetDp: Dp,
+    modifier: Modifier = Modifier
+) {
+    val accent = LocalAppAccent.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    val canScroll by remember(listState) {
+        derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+    }
+    if (!canScroll) return
+
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var trackHeightPx by remember { mutableFloatStateOf(1f) }
+
+    val minThumbPx = with(density) { 40.dp.toPx() }
+    val maxThumbPx = with(density) { 88.dp.toPx() }
+
+    val layoutSnapshot by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val visible = info.visibleItemsInfo
+            if (total <= 1 || visible.isEmpty()) {
+                0f to 0.25f
+            } else {
+                val first = visible.first()
+                val avgItemHeight = (visible.sumOf { it.size }.toFloat() / visible.size).coerceAtLeast(1f)
+                val viewportHeight = (info.viewportEndOffset - info.viewportStartOffset).toFloat().coerceAtLeast(1f)
+                val visibleCount = viewportHeight / avgItemHeight
+                val maxScrollIndex = (total - visibleCount).coerceAtLeast(1f)
+                val current = first.index + (-first.offset / first.size.toFloat().coerceAtLeast(1f))
+                val frac = (current / maxScrollIndex).coerceIn(0f, 1f)
+                val ratio = (visibleCount / total.toFloat()).coerceIn(0.08f, 0.4f)
+                frac to ratio
+            }
+        }
+    }
+
+    val scrollFraction = layoutSnapshot.first
+    val thumbRatio = layoutSnapshot.second
+    val displayFraction = if (isDragging) dragFraction else scrollFraction
+
+    val thumbHeightPx = (trackHeightPx * thumbRatio)
+        .coerceIn(minThumbPx, maxThumbPx)
+        .coerceAtMost(trackHeightPx * 0.6f)
+    val travelPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
+
+    fun scrollToFraction(f: Float) {
+        val clamped = f.coerceIn(0f, 1f)
+        val info = listState.layoutInfo
+        val total = info.totalItemsCount
+        val visible = info.visibleItemsInfo
+        if (total <= 1 || visible.isEmpty()) return
+        if (clamped >= 0.995f) {
+            scope.launch {
+                listState.scrollToItem(total - 1)
+            }
+            return
+        }
+        val avgItemHeight = (visible.sumOf { it.size }.toFloat() / visible.size).coerceAtLeast(1f)
+        val viewportHeight = (info.viewportEndOffset - info.viewportStartOffset).toFloat().coerceAtLeast(1f)
+        val visibleCount = viewportHeight / avgItemHeight
+        val maxScrollIndex = (total - visibleCount).coerceAtLeast(0f)
+        val targetPos = (clamped * maxScrollIndex).coerceIn(0f, (total - 1).toFloat())
+        val index = targetPos.toInt().coerceIn(0, total - 1)
+        val offsetPx = ((targetPos - index) * avgItemHeight).roundToInt()
+        scope.launch {
+            listState.scrollToItem(index, offsetPx)
+        }
+    }
+
+    val thumbWidthDp by animateDpAsState(
+        targetValue = if (isDragging) 5.5.dp else 4.dp,
+        animationSpec = tween(durationMillis = 140),
+        label = "fastScrollThumbWidth"
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (isDragging || listState.isScrollInProgress) {
+            accent.primary
+        } else {
+            TextDim.copy(alpha = 0.65f)
+        },
+        animationSpec = tween(durationMillis = 180),
+        label = "fastScrollThumbColor"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .padding(top = 6.dp, bottom = bottomInsetDp + 14.dp)
+            .width(18.dp)
+            .testTag("library_fast_scrollbar")
+            .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
+            .pointerInput(listState) {
+                detectTapGestures { offset ->
+                    val frac = ((offset.y - thumbHeightPx * 0.5f) / travelPx).coerceIn(0f, 1f)
+                    dragFraction = frac
+                    scrollToFraction(frac)
+                }
+            }
+            .pointerInput(listState) {
+                detectVerticalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        val frac = ((offset.y - thumbHeightPx * 0.5f) / travelPx).coerceIn(0f, 1f)
+                        dragFraction = frac
+                        scrollToFraction(frac)
+                    },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        val frac = ((change.position.y - thumbHeightPx * 0.5f) / travelPx).coerceIn(0f, 1f)
+                        dragFraction = frac
+                        scrollToFraction(frac)
+                    },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false }
+                )
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val thumbW = thumbWidthDp.toPx()
+            val rightPad = 4.dp.toPx()
+            val topY = (displayFraction * travelPx).coerceIn(0f, (size.height - thumbHeightPx).coerceAtLeast(0f))
+            drawRoundRect(
+                color = thumbColor,
+                topLeft = Offset(x = (size.width - thumbW - rightPad).coerceAtLeast(0f), y = topY),
+                size = Size(width = thumbW, height = thumbHeightPx),
+                cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
+            )
+        }
     }
 }
 
@@ -1175,25 +1366,34 @@ private fun GroupedTracksView(
     } else if (groups.isEmpty()) {
         EmptyTabNotice(title = emptyTitle, subtitle = "Scan device audio or load local tracks.")
     } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 2.dp,
-                bottom = bottomPadding.calculateBottomPadding() + 12.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(groups.keys.toList(), key = { it }) { name ->
-                val count = groups[name]?.size ?: 0
-                GroupRowItem(
-                    title = name,
-                    subtitle = "$count songs",
-                    icon = icon,
-                    onClick = { onSelectGroup(name) }
-                )
+        val groupListState = rememberLazyListState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = groupListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 2.dp,
+                    bottom = bottomPadding.calculateBottomPadding() + 12.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(groups.keys.toList(), key = { it }) { name ->
+                    val count = groups[name]?.size ?: 0
+                    GroupRowItem(
+                        title = name,
+                        subtitle = "$count songs",
+                        icon = icon,
+                        onClick = { onSelectGroup(name) }
+                    )
+                }
             }
+            LazyListFastScrollbar(
+                listState = groupListState,
+                bottomInsetDp = bottomPadding.calculateBottomPadding(),
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
         }
     }
 }

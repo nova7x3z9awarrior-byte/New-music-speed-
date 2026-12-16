@@ -24,6 +24,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -58,7 +59,6 @@ import com.example.ui.screens.CreateOrPickPlaylistDialog
 import com.example.ui.screens.DeleteConfirmDialog
 import com.example.ui.screens.EqualizerBottomSheet
 import com.example.ui.screens.ExportAudioDialog
-import com.example.ui.screens.FloatingToastBanner
 import com.example.ui.screens.FullPlayerScreen
 import com.example.ui.screens.HiddenTracksDialog
 import com.example.ui.screens.LibraryScreen
@@ -257,6 +257,7 @@ fun MusicSpeedAppRoot(
         deleteTrackConfirm != null || deletePlaylistConfirm != null ||
         numericInputMode != null ||
         isPlayerExpandedState ||
+        state.searchVisible ||
         state.selectedGroupFilter != null ||
         state.selectedPlaylistId != null
 
@@ -288,6 +289,7 @@ fun MusicSpeedAppRoot(
             settingsScreenOpen -> settingsScreenOpen = false
             drawerOpen -> drawerOpen = false
             isPlayerExpandedState -> closePlayerAnimated()
+            state.searchVisible -> viewModel.toggleSearchVisible()
             state.selectedPlaylistId != null -> viewModel.selectPlaylist(null)
             state.selectedGroupFilter != null -> viewModel.selectGroupFilter(null)
         }
@@ -524,7 +526,10 @@ fun MusicSpeedAppRoot(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(BackdropColor.copy(alpha = 0.85f))
-                            .clickable { drawerOpen = false }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { drawerOpen = false }
                     )
                 }
                 AnimatedVisibility(
@@ -576,9 +581,6 @@ fun MusicSpeedAppRoot(
                             folderPickerLauncher.launch(null)
                         },
                         onOpenHiddenTracks = { hiddenTracksDialogOpen = true },
-                        onToggleBackgroundPlayback = {
-                            viewModel.setBackgroundPlaybackEnabled(!state.backgroundPlaybackEnabled)
-                        },
                         onOpenFullSettings = { settingsScreenOpen = true }
                     )
                 }
@@ -842,15 +844,6 @@ fun MusicSpeedAppRoot(
                         },
                         onDismiss = { numericInputMode = null }
                     )
-                }
-
-                AnimatedVisibility(
-                    visible = state.toastMessage != null,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.TopCenter)
-                ) {
-                    FloatingToastBanner(message = state.toastMessage.orEmpty())
                 }
             }
         }

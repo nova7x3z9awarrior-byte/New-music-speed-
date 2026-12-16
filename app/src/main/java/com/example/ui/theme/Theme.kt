@@ -1,5 +1,7 @@
 package com.example.ui.theme
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -23,6 +25,7 @@ fun accentColorsForTheme(theme: AppAccentTheme): AppAccentColors {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicSpeedTheme(
     accentTheme: AppAccentTheme = AppAccentTheme.SOLID_ORANGE,
@@ -46,7 +49,10 @@ fun MusicSpeedTheme(
         )
     }
 
-    CompositionLocalProvider(LocalAppAccent provides accentColors) {
+    CompositionLocalProvider(
+        LocalAppAccent provides accentColors,
+        LocalRippleConfiguration provides null
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,

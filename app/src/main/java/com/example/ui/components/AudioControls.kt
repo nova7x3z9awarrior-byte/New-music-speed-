@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -36,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -398,7 +396,7 @@ fun ReverbSquareSwitch(
             .clickable(
                 role = Role.Switch,
                 interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(bounded = false, radius = 26.dp, color = accent.primary.copy(alpha = 0.35f)),
+                indication = null,
                 onClick = onCheckedChange
             )
             .padding(vertical = 9.dp),
@@ -440,7 +438,6 @@ fun SharpIconButton(
     repeatOnHold: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val accent = LocalAppAccent.current
     val scope = rememberCoroutineScope()
     val currentOnClick by rememberUpdatedState(onClick)
     val clipShape = if (visualCircleSize != null) CircleShape else RoundedCornerShape(14.dp)
@@ -452,11 +449,6 @@ fun SharpIconButton(
         targetValue = if (isPressed) 0.90f else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "iconBtnPressScale"
-    )
-    val pressGlowAlpha by animateFloatAsState(
-        targetValue = if (isPressed) 0.14f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "iconBtnPressGlow"
     )
 
     val baseModifier = modifier
@@ -482,13 +474,7 @@ fun SharpIconButton(
                         } else {
                             Modifier
                         }
-                    )
-                    .drawWithContent {
-                        drawContent()
-                        if (pressGlowAlpha > 0.002f) {
-                            drawRect(accent.primary.copy(alpha = pressGlowAlpha))
-                        }
-                    },
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 content()
@@ -538,7 +524,7 @@ fun SharpIconButton(
         Box(
             modifier = baseModifier.clickable(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = accent.primary.copy(alpha = 0.34f)),
+                indication = null,
                 onClick = onClick
             ),
             contentAlignment = Alignment.Center
