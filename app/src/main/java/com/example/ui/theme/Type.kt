@@ -13,41 +13,51 @@ val PlusJakartaSansFont = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Normal)
 )
 
+// Clean modern geometric sans-serif ideal for precision Tempo/Pitch numeric readouts and player headings
+val OutfitFont = FontFamily(
+    Font(R.font.outfit, FontWeight.Normal)
+)
+
+// Balanced, ultra-legible studio UI font for player labels, chips, and metadata
+val InterFont = FontFamily(
+    Font(R.font.inter, FontWeight.Normal)
+)
+
 val AppTypography = Typography(
     headlineSmall = TextStyle(
-        fontFamily = PlusJakartaSansFont,
+        fontFamily = OutfitFont,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
         letterSpacing = (-0.44).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = PlusJakartaSansFont,
+        fontFamily = OutfitFont,
         fontWeight = FontWeight.Bold,
         fontSize = 17.sp,
         letterSpacing = (-0.34).sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = PlusJakartaSansFont,
+        fontFamily = InterFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.5.sp,
-        letterSpacing = (-0.22).sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = PlusJakartaSansFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
         letterSpacing = (-0.2).sp
     ),
-    labelMedium = TextStyle(
-        fontFamily = PlusJakartaSansFont,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 12.5.sp,
+    bodyMedium = TextStyle(
+        fontFamily = InterFont,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
         letterSpacing = (-0.15).sp
     ),
+    labelMedium = TextStyle(
+        fontFamily = InterFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.5.sp,
+        letterSpacing = (-0.1).sp
+    ),
     labelSmall = TextStyle(
-        fontFamily = PlusJakartaSansFont,
+        fontFamily = InterFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 11.5.sp,
-        letterSpacing = (-0.15).sp
+        letterSpacing = (-0.1).sp
     )
 )

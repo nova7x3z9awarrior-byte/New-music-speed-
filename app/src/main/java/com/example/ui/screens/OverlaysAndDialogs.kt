@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,10 +36,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -58,18 +68,24 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.R
 import com.example.audio.EqPreset
-import com.example.audio.EqualizerAudioProcessor
 import com.example.audio.EqualizerSettings
-import com.example.audio.ReverbPreset
 import com.example.data.AudioTrackItem
 import com.example.data.ExportFormat
 import com.example.data.LibraryTab
@@ -78,11 +94,11 @@ import com.example.ui.MusicPlayerUiState
 import com.example.ui.PlaylistSummary
 import com.example.ui.components.AppVectors
 import com.example.ui.components.CenterOriginSleekSlider
-import com.example.ui.components.MusicNoteBoxIcon
 import com.example.ui.components.ResetCircleIcon
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.TrackArtworkBox
 import com.example.ui.components.UnipolarSleekSlider
+import com.example.ui.components.premiumClickable
 import com.example.ui.theme.ActiveSubtextOnAccent
 import com.example.ui.theme.BackdropColor
 import com.example.ui.theme.BgMain
@@ -92,8 +108,10 @@ import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.DividerSubtle
 import com.example.ui.theme.DragHandleColor
+import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
-import com.example.ui.theme.PlusJakartaSansFont
+import com.example.ui.theme.OutfitFont
+import com.example.ui.theme.SplashBg
 import com.example.ui.theme.SurfaceArtInactive
 import com.example.ui.theme.SurfaceDrawer
 import com.example.ui.theme.SurfaceDrawerItem
@@ -109,9 +127,13 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.TextSubtle
 import com.example.ui.theme.ToastBorder
 import com.example.ui.theme.TrackBg
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
@@ -121,32 +143,28 @@ fun SideDrawerContent(
     onNavigateLibrary: () -> Unit,
     onNavigateFolders: () -> Unit,
     onNavigatePlaylists: () -> Unit,
+    onOpenNowPlaying: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenRecorder: () -> Unit,
     onOpenAudioPicker: () -> Unit,
     onScanDeviceLibrary: () -> Unit,
     onAddMusicFolder: () -> Unit,
-    onOpenNowPlaying: () -> Unit,
+    onOpenHiddenTracks: () -> Unit,
+    onToggleBackgroundPlayback: () -> Unit,
     onOpenFullSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAppAccent.current
     var dragDx by remember { mutableFloatStateOf(0f) }
+    val drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 28.dp)
 
     Column(
         modifier = modifier
-            .width(274.dp)
+            .width(276.dp)
             .fillMaxHeight()
+            .clip(drawerShape)
             .background(SurfaceDrawer)
-            .drawBehind {
-                val stroke = 1.dp.toPx()
-                drawLine(
-                    color = BorderDrawer,
-                    start = Offset(size.width - stroke / 2f, 0f),
-                    end = Offset(size.width - stroke / 2f, size.height),
-                    strokeWidth = stroke
-                )
-            }
+            .border(width = 1.dp, color = BorderDrawer, shape = drawerShape)
             .statusBarsPadding()
             .navigationBarsPadding()
             .pointerInput(Unit) {
@@ -161,35 +179,43 @@ fun SideDrawerContent(
                 )
             }
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 20.dp)
+            .padding(horizontal = 14.dp, vertical = 18.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 18.dp, start = 6.dp, end = 6.dp),
+                .padding(top = 4.dp, bottom = 16.dp, start = 6.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(accent.primary),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SplashBg)
+                    .border(1.dp, BorderDrawer, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                MusicNoteBoxIcon(color = BgMain, size = 22.dp)
+                Image(
+                    painter = painterResource(R.drawable.app_logo),
+                    contentDescription = "Music Speed Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(3.dp)
+                )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Music Speed",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
+                    fontSize = 16.5.sp,
                     color = TextPrimary
                 )
                 Text(
                     text = state.currentTrack?.title ?: "Ready to play",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontSize = 12.sp,
                     color = TextMuted,
                     maxLines = 1,
@@ -281,6 +307,15 @@ fun SideDrawerContent(
                 onAddMusicFolder()
             }
         )
+        DrawerItem(
+            label = if (state.hiddenTracks.isEmpty()) "Hidden Songs" else "Hidden Songs (${state.hiddenTracks.size})",
+            icon = AppVectors.Visibility,
+            testTagName = "drawer_hidden_songs_button",
+            onClick = {
+                onCloseDrawer()
+                onOpenHiddenTracks()
+            }
+        )
 
         Spacer(modifier = Modifier.height(8.dp))
         HorizontalDivider(thickness = 1.dp, color = BorderDrawer)
@@ -297,17 +332,34 @@ fun SideDrawerContent(
         )
 
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = if (state.backgroundPlaybackEnabled) {
-                "Background playback: ON"
-            } else {
-                "Background playback: OFF (stops on close)"
-            },
-            fontFamily = PlusJakartaSansFont,
-            fontSize = 11.5.sp,
-            color = if (state.backgroundPlaybackEnabled) accent.primary else TextDim,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .clip(CircleShape)
+                .background(SurfaceDrawerItem)
+                .border(1.dp, BorderSubtle, CircleShape)
+                .testTag("drawer_background_playback_toggle")
+                .premiumClickable(pressScale = 0.97f, onClick = onToggleBackgroundPlayback)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Background playback",
+                fontFamily = InterFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                color = TextSecondary
+            )
+            Text(
+                text = if (state.backgroundPlaybackEnabled) "ON" else "OFF",
+                fontFamily = OutfitFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+                color = if (state.backgroundPlaybackEnabled) accent.primary else TextDim
+            )
+        }
     }
 }
 
@@ -325,10 +377,11 @@ private fun DrawerItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(if (selected) accent.primary else Color.Transparent)
             .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
-            .clickable(onClick = onClick)
+            .premiumClickable(pressScale = 0.965f, glowOnAccent = selected, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -341,7 +394,7 @@ private fun DrawerItem(
         )
         Text(
             text = label,
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = InterFont,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 14.sp,
             color = contentColor
@@ -371,14 +424,14 @@ fun EqualizerBottomSheet(
             Column {
                 Text(
                     text = "5-Band Equalizer",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
                     color = TextPrimary
                 )
                 Text(
                     text = if (settings.enabled) "Active • Studio Parametric Biquad" else "Bypassed (Tap ON to activate)",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontSize = 11.5.sp,
                     color = if (settings.enabled) accent.primary else TextMuted
                 )
@@ -389,6 +442,7 @@ fun EqualizerBottomSheet(
             ) {
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (settings.enabled) accent.primary else SurfaceIcon)
                         .border(
@@ -397,12 +451,16 @@ fun EqualizerBottomSheet(
                             shape = CircleShape
                         )
                         .testTag("eq_toggle_button")
-                        .clickable { onUpdateSettings(settings.copy(enabled = !settings.enabled)) }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .premiumClickable(
+                            pressScale = 0.94f,
+                            glowOnAccent = settings.enabled
+                        ) { onUpdateSettings(settings.copy(enabled = !settings.enabled)) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = if (settings.enabled) "ON" else "OFF",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = OutfitFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         color = if (settings.enabled) BgMain else TextSecondary
@@ -412,7 +470,7 @@ fun EqualizerBottomSheet(
                     onClick = onReset,
                     contentDescriptionText = "Reset Equalizer",
                     testTagName = "eq_reset_button",
-                    touchSize = 44.dp,
+                    touchSize = 48.dp,
                     visualCircleSize = 32.dp
                 ) {
                     ResetCircleIcon(color = TextLightGray, size = 15.dp)
@@ -432,25 +490,31 @@ fun EqualizerBottomSheet(
             EqPreset.entries.forEach { preset ->
                 val matches = bands.zip(preset.bandGainsDb).all { (a, b) -> abs(a - b) < 0.25f } &&
                     abs(settings.bassBoostDb - preset.bassBoostDb) < 0.25f
+                val activePreset = matches && settings.enabled
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
-                        .background(if (matches && settings.enabled) accent.primary else SurfaceIcon)
+                        .background(if (activePreset) accent.primary else SurfaceIcon)
                         .border(
                             width = 1.dp,
-                            color = if (matches && settings.enabled) accent.primary else BorderSubtle,
+                            color = if (activePreset) accent.primary else BorderSubtle,
                             shape = CircleShape
                         )
                         .testTag("eq_preset_${preset.name.lowercase()}")
-                        .clickable { onSelectPreset(preset) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .premiumClickable(
+                            pressScale = 0.94f,
+                            glowOnAccent = activePreset
+                        ) { onSelectPreset(preset) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = preset.label,
-                        fontFamily = PlusJakartaSansFont,
-                        fontWeight = if (matches && settings.enabled) FontWeight.Bold else FontWeight.Medium,
+                        fontFamily = InterFont,
+                        fontWeight = if (activePreset) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.sp,
-                        color = if (matches && settings.enabled) BgMain else TextSecondary
+                        color = if (activePreset) BgMain else TextSecondary
                     )
                 }
             }
@@ -475,7 +539,7 @@ fun EqualizerBottomSheet(
                 ) {
                     Text(
                         text = freqLabel,
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
                         color = TextSecondary,
@@ -497,7 +561,7 @@ fun EqualizerBottomSheet(
                     Text(
                         text = formatDb(gainDb),
                         style = TextStyle(
-                            fontFamily = PlusJakartaSansFont,
+                            fontFamily = OutfitFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             color = if (abs(gainDb) >= 0.25f) accent.primary else TextMuted,
@@ -519,7 +583,7 @@ fun EqualizerBottomSheet(
             ) {
                 Text(
                     text = "Bass+",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp,
                     color = TextSecondary,
@@ -539,7 +603,7 @@ fun EqualizerBottomSheet(
                 Text(
                     text = "+${String.format(Locale.US, "%.1f", settings.bassBoostDb)}dB",
                     style = TextStyle(
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = OutfitFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
                         color = if (settings.bassBoostDb >= 0.25f) accent.primary else TextMuted,
@@ -557,7 +621,7 @@ fun EqualizerBottomSheet(
             ) {
                 Text(
                     text = "Preamp",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp,
                     color = TextSecondary,
@@ -577,7 +641,7 @@ fun EqualizerBottomSheet(
                 Text(
                     text = formatDb(settings.preampDb),
                     style = TextStyle(
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = OutfitFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
                         color = if (abs(settings.preampDb) >= 0.25f) accent.primary else TextMuted,
@@ -629,7 +693,7 @@ fun SleepTimerDialog(
                 )
                 Text(
                     text = "Sleep Timer",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
                     color = TextPrimary
@@ -638,7 +702,7 @@ fun SleepTimerDialog(
             if (remainingSec > 0) {
                 Text(
                     text = "Playback stops automatically in ${formatTimeSec(remainingSec)}",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.5.sp,
                     color = accent.primary
@@ -646,7 +710,7 @@ fun SleepTimerDialog(
             } else {
                 Text(
                     text = "Automatically pause playback after a duration",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontSize = 12.5.sp,
                     color = TextMuted
                 )
@@ -661,10 +725,11 @@ fun SleepTimerDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .background(if (active) accent.primary else SurfaceIcon)
                                 .border(1.dp, if (active) accent.primary else BorderSubtle, CircleShape)
-                                .clickable {
+                                .premiumClickable(pressScale = 0.94f, glowOnAccent = active) {
                                     onSelectMinutes(minutes)
                                     onDismiss()
                                 }
@@ -673,7 +738,7 @@ fun SleepTimerDialog(
                         ) {
                             Text(
                                 text = label,
-                                fontFamily = PlusJakartaSansFont,
+                                fontFamily = InterFont,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.5.sp,
                                 color = if (active) BgMain else TextSecondary
@@ -714,33 +779,38 @@ fun HiddenTracksDialog(
             ) {
                 Text(
                     text = "Hidden Songs",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
                     color = TextPrimary
                 )
                 if (hiddenTracks.isNotEmpty()) {
-                    Text(
-                        text = "Restore All",
-                        fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp,
-                        color = accent.primary,
+                    Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .clickable {
+                            .premiumClickable(pressScale = 0.94f) {
                                 onRestoreAll()
                                 onDismiss()
                             }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Restore All",
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = accent.primary
+                        )
+                    }
                 }
             }
 
             if (hiddenTracks.isEmpty()) {
                 Text(
                     text = "No songs are currently hidden. Use \"Hide from Library\" in any song's 3-dot menu to hide tracks you don't want in your library.",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontSize = 13.sp,
                     color = TextMuted
                 )
@@ -761,7 +831,7 @@ fun HiddenTracksDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = track.title,
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = OutfitFont,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.5.sp,
                                     color = TextPrimary,
@@ -770,7 +840,7 @@ fun HiddenTracksDialog(
                                 )
                                 Text(
                                     text = track.artist,
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontSize = 11.sp,
                                     color = TextMuted,
                                     maxLines = 1,
@@ -779,14 +849,18 @@ fun HiddenTracksDialog(
                             }
                             Box(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(CircleShape)
                                     .background(accent.primary)
-                                    .clickable { onRestoreTrack(track.id) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .premiumClickable(pressScale = 0.94f, glowOnAccent = true) {
+                                        onRestoreTrack(track.id)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "Restore",
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp,
                                     color = BgMain
@@ -800,15 +874,16 @@ fun HiddenTracksDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .background(SurfaceIcon)
-                    .clickable(onClick = onDismiss)
+                    .premiumClickable(pressScale = 0.97f, onClick = onDismiss)
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Close",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.5.sp,
                     color = TextPrimary
@@ -829,6 +904,14 @@ fun QueueBottomSheet(
     onDismiss: () -> Unit
 ) {
     val accent = LocalAppAccent.current
+    val keyedQueue = remember(state.queue) {
+        val counts = HashMap<String, Int>(state.queue.size)
+        state.queue.map { track ->
+            val occ = (counts[track.id] ?: 0) + 1
+            counts[track.id] = occ
+            "${track.id}#$occ" to track
+        }
+    }
     BottomSheetContainer(onDismiss = onDismiss) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -838,7 +921,7 @@ fun QueueBottomSheet(
             Column {
                 Text(
                     text = "Up Next Queue",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     color = TextPrimary
@@ -846,7 +929,7 @@ fun QueueBottomSheet(
                 if (state.queue.isNotEmpty()) {
                     Text(
                         text = "${state.queue.size} tracks",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontSize = 11.5.sp,
                         color = TextMuted
                     )
@@ -857,29 +940,36 @@ fun QueueBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (state.queue.isNotEmpty()) {
-                    Text(
-                        text = "Clear",
-                        fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = TextMuted,
+                    Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
                             .testTag("clear_queue_button")
-                            .clickable(onClick = onClearQueue)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                            .premiumClickable(pressScale = 0.94f, onClick = onClearQueue)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Clear",
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = TextMuted
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(accent.primary)
-                        .clickable(onClick = onLoadAudioClick)
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .premiumClickable(pressScale = 0.94f, glowOnAccent = true, onClick = onLoadAudioClick)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "+ Load Audio",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         color = BgMain
@@ -891,7 +981,7 @@ fun QueueBottomSheet(
         if (state.queue.isEmpty()) {
             Text(
                 text = "Queue is empty. Tap + Load Audio or select a song from Library.",
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = InterFont,
                 fontSize = 13.sp,
                 color = TextMuted,
                 modifier = Modifier.padding(vertical = 20.dp)
@@ -901,30 +991,47 @@ fun QueueBottomSheet(
                 modifier = Modifier.heightIn(max = 300.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                itemsIndexed(state.queue) { idx, track ->
+                itemsIndexed(keyedQueue, key = { _, pair -> pair.first }) { idx, (_, track) ->
                     val active = idx == state.currentQueueIndex
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(CircleShape)
                             .background(if (active) accent.primary else SurfaceDrawerItem)
-                            .clickable {
+                            .premiumClickable(pressScale = 0.97f, glowOnAccent = active) {
                                 onSelectQueueIndex(idx)
                                 onDismiss()
                             }
                             .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (active) "▶" else "${idx + 1}",
-                            fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = if (active) BgMain else TextMuted,
-                            modifier = Modifier.width(22.dp)
-                        )
+                        Box(
+                            modifier = Modifier.width(24.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (active) {
+                                Icon(
+                                    imageVector = AppVectors.PlayArrow,
+                                    contentDescription = "Now playing",
+                                    tint = BgMain,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = "${idx + 1}",
+                                    style = TextStyle(
+                                        fontFamily = OutfitFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = TextMuted,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                            }
+                        }
                         TrackArtworkBox(
                             albumArtUri = track.albumArtUri,
+                            trackUri = track.uri,
                             iconTint = accent.primary,
                             boxSize = 34.dp,
                             shape = CircleShape,
@@ -935,7 +1042,7 @@ fun QueueBottomSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = track.title,
-                                fontFamily = PlusJakartaSansFont,
+                                fontFamily = OutfitFont,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                                 fontSize = 13.5.sp,
                                 color = if (active) BgMain else TextSecondary,
@@ -945,7 +1052,7 @@ fun QueueBottomSheet(
                             Text(
                                 text = formatTimeMs(track.durationMs),
                                 style = TextStyle(
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 11.sp,
                                     color = if (active) ActiveSubtextOnAccent else TextMuted,
@@ -1031,6 +1138,7 @@ fun SongOptionsBottomSheet(
         ) {
             TrackArtworkBox(
                 albumArtUri = track.albumArtUri,
+                trackUri = track.uri,
                 iconTint = accent.primary,
                 boxSize = 42.dp,
                 shape = CircleShape,
@@ -1040,7 +1148,7 @@ fun SongOptionsBottomSheet(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     color = TextPrimary,
@@ -1049,9 +1157,12 @@ fun SongOptionsBottomSheet(
                 )
                 Text(
                     text = "${track.artist} • ${formatTimeMs(track.durationMs)}",
-                    fontFamily = PlusJakartaSansFont,
-                    fontSize = 12.sp,
-                    color = TextMuted,
+                    style = TextStyle(
+                        fontFamily = InterFont,
+                        fontSize = 12.sp,
+                        color = TextMuted,
+                        fontFeatureSettings = "tnum"
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1120,9 +1231,10 @@ private fun SheetActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
-            .clickable(onClick = onClick)
+            .premiumClickable(pressScale = 0.97f, glowOnAccent = accent, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -1135,7 +1247,7 @@ private fun SheetActionRow(
         )
         Text(
             text = label,
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = InterFont,
             fontWeight = if (accent) FontWeight.Bold else FontWeight.Medium,
             fontSize = 14.sp,
             color = if (accent) accentColors.primary else TextPrimary
@@ -1149,7 +1261,7 @@ fun ExportAudioDialog(
     tempoPercent: Float,
     pitchSemitones: Float,
     reverbEnabled: Boolean,
-    reverbPreset: ReverbPreset,
+    reverbPreset: com.example.audio.ReverbPreset,
     equalizerEnabled: Boolean,
     isExporting: Boolean,
     exportProgress: Float,
@@ -1172,14 +1284,14 @@ fun ExportAudioDialog(
         ) {
             Text(
                 text = "Export with Effects",
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = accent.primary
             )
             Text(
                 text = track.title,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = OutfitFont,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
                 color = TextPrimary,
@@ -1193,7 +1305,7 @@ fun ExportAudioDialog(
             }
             Text(
                 text = fxSummary,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = InterFont,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 color = TextMuted
@@ -1212,7 +1324,7 @@ fun ExportAudioDialog(
                     )
                     Text(
                         text = "Rendering audio ${(exportProgress * 100f).roundToInt()}%...",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontSize = 12.5.sp,
                         color = TextSecondary
                     )
@@ -1220,15 +1332,16 @@ fun ExportAudioDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(SurfaceIcon)
-                        .clickable(onClick = onCancelExport)
+                        .premiumClickable(pressScale = 0.97f, onClick = onCancelExport)
                         .padding(vertical = 11.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Cancel Export",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.5.sp,
                         color = TextPrimary
@@ -1241,15 +1354,18 @@ fun ExportAudioDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (active) accent.primary else SurfaceIcon)
-                                .clickable { selectedFormat = fmt }
+                                .premiumClickable(pressScale = 0.95f, glowOnAccent = active) {
+                                    selectedFormat = fmt
+                                }
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = fmt.label,
-                                fontFamily = PlusJakartaSansFont,
+                                fontFamily = InterFont,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 color = if (active) BgMain else TextSecondary,
@@ -1260,30 +1376,40 @@ fun ExportAudioDialog(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Cancel",
-                        fontFamily = PlusJakartaSansFont,
-                        fontSize = 13.5.sp,
-                        color = TextMuted,
+                    Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 14.dp, vertical = 9.dp)
-                    )
+                            .premiumClickable(pressScale = 0.95f, onClick = onDismiss)
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            fontFamily = InterFont,
+                            fontSize = 13.5.sp,
+                            color = TextMuted
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
                             .background(accent.primary)
                             .testTag("confirm_export_button")
-                            .clickable { onStartExport(selectedFormat) }
-                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                            .premiumClickable(pressScale = 0.95f, glowOnAccent = true) {
+                                onStartExport(selectedFormat)
+                            }
+                            .padding(horizontal = 18.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "Export",
-                            fontFamily = PlusJakartaSansFont,
+                            fontFamily = InterFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
                             color = BgMain
@@ -1317,7 +1443,7 @@ fun RenameTrackDialog(
         ) {
             Text(
                 text = title,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = TextPrimary
@@ -1336,7 +1462,7 @@ fun RenameTrackDialog(
                     singleLine = true,
                     cursorBrush = SolidColor(accent.primary),
                     textStyle = TextStyle(
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontSize = 14.sp,
                         color = TextPrimary
                     ),
@@ -1345,34 +1471,42 @@ fun RenameTrackDialog(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Cancel",
-                    fontFamily = PlusJakartaSansFont,
-                    fontSize = 13.5.sp,
-                    color = TextMuted,
+                Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 9.dp)
-                )
+                        .premiumClickable(pressScale = 0.95f, onClick = onDismiss)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Cancel",
+                        fontFamily = InterFont,
+                        fontSize = 13.5.sp,
+                        color = TextMuted
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(accent.primary)
-                        .clickable {
+                        .premiumClickable(pressScale = 0.95f, glowOnAccent = true) {
                             if (nameInput.isNotBlank()) {
                                 onConfirmRename(nameInput.trim())
                                 onDismiss()
                             }
                         }
-                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Save",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = BgMain
@@ -1404,45 +1538,53 @@ fun DeleteConfirmDialog(
         ) {
             Text(
                 text = title,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = TextPrimary
             )
             Text(
                 text = message,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = InterFont,
                 fontSize = 13.5.sp,
                 color = TextMuted
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Cancel",
-                    fontFamily = PlusJakartaSansFont,
-                    fontSize = 13.5.sp,
-                    color = TextMuted,
+                Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 9.dp)
-                )
+                        .premiumClickable(pressScale = 0.95f, onClick = onDismiss)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Cancel",
+                        fontFamily = InterFont,
+                        fontSize = 13.5.sp,
+                        color = TextMuted
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(accent.primary)
-                        .clickable {
+                        .premiumClickable(pressScale = 0.95f, glowOnAccent = true) {
                             onConfirm()
                             onDismiss()
                         }
-                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = confirmLabel,
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = BgMain
@@ -1471,7 +1613,7 @@ fun AudioRecorderBottomSheet(
     ) {
         Text(
             text = "Audio Recorder",
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = OutfitFont,
             fontWeight = FontWeight.Bold,
             fontSize = 17.sp,
             color = TextPrimary
@@ -1479,7 +1621,7 @@ fun AudioRecorderBottomSheet(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = if (isRecording) "Recording voice or instrument..." else "Record audio to change speed & pitch instantly.",
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = InterFont,
             fontSize = 13.sp,
             color = TextMuted
         )
@@ -1499,7 +1641,7 @@ fun AudioRecorderBottomSheet(
             Text(
                 text = formatTimeSec(recordingSeconds),
                 style = TextStyle(
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                     color = if (isRecording) accent.primary else TextSecondary,
@@ -1533,16 +1675,17 @@ fun AudioRecorderBottomSheet(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .background(SurfaceIcon)
                     .border(1.dp, BorderSubtle, CircleShape)
-                    .clickable(onClick = onCancel)
+                    .premiumClickable(pressScale = 0.96f, onClick = onCancel)
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = if (isRecording) "Discard" else "Close",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     color = TextSecondary
@@ -1552,9 +1695,10 @@ fun AudioRecorderBottomSheet(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .background(accent.primary)
-                    .clickable {
+                    .premiumClickable(pressScale = 0.96f, glowOnAccent = true) {
                         if (isRecording) onStopAndSave() else onStartRecord()
                     }
                     .padding(vertical = 12.dp),
@@ -1572,7 +1716,7 @@ fun AudioRecorderBottomSheet(
                     )
                     Text(
                         text = if (isRecording) "Stop & Save" else "Record",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = BgMain
@@ -1605,7 +1749,7 @@ fun CreateOrPickPlaylistDialog(
         ) {
             Text(
                 text = if (targetTrack != null) "Add to Playlist" else "Create Playlist",
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = TextPrimary
@@ -1622,8 +1766,9 @@ fun CreateOrPickPlaylistDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
-                                .clickable {
+                                .premiumClickable(pressScale = 0.97f) {
                                     onSelectPlaylist(pl)
                                     onDismiss()
                                 }
@@ -1633,14 +1778,14 @@ fun CreateOrPickPlaylistDialog(
                         ) {
                             Text(
                                 text = pl.name,
-                                fontFamily = PlusJakartaSansFont,
+                                fontFamily = OutfitFont,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                                 color = TextPrimary
                             )
                             Text(
                                 text = "${summary.validTrackCount} songs",
-                                fontFamily = PlusJakartaSansFont,
+                                fontFamily = InterFont,
                                 fontSize = 12.sp,
                                 color = TextMuted
                             )
@@ -1662,7 +1807,7 @@ fun CreateOrPickPlaylistDialog(
                 if (nameInput.isEmpty()) {
                     Text(
                         text = "New playlist name...",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontSize = 14.sp,
                         color = TextDim
                     )
@@ -1673,7 +1818,7 @@ fun CreateOrPickPlaylistDialog(
                     singleLine = true,
                     cursorBrush = SolidColor(accent.primary),
                     textStyle = TextStyle(
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontSize = 14.sp,
                         color = TextPrimary
                     ),
@@ -1686,32 +1831,39 @@ fun CreateOrPickPlaylistDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Cancel",
-                    fontFamily = PlusJakartaSansFont,
-                    fontSize = 13.5.sp,
-                    color = TextMuted,
+                Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 9.dp)
-                )
+                        .premiumClickable(pressScale = 0.95f, onClick = onDismiss)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Cancel",
+                        fontFamily = InterFont,
+                        fontSize = 13.5.sp,
+                        color = TextMuted
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(accent.primary)
-                        .clickable {
+                        .premiumClickable(pressScale = 0.95f, glowOnAccent = true) {
                             if (nameInput.isNotBlank()) {
                                 onCreatePlaylist(nameInput.trim())
                                 onDismiss()
                             }
                         }
-                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Create",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = BgMain
@@ -1722,12 +1874,97 @@ fun CreateOrPickPlaylistDialog(
     }
 }
 
+private data class AudioTechMetadata(
+    val sampleRateHz: Int? = null,
+    val bitrateKbps: Int? = null,
+    val channelCount: Int? = null
+)
+
 @Composable
 fun TrackInfoDialog(
     track: AudioTrackItem,
     onDismiss: () -> Unit
 ) {
     val accent = LocalAppAccent.current
+    val context = LocalContext.current
+    var techMeta by remember(track.uri) { mutableStateOf(AudioTechMetadata()) }
+
+    LaunchedEffect(track.uri, track.durationMs, track.sizeBytes) {
+        techMeta = withContext(Dispatchers.IO) {
+            var sampleRate: Int? = null
+            var bitrateBps: Int? = null
+            var channels: Int? = null
+
+            val extractor = MediaExtractor()
+            try {
+                val uri = Uri.parse(track.uri)
+                if (uri.scheme == "file" && uri.path != null) {
+                    extractor.setDataSource(uri.path!!)
+                } else {
+                    extractor.setDataSource(context, uri, null)
+                }
+                for (i in 0 until extractor.trackCount) {
+                    val fmt = extractor.getTrackFormat(i)
+                    val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                    if (mime.startsWith("audio/")) {
+                        if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            sampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        }
+                        if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        }
+                        if (fmt.containsKey(MediaFormat.KEY_BIT_RATE)) {
+                            bitrateBps = fmt.getInteger(MediaFormat.KEY_BIT_RATE)
+                        }
+                        break
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    extractor.release()
+                } catch (_: Throwable) {
+                }
+            }
+
+            if (bitrateBps == null || sampleRate == null) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    val uri = Uri.parse(track.uri)
+                    if (uri.scheme == "file" && uri.path != null) {
+                        retriever.setDataSource(uri.path!!)
+                    } else {
+                        retriever.setDataSource(context, uri)
+                    }
+                    if (bitrateBps == null) {
+                        bitrateBps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                            ?.toIntOrNull()
+                    }
+                    if (sampleRate == null) {
+                        sampleRate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+                            ?.toIntOrNull()
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    try {
+                        retriever.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+
+            if ((bitrateBps == null || bitrateBps <= 0) && track.sizeBytes > 0L && track.durationMs > 0L) {
+                bitrateBps = ((track.sizeBytes * 8000L) / track.durationMs).toInt()
+            }
+
+            AudioTechMetadata(
+                sampleRateHz = sampleRate?.takeIf { it > 0 },
+                bitrateKbps = bitrateBps?.takeIf { it > 0 }?.let { (it / 1000.0).roundToInt() },
+                channelCount = channels?.takeIf { it > 0 }
+            )
+        }
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -1740,7 +1977,7 @@ fun TrackInfoDialog(
         ) {
             Text(
                 text = "Track Info",
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = accent.primary
@@ -1750,24 +1987,42 @@ fun TrackInfoDialog(
             InfoLine("Album", track.album)
             InfoLine("Folder", track.folderName)
             InfoLine("Duration", formatTimeMs(track.durationMs))
+            techMeta.sampleRateHz?.let { sr ->
+                InfoLine("Sample Rate", "${String.format(Locale.US, "%.1f", sr / 1000f)} kHz")
+            }
+            techMeta.bitrateKbps?.let { kbps ->
+                InfoLine("Bitrate", "$kbps kbps")
+            }
+            techMeta.channelCount?.let { ch ->
+                InfoLine("Channels", if (ch == 1) "Mono" else if (ch == 2) "Stereo" else "$ch ch")
+            }
             if (track.mimeType.isNotBlank()) InfoLine("Format", track.mimeType)
             if (track.sizeBytes > 0L) {
                 val mb = track.sizeBytes / (1024f * 1024f)
                 InfoLine("Size", String.format(Locale.US, "%.2f MB", mb))
             }
+            val locationDisplay = remember(track.uri) {
+                val parsed = Uri.parse(track.uri)
+                when (parsed.scheme) {
+                    "file" -> parsed.path?.let { File(it).parent ?: it } ?: track.uri
+                    else -> parsed.lastPathSegment ?: track.folderName
+                }
+            }
+            InfoLine("Source", locationDisplay)
             Spacer(modifier = Modifier.height(6.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .background(SurfaceIcon)
-                    .clickable(onClick = onDismiss)
+                    .premiumClickable(pressScale = 0.97f, onClick = onDismiss)
                     .padding(vertical = 11.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Close",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.5.sp,
                     color = TextPrimary
@@ -1785,17 +2040,20 @@ private fun InfoLine(label: String, value: String) {
     ) {
         Text(
             text = label,
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = InterFont,
             fontSize = 12.5.sp,
             color = TextMuted
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
-            fontFamily = PlusJakartaSansFont,
-            fontWeight = FontWeight.Medium,
-            fontSize = 12.5.sp,
-            color = TextPrimary,
+            style = TextStyle(
+                fontFamily = InterFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.5.sp,
+                color = TextPrimary,
+                fontFeatureSettings = "tnum"
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1803,7 +2061,7 @@ private fun InfoLine(label: String, value: String) {
 }
 
 /**
- * Flush bottom-attached sheet container (#16191F, rounded-t-[26dp]) with interactive vertical swipe-down to dismiss.
+ * Flush bottom-attached sheet container (#16191F, rounded-t-[26dp]) with uninterrupted single-gesture swipe-down dismissal.
  */
 @Composable
 private fun BottomSheetContainer(
@@ -1812,37 +2070,98 @@ private fun BottomSheetContainer(
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val sheetOffsetY = remember { Animatable(240f) }
-    val backdropAlpha = remember { Animatable(0f) }
+
+    var measuredSheetHeightPx by remember { mutableFloatStateOf(900f) }
+    var liveDragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var isUserDragging by remember { mutableStateOf(false) }
+    var isClosing by remember { mutableStateOf(false) }
+
+    val sheetOffsetAnim = remember { Animatable(600f) }
+    val backdropAlphaAnim = remember { Animatable(0f) }
+
+    val enterEasing = remember { CubicBezierEasing(0.16f, 1f, 0.3f, 1f) }
+    val minDismissThresholdPx = with(density) { 86.dp.toPx() }
+    val minFlingVelocityPx = with(density) { 360.dp.toPx() }
 
     LaunchedEffect(Unit) {
         launch {
-            sheetOffsetY.animateTo(0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            sheetOffsetAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 240, easing = enterEasing)
+            )
         }
         launch {
-            backdropAlpha.animateTo(1f, animationSpec = spring(stiffness = Spring.StiffnessMedium))
+            backdropAlphaAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 200)
+            )
         }
     }
 
-    fun finishDrag() {
+    fun dismissSmoothly() {
+        if (isClosing) return
+        isClosing = true
+        val startOffset = if (isUserDragging) liveDragOffsetPx else sheetOffsetAnim.value
+        isUserDragging = false
+        val targetExitPx = (measuredSheetHeightPx + 140f).coerceAtLeast(startOffset + 320f)
         scope.launch {
-            if (allowSwipeDismiss && sheetOffsetY.value > 110f) {
-                sheetOffsetY.animateTo(600f, animationSpec = spring(stiffness = Spring.StiffnessMedium))
-                currentOnDismiss()
-            } else {
-                sheetOffsetY.animateTo(0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            sheetOffsetAnim.snapTo(startOffset.coerceAtLeast(0f))
+            launch {
+                backdropAlphaAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 175)
+                )
             }
+            sheetOffsetAnim.animateTo(
+                targetValue = targetExitPx,
+                animationSpec = tween(durationMillis = 190, easing = FastOutLinearInEasing)
+            )
+            currentOnDismiss()
+        }
+    }
+
+    fun snapBackSmoothly() {
+        if (isClosing) return
+        val startOffset = if (isUserDragging) liveDragOffsetPx else sheetOffsetAnim.value
+        isUserDragging = false
+        liveDragOffsetPx = 0f
+        scope.launch {
+            sheetOffsetAnim.snapTo(startOffset.coerceAtLeast(0f))
+            sheetOffsetAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+        }
+    }
+
+    fun settleDrag(velocityY: Float = 0f) {
+        if (isClosing) return
+        val currentOffset = if (isUserDragging) liveDragOffsetPx else sheetOffsetAnim.value
+        val threshold = min(minDismissThresholdPx, measuredSheetHeightPx * 0.22f).coerceAtLeast(48f)
+        if (allowSwipeDismiss && (velocityY > minFlingVelocityPx || currentOffset > threshold)) {
+            dismissSmoothly()
+        } else {
+            snapBackSmoothly()
         }
     }
 
     val sheetNestedScroll = remember(allowSwipeDismiss) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (allowSwipeDismiss && source == NestedScrollSource.UserInput && sheetOffsetY.value > 0f && available.y < 0f) {
-                    val consumedY = available.y.coerceAtLeast(-sheetOffsetY.value)
-                    scope.launch { sheetOffsetY.snapTo((sheetOffsetY.value + consumedY).coerceAtLeast(0f)) }
-                    return Offset(0f, consumedY)
+                if (allowSwipeDismiss && !isClosing && source == NestedScrollSource.UserInput) {
+                    val activeOffset = if (isUserDragging) liveDragOffsetPx else sheetOffsetAnim.value
+                    if (activeOffset > 0f && available.y < 0f) {
+                        isUserDragging = true
+                        val next = (activeOffset + available.y).coerceAtLeast(0f)
+                        val consumedY = next - activeOffset
+                        liveDragOffsetPx = next
+                        return Offset(0f, consumedY)
+                    }
                 }
                 return Offset.Zero
             }
@@ -1852,47 +2171,55 @@ private fun BottomSheetContainer(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (allowSwipeDismiss && source == NestedScrollSource.UserInput && available.y > 0f) {
-                    scope.launch { sheetOffsetY.snapTo((sheetOffsetY.value + available.y).coerceAtLeast(0f)) }
+                if (allowSwipeDismiss && !isClosing && source == NestedScrollSource.UserInput && available.y > 0f) {
+                    val base = if (isUserDragging) liveDragOffsetPx else sheetOffsetAnim.value
+                    isUserDragging = true
+                    liveDragOffsetPx = (base + available.y).coerceAtLeast(0f)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (allowSwipeDismiss && sheetOffsetY.value > 0f) {
-                    if (available.y > 900f || sheetOffsetY.value > 110f) {
-                        sheetOffsetY.animateTo(600f, animationSpec = spring(stiffness = Spring.StiffnessMedium))
-                        currentOnDismiss()
-                    } else {
-                        sheetOffsetY.animateTo(0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-                    }
+                val activeOffset = if (isUserDragging) liveDragOffsetPx else sheetOffsetAnim.value
+                if (allowSwipeDismiss && !isClosing && activeOffset > 0f) {
+                    settleDrag(velocityY = available.y)
                     return available
                 }
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (sheetOffsetY.value > 0f) {
-                    finishDrag()
+                val activeOffset = if (isUserDragging) liveDragOffsetPx else sheetOffsetAnim.value
+                if (!isClosing && activeOffset > 0f) {
+                    settleDrag(velocityY = available.y)
                 }
                 return Velocity.Zero
             }
         }
     }
 
+    val displayedOffsetY = (if (isUserDragging) liveDragOffsetPx else sheetOffsetAnim.value).coerceAtLeast(0f)
+    val dragAlphaFactor = (1f - (displayedOffsetY / measuredSheetHeightPx.coerceAtLeast(1f)) * 0.65f)
+        .coerceIn(0f, 1f)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackdropColor.copy(alpha = 0.85f * backdropAlpha.value))
-            .clickable(onClick = onDismiss),
+            .background(BackdropColor.copy(alpha = 0.85f * backdropAlphaAnim.value * dragAlphaFactor))
+            .clickable { dismissSmoothly() },
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .onSizeChanged { sz ->
+                    if (sz.height > 0) {
+                        measuredSheetHeightPx = sz.height.toFloat()
+                    }
+                }
                 .graphicsLayer {
-                    translationY = sheetOffsetY.value.coerceAtLeast(0f)
+                    translationY = displayedOffsetY
                 }
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(SurfaceSheet)
@@ -1905,15 +2232,24 @@ private fun BottomSheetContainer(
                 .pointerInput(allowSwipeDismiss) {
                     if (allowSwipeDismiss) {
                         detectVerticalDragGestures(
-                            onVerticalDrag = { change, dragAmount ->
-                                val next = (sheetOffsetY.value + dragAmount).coerceAtLeast(0f)
-                                if (next > 0f || dragAmount > 0f) {
-                                    change.consume()
-                                    scope.launch { sheetOffsetY.snapTo(next) }
+                            onDragStart = {
+                                if (!isClosing) {
+                                    liveDragOffsetPx = if (isUserDragging) liveDragOffsetPx else sheetOffsetAnim.value
+                                    isUserDragging = true
                                 }
                             },
-                            onDragEnd = { finishDrag() },
-                            onDragCancel = { finishDrag() }
+                            onVerticalDrag = { change, dragAmount ->
+                                if (!isClosing) {
+                                    val next = (liveDragOffsetPx + dragAmount).coerceAtLeast(0f)
+                                    if (next > 0f || dragAmount > 0f) {
+                                        change.consume()
+                                        isUserDragging = true
+                                        liveDragOffsetPx = next
+                                    }
+                                }
+                            },
+                            onDragEnd = { settleDrag(velocityY = 0f) },
+                            onDragCancel = { settleDrag(velocityY = 0f) }
                         )
                     }
                 }
@@ -1935,6 +2271,197 @@ private fun BottomSheetContainer(
     }
 }
 
+enum class NumericDspInputMode {
+    TEMPO,
+    PITCH
+}
+
+@Composable
+fun NumericDspInputDialog(
+    mode: NumericDspInputMode,
+    currentValue: Float,
+    onApply: (Float) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = LocalAppAccent.current
+    var textValue by remember(mode, currentValue) {
+        mutableStateOf(
+            if (mode == NumericDspInputMode.TEMPO) {
+                currentValue.roundToInt().toString()
+            } else {
+                String.format(Locale.US, "%.2f", currentValue)
+            }
+        )
+    }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    fun submitInput() {
+        val parsed = textValue.trim().replace(',', '.').toFloatOrNull()
+        if (parsed == null) {
+            validationError = "Enter a valid number"
+            return
+        }
+        val inRange = if (mode == NumericDspInputMode.TEMPO) {
+            parsed in 25f..200f
+        } else {
+            parsed in -12f..12f
+        }
+        if (!inRange) {
+            validationError = if (mode == NumericDspInputMode.TEMPO) {
+                "Range: 25 to 200%"
+            } else {
+                "Range: -12.00 to +12.00 st"
+            }
+            return
+        }
+        onApply(parsed)
+        onDismiss()
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(SurfaceSheet)
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (mode == NumericDspInputMode.TEMPO) "Set Tempo (%)" else "Set Pitch (Semitones)",
+                fontFamily = OutfitFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                color = accent.primary
+            )
+            Text(
+                text = if (mode == NumericDspInputMode.TEMPO) {
+                    "Enter exact playback speed between 25% and 200%"
+                } else {
+                    "Enter exact semitones from -12.00 to +12.00"
+                },
+                fontFamily = InterFont,
+                fontSize = 12.5.sp,
+                color = TextMuted
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(SurfaceInput)
+                    .border(
+                        width = 1.dp,
+                        color = if (validationError != null) accent.primary else BorderSubtle,
+                        shape = CircleShape
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                BasicTextField(
+                    value = textValue,
+                    onValueChange = {
+                        textValue = it
+                        validationError = null
+                    },
+                    singleLine = true,
+                    cursorBrush = SolidColor(accent.primary),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (mode == NumericDspInputMode.TEMPO) KeyboardType.Decimal else KeyboardType.Text,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitInput() }),
+                    textStyle = TextStyle(
+                        fontFamily = OutfitFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        color = TextPrimary,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("numeric_dsp_input")
+                )
+            }
+            if (validationError != null) {
+                Text(
+                    text = validationError.orEmpty(),
+                    fontFamily = InterFont,
+                    fontSize = 12.sp,
+                    color = accent.primary
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(SurfaceIcon)
+                        .testTag("numeric_dsp_reset")
+                        .premiumClickable(pressScale = 0.95f) {
+                            onReset()
+                            onDismiss()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (mode == NumericDspInputMode.TEMPO) "Reset 100%" else "Reset 0.00",
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        color = TextSecondary
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .premiumClickable(pressScale = 0.95f, onClick = onDismiss)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            fontFamily = InterFont,
+                            fontSize = 13.5.sp,
+                            color = TextMuted
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .background(accent.primary)
+                            .testTag("numeric_dsp_apply")
+                            .premiumClickable(pressScale = 0.95f, glowOnAccent = true) {
+                                submitInput()
+                            }
+                            .padding(horizontal = 18.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Apply",
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = BgMain
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun FloatingToastBanner(
     message: String,
@@ -1951,7 +2478,7 @@ fun FloatingToastBanner(
     ) {
         Text(
             text = message,
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = InterFont,
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.sp,
             color = TextPrimary,

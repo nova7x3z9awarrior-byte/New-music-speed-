@@ -556,8 +556,8 @@ fun DiamondMoreIcon(
 ) {
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val r = 1.7f * s
-        val ys = floatArrayOf(5.5f, 12f, 18.5f)
+        val r = 2.05f * s
+        val ys = floatArrayOf(5f, 12f, 19f)
         for (cy in ys) {
             drawCircle(
                 color = color,
@@ -772,9 +772,12 @@ fun TransportPlayIcon(color: Color, size: Dp = 28.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
         val path = Path().apply {
-            moveTo(7.7f * s, 4f * s)
-            lineTo(7.7f * s, 20f * s)
-            lineTo(20.7f * s, 12f * s)
+            moveTo(8.2f * s, 5.2f * s)
+            cubicTo(8.2f * s, 4.15f * s, 9.35f * s, 3.52f * s, 10.23f * s, 4.08f * s)
+            lineTo(19.95f * s, 10.88f * s)
+            cubicTo(20.72f * s, 11.42f * s, 20.72f * s, 12.58f * s, 19.95f * s, 13.12f * s)
+            lineTo(10.23f * s, 19.92f * s)
+            cubicTo(9.35f * s, 20.48f * s, 8.2f * s, 19.85f * s, 8.2f * s, 18.8f * s)
             close()
         }
         drawPath(path, color = color)
@@ -785,8 +788,19 @@ fun TransportPlayIcon(color: Color, size: Dp = 28.dp) {
 fun TransportPauseIcon(color: Color, size: Dp = 28.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        drawRect(color = color, topLeft = Offset(6f * s, 5f * s), size = Size(4.5f * s, 14f * s))
-        drawRect(color = color, topLeft = Offset(13.5f * s, 5f * s), size = Size(4.5f * s, 14f * s))
+        val r = CornerRadius(1.6f * s, 1.6f * s)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(6.2f * s, 4.8f * s),
+            size = Size(4.2f * s, 14.4f * s),
+            cornerRadius = r
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(13.6f * s, 4.8f * s),
+            size = Size(4.2f * s, 14.4f * s),
+            cornerRadius = r
+        )
     }
 }
 
@@ -827,14 +841,18 @@ fun TransportPrevIcon(color: Color, size: Dp = 21.dp) {
         val s = this.size.minDimension / 24f
         drawRoundRect(
             color = color,
-            topLeft = Offset(5f * s, 5f * s),
-            size = Size(3f * s, 14f * s),
-            cornerRadius = CornerRadius(1f * s, 1f * s)
+            topLeft = Offset(5.2f * s, 5.4f * s),
+            size = Size(2.7f * s, 13.2f * s),
+            cornerRadius = CornerRadius(1.35f * s, 1.35f * s)
         )
         val tri = Path().apply {
-            moveTo(19f * s, 5f * s)
-            lineTo(9f * s, 12f * s)
-            lineTo(19f * s, 19f * s)
+            moveTo(18.5f * s, 6.2f * s)
+            lineTo(10.1f * s, 11.4f * s)
+            cubicTo(9.45f * s, 11.8f * s, 9.45f * s, 12.2f * s, 10.1f * s, 12.6f * s)
+            lineTo(18.5f * s, 17.8f * s)
+            cubicTo(19.15f * s, 18.2f * s, 19.6f * s, 17.85f * s, 19.6f * s, 17.1f * s)
+            lineTo(19.6f * s, 6.9f * s)
+            cubicTo(19.6f * s, 6.15f * s, 19.15f * s, 5.8f * s, 18.5f * s, 6.2f * s)
             close()
         }
         drawPath(tri, color = color)
@@ -846,17 +864,21 @@ fun TransportNextIcon(color: Color, size: Dp = 21.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
         val tri = Path().apply {
-            moveTo(5f * s, 5f * s)
-            lineTo(15f * s, 12f * s)
-            lineTo(5f * s, 19f * s)
+            moveTo(5.5f * s, 6.2f * s)
+            lineTo(13.9f * s, 11.4f * s)
+            cubicTo(14.55f * s, 11.8f * s, 14.55f * s, 12.2f * s, 13.9f * s, 12.6f * s)
+            lineTo(5.5f * s, 17.8f * s)
+            cubicTo(4.85f * s, 18.2f * s, 4.4f * s, 17.85f * s, 4.4f * s, 17.1f * s)
+            lineTo(4.4f * s, 6.9f * s)
+            cubicTo(4.4f * s, 6.15f * s, 4.85f * s, 5.8f * s, 5.5f * s, 6.2f * s)
             close()
         }
         drawPath(tri, color = color)
         drawRoundRect(
             color = color,
-            topLeft = Offset(16f * s, 5f * s),
-            size = Size(3f * s, 14f * s),
-            cornerRadius = CornerRadius(1f * s, 1f * s)
+            topLeft = Offset(16.1f * s, 5.4f * s),
+            size = Size(2.7f * s, 13.2f * s),
+            cornerRadius = CornerRadius(1.35f * s, 1.35f * s)
         )
     }
 }
@@ -865,11 +887,12 @@ fun TransportNextIcon(color: Color, size: Dp = 21.dp) {
 fun TransportRewindIcon(color: Color, size: Dp = 21.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
+        val st = Stroke(width = 2.4f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val p = Path().apply {
-            moveTo(11f * s, 5f * s); lineTo(2f * s, 12f * s); lineTo(11f * s, 19f * s); close()
-            moveTo(22f * s, 5f * s); lineTo(13f * s, 12f * s); lineTo(22f * s, 19f * s); close()
+            moveTo(11f * s, 6.5f * s); lineTo(5f * s, 12f * s); lineTo(11f * s, 17.5f * s)
+            moveTo(18.5f * s, 6.5f * s); lineTo(12.5f * s, 12f * s); lineTo(18.5f * s, 17.5f * s)
         }
-        drawPath(p, color = color)
+        drawPath(p, color = color, style = st)
     }
 }
 
@@ -877,11 +900,12 @@ fun TransportRewindIcon(color: Color, size: Dp = 21.dp) {
 fun TransportForwardIcon(color: Color, size: Dp = 21.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
+        val st = Stroke(width = 2.4f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val p = Path().apply {
-            moveTo(13f * s, 5f * s); lineTo(22f * s, 12f * s); lineTo(13f * s, 19f * s); close()
-            moveTo(2f * s, 5f * s); lineTo(11f * s, 12f * s); lineTo(2f * s, 19f * s); close()
+            moveTo(5.5f * s, 6.5f * s); lineTo(11.5f * s, 12f * s); lineTo(5.5f * s, 17.5f * s)
+            moveTo(13f * s, 6.5f * s); lineTo(19f * s, 12f * s); lineTo(13f * s, 17.5f * s)
         }
-        drawPath(p, color = color)
+        drawPath(p, color = color, style = st)
     }
 }
 

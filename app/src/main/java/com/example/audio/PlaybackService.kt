@@ -28,8 +28,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.pow
 
 /**
  * Shared real-time DSP and playback-policy bridge so slider updates, EQ, Reverb mix,
@@ -185,10 +183,9 @@ object DspEngineController {
         serviceInstance?.applyHeadsetUnplugPolicy(enabled)
     }
 
-    fun buildPlaybackParameters(tempoPercent: Float, pitchSemitones: Float): PlaybackParameters {
-        val speed = (tempoPercent / 100f).coerceIn(0.25f, 2.0f)
-        val pitchFactor = 2.0.pow((pitchSemitones.coerceIn(-12f, 12f)) / 12.0).toFloat()
-        return PlaybackParameters(speed, pitchFactor)
+    fun stopAndShutdownIfActive() {
+        val service = serviceInstance ?: return
+        service.shutdownGracefully()
     }
 }
 
@@ -216,17 +213,11 @@ class PlaybackService : MediaSessionService() {
                 equalizerProcessor,
                 reverbProcessor
             )
-            private var lastAppliedSpeed = 1.0f
-
             override fun getAudioProcessors(): Array<AudioProcessor> = processors
 
             override fun applyPlaybackParameters(playbackParameters: PlaybackParameters): PlaybackParameters {
-                if (abs(playbackParameters.speed - lastAppliedSpeed) > 0.002f) {
-                    timePitchProcessor.resetDurationCounters()
-                    lastAppliedSpeed = playbackParameters.speed
-                }
-                timePitchProcessor.setTempo(playbackParameters.speed)
-                timePitchProcessor.setPitchFactor(playbackParameters.pitch)
+                // Tempo and pitch are managed lock-free via DspEngineController;
+                // never clobber user DSP state with ExoPlayer defaults.
                 return playbackParameters
             }
 
@@ -240,8 +231,8 @@ class PlaybackService : MediaSessionService() {
         }
 
         val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-            .setMinPcmBufferDurationUs(320_000)
-            .setMaxPcmBufferDurationUs(600_000)
+            .setMinPcmBufferDurationUs(90_000)
+            .setMaxPcmBufferDurationUs(140_000)
             .build()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -305,10 +296,6 @@ class PlaybackService : MediaSessionService() {
                     DspEngineController.updateEqualizer(prefs.equalizer)
                     DspEngineController.updateBackgroundPlaybackEnabled(prefs.backgroundPlaybackEnabled)
                     DspEngineController.updatePauseOnHeadsetUnplug(prefs.pauseOnHeadsetUnplug)
-                    exoPlayer?.playbackParameters = DspEngineController.buildPlaybackParameters(
-                        prefs.globalTempoPercent,
-                        prefs.globalPitchSemitones
-                    )
                 }
             }
         }
@@ -341,19 +328,24 @@ class PlaybackService : MediaSessionService() {
         return mediaSession
     }
 
+    internal fun shutdownGracefully() {
+        val player = mediaSession?.player ?: exoPlayer
+        player?.pause()
+        player?.stop()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        stopSelf()
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
         val keepRunning = DspEngineController.backgroundPlaybackEnabled
         if (!keepRunning || player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            player?.pause()
-            player?.stop()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(true)
-            }
-            stopSelf()
+            shutdownGracefully()
         }
     }
 

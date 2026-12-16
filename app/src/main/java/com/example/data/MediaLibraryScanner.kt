@@ -111,17 +111,17 @@ class MediaLibraryScanner(private val context: Context) {
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                         id
                     )
-                    val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else 0L
-                    val artUri = if (albumId > 0L) {
-                        ContentUris.withAppendedId(albumArtBaseUri, albumId).toString()
-                    } else null
-
                     val rawTitle = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
                         ?: cursor.getString(nameCol)?.substringBeforeLast('.')
                         ?: "Audio $id"
                     val artist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
                         ?: "<unknown artist>"
-                    val album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() } ?: "Unknown Album"
+                    val rawAlbum = cursor.getString(albumCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                    val album = rawAlbum ?: "Unknown Album"
+                    val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else 0L
+                    val artUri = if (albumId > 0L && rawAlbum != null) {
+                        ContentUris.withAppendedId(albumArtBaseUri, albumId).toString()
+                    } else null
 
                     var isAppExported = false
                     val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

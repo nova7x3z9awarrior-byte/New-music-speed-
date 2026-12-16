@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -195,7 +197,7 @@ fun UnipolarSleekSlider(
 
     Box(
         modifier = modifier
-            .height(44.dp)
+            .height(48.dp)
             .testTag(testTagName)
             .semantics { contentDescription = contentDescriptionText }
             .pointerInput(Unit) {
@@ -396,7 +398,7 @@ fun ReverbSquareSwitch(
             .clickable(
                 role = Role.Switch,
                 interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(bounded = false, radius = 26.dp),
+                indication = ripple(bounded = false, radius = 26.dp, color = accent.primary.copy(alpha = 0.35f)),
                 onClick = onCheckedChange
             )
             .padding(vertical = 9.dp),
@@ -434,19 +436,27 @@ fun SharpIconButton(
     touchSize: Dp = 48.dp,
     visualCircleSize: Dp? = null,
     visualCircleColor: Color = SurfaceIcon,
+    visualCircleBorderColor: Color? = null,
     repeatOnHold: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val accent = LocalAppAccent.current
     val scope = rememberCoroutineScope()
     val currentOnClick by rememberUpdatedState(onClick)
-    val clipShape = if (visualCircleSize != null) CircleShape else RoundedCornerShape(10.dp)
+    val clipShape = if (visualCircleSize != null) CircleShape else RoundedCornerShape(14.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val isClickablePressed by interactionSource.collectIsPressedAsState()
     var isHoldPressed by remember { mutableStateOf(false) }
+    val isPressed = isClickablePressed || isHoldPressed
     val pressScale by animateFloatAsState(
-        targetValue = if (isClickablePressed || isHoldPressed) 0.92f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        targetValue = if (isPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "iconBtnPressScale"
+    )
+    val pressGlowAlpha by animateFloatAsState(
+        targetValue = if (isPressed) 0.14f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "iconBtnPressGlow"
     )
 
     val baseModifier = modifier
@@ -465,7 +475,20 @@ fun SharpIconButton(
                         scaleY = pressScale
                     }
                     .clip(CircleShape)
-                    .background(visualCircleColor),
+                    .background(visualCircleColor)
+                    .then(
+                        if (visualCircleBorderColor != null) {
+                            Modifier.border(1.dp, visualCircleBorderColor, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .drawWithContent {
+                        drawContent()
+                        if (pressGlowAlpha > 0.002f) {
+                            drawRect(accent.primary.copy(alpha = pressGlowAlpha))
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 content()
@@ -515,7 +538,7 @@ fun SharpIconButton(
         Box(
             modifier = baseModifier.clickable(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = Color.White),
+                indication = ripple(bounded = true, color = accent.primary.copy(alpha = 0.34f)),
                 onClick = onClick
             ),
             contentAlignment = Alignment.Center
@@ -526,7 +549,8 @@ fun SharpIconButton(
 }
 
 /**
- * Album artwork thumbnail with smooth Coil async loading and branded MusicNote fallback.
+ * Album artwork thumbnail with per-song embedded artwork extraction (keyed by trackUri),
+ * smooth Coil crossfade, and branded MusicNote fallback.
  */
 @Composable
 fun TrackArtworkBox(
@@ -537,8 +561,14 @@ fun TrackArtworkBox(
     iconSize: Dp = 18.dp,
     shape: Shape = RoundedCornerShape(cornerRadius),
     backgroundColor: Color = SurfaceIcon,
+    trackUri: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val customLoader = remember(context) { TrackArtworkLoader.get(context) }
+    val hasTrackUri = !trackUri.isNullOrBlank()
+    val hasFallbackArt = !albumArtUri.isNullOrBlank()
+
     Box(
         modifier = modifier
             .size(boxSize)
@@ -547,9 +577,20 @@ fun TrackArtworkBox(
         contentAlignment = Alignment.Center
     ) {
         MusicNoteBoxIcon(color = iconTint, size = iconSize)
-        if (!albumArtUri.isNullOrBlank()) {
+        if (hasTrackUri) {
             coil.compose.AsyncImage(
-                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                model = coil.request.ImageRequest.Builder(context)
+                    .data(TrackArtworkRequest(trackUri = trackUri, fallbackAlbumArtUri = albumArtUri))
+                    .crossfade(true)
+                    .build(),
+                imageLoader = customLoader,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (hasFallbackArt) {
+            coil.compose.AsyncImage(
+                model = coil.request.ImageRequest.Builder(context)
                     .data(albumArtUri)
                     .crossfade(true)
                     .build(),

@@ -63,6 +63,8 @@ import com.example.ui.screens.FullPlayerScreen
 import com.example.ui.screens.HiddenTracksDialog
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MiniPlayerDock
+import com.example.ui.screens.NumericDspInputDialog
+import com.example.ui.screens.NumericDspInputMode
 import com.example.ui.screens.QueueBottomSheet
 import com.example.ui.screens.RenameTrackDialog
 import com.example.ui.screens.SettingsScreen
@@ -91,13 +93,17 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing && !isChangingConfigurations && !DspEngineController.backgroundPlaybackEnabled) {
+        val shouldStopBackgroundService = isFinishing &&
+            !isChangingConfigurations &&
+            !DspEngineController.backgroundPlaybackEnabled
+        super.onDestroy()
+        if (shouldStopBackgroundService) {
             try {
+                DspEngineController.stopAndShutdownIfActive()
                 stopService(Intent(this, PlaybackService::class.java))
             } catch (_: Throwable) {
             }
         }
-        super.onDestroy()
     }
 }
 
@@ -206,6 +212,7 @@ fun MusicSpeedAppRoot(
     var renamePlaylistTarget by remember { mutableStateOf<PlaylistItem?>(null) }
     var deleteTrackConfirm by remember { mutableStateOf<AudioTrackItem?>(null) }
     var deletePlaylistConfirm by remember { mutableStateOf<PlaylistItem?>(null) }
+    var numericInputMode by remember { mutableStateOf<NumericDspInputMode?>(null) }
 
     var wasExporting by remember { mutableStateOf(false) }
     LaunchedEffect(state.isExporting) {
@@ -248,6 +255,7 @@ fun MusicSpeedAppRoot(
         exportTargetTrack != null || renameTargetTrack != null ||
         renamePlaylistTarget != null ||
         deleteTrackConfirm != null || deletePlaylistConfirm != null ||
+        numericInputMode != null ||
         isPlayerExpandedState ||
         state.selectedGroupFilter != null ||
         state.selectedPlaylistId != null
@@ -258,6 +266,7 @@ fun MusicSpeedAppRoot(
                 if (state.isExporting) viewModel.cancelExport()
                 exportTargetTrack = null
             }
+            numericInputMode != null -> numericInputMode = null
             renamePlaylistTarget != null -> renamePlaylistTarget = null
             renameTargetTrack != null -> renameTargetTrack = null
             deleteTrackConfirm != null -> deleteTrackConfirm = null
@@ -436,11 +445,13 @@ fun MusicSpeedAppRoot(
                             },
                             onTempoStep = { delta -> viewModel.stepTempo(delta) },
                             onTempoReset = { viewModel.resetTempo() },
+                            onOpenTempoInput = { numericInputMode = NumericDspInputMode.TEMPO },
                             onPitchFractionChange = { frac ->
                                 viewModel.setPitchSemitones(fractionToPitch(frac))
                             },
                             onPitchStep = { sign -> viewModel.stepPitch(sign) },
                             onPitchReset = { viewModel.resetPitch() },
+                            onOpenPitchInput = { numericInputMode = NumericDspInputMode.PITCH },
                             onToggleReverb = { viewModel.toggleReverb() },
                             onSelectReverbPreset = { preset -> viewModel.selectReverbPreset(preset) },
                             onReverbWetMixChange = { wet -> viewModel.setReverbWetMix(wet) },
@@ -498,6 +509,7 @@ fun MusicSpeedAppRoot(
                                 audioPermissionLauncher.launch(audioReadPermission)
                             }
                         },
+                        onOpenHiddenTracks = { hiddenTracksDialogOpen = true },
                         onResetAllEffects = { viewModel.resetAllEffects() }
                     )
                 }
@@ -541,6 +553,13 @@ fun MusicSpeedAppRoot(
                             viewModel.selectTab(LibraryTab.PLAYLISTS)
                             closePlayerAnimated()
                         },
+                        onOpenNowPlaying = {
+                            if (state.currentTrack != null || state.allTracks.isNotEmpty()) {
+                                openPlayerAnimated()
+                            } else {
+                                viewModel.showToast("No track loaded yet. Pick audio or scan library.")
+                            }
+                        },
                         onOpenEqualizer = { equalizerSheetOpen = true },
                         onOpenRecorder = { recorderSheetOpen = true },
                         onOpenAudioPicker = {
@@ -556,12 +575,9 @@ fun MusicSpeedAppRoot(
                         onAddMusicFolder = {
                             folderPickerLauncher.launch(null)
                         },
-                        onOpenNowPlaying = {
-                            if (state.currentTrack != null || state.allTracks.isNotEmpty()) {
-                                openPlayerAnimated()
-                            } else {
-                                viewModel.showToast("No track loaded yet. Pick audio or scan library.")
-                            }
+                        onOpenHiddenTracks = { hiddenTracksDialogOpen = true },
+                        onToggleBackgroundPlayback = {
+                            viewModel.setBackgroundPlaybackEnabled(!state.backgroundPlaybackEnabled)
                         },
                         onOpenFullSettings = { settingsScreenOpen = true }
                     )
@@ -798,6 +814,33 @@ fun MusicSpeedAppRoot(
                         confirmLabel = "Delete",
                         onConfirm = { viewModel.deletePlaylist(activeDeletePlaylist.id) },
                         onDismiss = { deletePlaylistConfirm = null }
+                    )
+                }
+
+                val activeNumericMode = numericInputMode
+                if (activeNumericMode != null) {
+                    NumericDspInputDialog(
+                        mode = activeNumericMode,
+                        currentValue = if (activeNumericMode == NumericDspInputMode.TEMPO) {
+                            state.tempoPercent
+                        } else {
+                            state.pitchSemitones
+                        },
+                        onApply = { entered ->
+                            if (activeNumericMode == NumericDspInputMode.TEMPO) {
+                                viewModel.setTempoPercent(entered, immediateSync = true)
+                            } else {
+                                viewModel.setPitchSemitones(entered, immediateSync = true)
+                            }
+                        },
+                        onReset = {
+                            if (activeNumericMode == NumericDspInputMode.TEMPO) {
+                                viewModel.resetTempo()
+                            } else {
+                                viewModel.resetPitch()
+                            }
+                        },
+                        onDismiss = { numericInputMode = null }
                     )
                 }
 

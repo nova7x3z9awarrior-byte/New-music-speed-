@@ -190,7 +190,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var recordingJob: Job? = null
     private var toastJob: Job? = null
     private var saveDspJob: Job? = null
-    private var paramSyncJob: Job? = null
     private var exportJob: Job? = null
     private var mediaObserverDebounceJob: Job? = null
     private var mediaStoreObserver: ContentObserver? = null
@@ -205,6 +204,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var latestPrefs = AppPreferences()
     private val latestTrackPresets = ConcurrentHashMap<String, TrackDspPreset>()
     private var hasPrunedDeadImports = false
+    @Volatile
+    private var suppressNextTransitionPresetSync = false
 
     private fun resolveKnownDurationMs(controller: Player? = mediaController): Long {
         val controllerDur = controller?.duration?.takeIf { it > 0L } ?: 0L
@@ -815,23 +816,23 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
 
             val qIdx = _uiState.value.queue.indexOfFirst { it.id == track.id }
+            _uiState.update { state ->
+                val newQueue = state.queue.map { if (it.id == track.id) renamed else it }
+                val newCurrent = if (state.currentTrack?.id == track.id) renamed else state.currentTrack
+                state.copy(queue = newQueue, currentTrack = newCurrent)
+            }
             mediaController?.let { controller ->
                 if (qIdx in 0 until controller.mediaItemCount) {
                     val wasCurrent = qIdx == controller.currentMediaItemIndex
                     val resumePos = if (wasCurrent) controller.currentPosition.coerceAtLeast(0L) else 0L
                     val wasPlaying = controller.isPlaying
+                    suppressNextTransitionPresetSync = true
                     controller.replaceMediaItem(qIdx, renamed.toMediaItem())
                     if (wasCurrent && resumePos > 0L) {
                         controller.seekTo(resumePos)
                         if (wasPlaying) controller.play()
                     }
                 }
-            }
-
-            _uiState.update { state ->
-                val newQueue = state.queue.map { if (it.id == track.id) renamed else it }
-                val newCurrent = if (state.currentTrack?.id == track.id) renamed else state.currentTrack
-                state.copy(queue = newQueue, currentTrack = newCurrent)
             }
             rebuildAllTracksList()
             showToast("Renamed to ${renamed.title}")
@@ -1199,7 +1200,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setPitchSemitones(semitones: Float, immediateSync: Boolean = false) {
-        val roundedPitch = ((semitones.coerceIn(-12f, 12f) * 20f).roundToInt()) / 20f
+        val roundedPitch = ((semitones.coerceIn(-12f, 12f) * 100f).roundToInt()) / 100f
         val linked = _uiState.value.linkTempoAndPitch
         val newTempo = if (linked) {
             (100.0 * 2.0.pow(roundedPitch / 12.0)).roundToInt().toFloat().coerceIn(25f, 200f)
@@ -1450,12 +1451,12 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun selectEqPreset(preset: EqPreset) {
         val current = _uiState.value.equalizer
         val next = current.copy(
-            enabled = preset != EqPreset.FLAT || current.enabled,
+            enabled = preset != EqPreset.FLAT,
             bandGainsDb = preset.bandGainsDb,
             bassBoostDb = preset.bassBoostDb
         )
         updateEqualizer(next)
-        showToast("EQ: ${preset.label}")
+        showToast(if (preset == EqPreset.FLAT) "EQ: Flat (Bypassed)" else "EQ: ${preset.label}")
     }
 
     fun resetEqualizer() {
@@ -1485,7 +1486,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         showToast("All effects reset")
     }
 
-    private fun applyDspToPlayer(immediate: Boolean = false) {
+    private fun applyDspToPlayer(@Suppress("UNUSED_PARAMETER") immediate: Boolean = false) {
         val s = _uiState.value
         DspEngineController.updatePreserveFormants(s.preserveFormants)
         DspEngineController.updateTempoAndPitch(s.tempoPercent, s.pitchSemitones)
@@ -1497,22 +1498,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             roomSize = s.reverbRoomSize
         )
         DspEngineController.updateEqualizer(s.equalizer)
-
-        if (immediate) {
-            paramSyncJob?.cancel()
-            mediaController?.playbackParameters =
-                DspEngineController.buildPlaybackParameters(s.tempoPercent, s.pitchSemitones)
-        } else {
-            // Live DSP parameters are already pushed directly via DspEngineController;
-            // debounce MediaSession PlaybackParameters IPC to 80ms so the player clock stays tight.
-            paramSyncJob?.cancel()
-            paramSyncJob = viewModelScope.launch {
-                delay(80L)
-                val latest = _uiState.value
-                mediaController?.playbackParameters =
-                    DspEngineController.buildPlaybackParameters(latest.tempoPercent, latest.pitchSemitones)
-            }
-        }
     }
 
     private fun schedulePersistDsp() {
@@ -2003,7 +1988,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         if (idx in q.indices) {
             val track = q[idx]
             val prev = _uiState.value.currentTrack
-            if (prev != null && prev.id != track.id) {
+            val skipPresetSwap = suppressNextTransitionPresetSync
+            suppressNextTransitionPresetSync = false
+            if (!skipPresetSwap && prev != null && prev.id != track.id) {
                 persistCurrentTrackPresetIfNeeded()
                 restoreTrackPresetIfNeeded(track)
             }
@@ -2064,7 +2051,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         positionJob?.cancel()
         sleepTimerJob?.cancel()
         recordingJob?.cancel()
-        paramSyncJob?.cancel()
         exportJob?.cancel()
         mediaObserverDebounceJob?.cancel()
         mediaStoreObserver?.let {

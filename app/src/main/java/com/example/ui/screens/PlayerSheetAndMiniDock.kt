@@ -11,15 +11,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +37,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,10 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,15 +90,17 @@ import com.example.ui.components.TransportRewindIcon
 import com.example.ui.components.TransportShuffleIcon
 import com.example.ui.components.TransportShuffleOffIcon
 import com.example.ui.components.UnipolarSleekSlider
+import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgBar
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.DividerSubtle
+import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.MiniTrackBg
-import com.example.ui.theme.PlusJakartaSansFont
+import com.example.ui.theme.OutfitFont
 import com.example.ui.theme.SurfaceHover
 import com.example.ui.theme.SurfaceIcon
 import com.example.ui.theme.SurfaceMenu
@@ -149,6 +154,13 @@ fun MiniPlayerDock(
             .fillMaxWidth()
             .background(BgBar)
             .testTag("mini_player_dock")
+            .semantics {
+                role = Role.Button
+                contentDescription = "Open full player for $title"
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onTapExpand() })
+            }
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = {
@@ -191,7 +203,6 @@ fun MiniPlayerDock(
                     }
                 )
             }
-            .clickable(onClick = onTapExpand)
     ) {
         HorizontalDivider(thickness = 1.dp, color = DividerColor)
         MiniProgressStrip(progressFlow = progressFlow)
@@ -210,6 +221,7 @@ fun MiniPlayerDock(
             ) {
                 TrackArtworkBox(
                     albumArtUri = state.currentTrack?.albumArtUri,
+                    trackUri = state.currentTrack?.uri,
                     iconTint = accent.primary,
                     boxSize = 40.dp,
                     shape = CircleShape,
@@ -222,10 +234,10 @@ fun MiniPlayerDock(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.Bold,
+                        fontFamily = OutfitFont,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
-                        letterSpacing = (-0.2).sp,
+                        letterSpacing = (-0.15).sp,
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -233,8 +245,8 @@ fun MiniPlayerDock(
                     Text(
                         text = metaText,
                         style = TextStyle(
-                            fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.Medium,
                             fontSize = 11.5.sp,
                             color = accent.primary,
                             fontFeatureSettings = "tnum"
@@ -247,20 +259,18 @@ fun MiniPlayerDock(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            val miniPlayInteraction = remember { MutableInteractionSource() }
-            val miniPlayPressed by miniPlayInteraction.collectIsPressedAsState()
-            val miniPlayScale by animateFloatAsState(
-                targetValue = if (miniPlayPressed) 0.92f else 1f,
-                animationSpec = spring(stiffness = Spring.StiffnessHigh),
-                label = "miniPlayScale"
-            )
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("mini_play_button")
-                    .clickable(
-                        interactionSource = miniPlayInteraction,
-                        indication = null,
+                    .semantics {
+                        contentDescription = if (state.isPlaying) "Pause" else "Play"
+                    }
+                    .clip(RoundedCornerShape(14.dp))
+                    .premiumClickable(
+                        pressScale = 0.90f,
+                        glowOnAccent = true,
+                        role = Role.Button,
                         onClick = onTogglePlayPause
                     ),
                 contentAlignment = Alignment.Center
@@ -268,12 +278,12 @@ fun MiniPlayerDock(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .graphicsLayer {
-                            scaleX = miniPlayScale
-                            scaleY = miniPlayScale
-                        }
                         .clip(RoundedCornerShape(12.dp))
-                        .background(accent.primary),
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(accent.hover, accent.primary)
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     if (state.isPlaying) {
@@ -332,9 +342,11 @@ fun FullPlayerScreen(
     onTempoFractionChange: (Float) -> Unit,
     onTempoStep: (Float) -> Unit,
     onTempoReset: () -> Unit,
+    onOpenTempoInput: () -> Unit,
     onPitchFractionChange: (Float) -> Unit,
     onPitchStep: (Int) -> Unit,
     onPitchReset: () -> Unit,
+    onOpenPitchInput: () -> Unit,
     onToggleReverb: () -> Unit,
     onSelectReverbPreset: (ReverbPreset) -> Unit,
     onReverbWetMixChange: (Float) -> Unit,
@@ -418,6 +430,7 @@ fun FullPlayerScreen(
 
                 TrackArtworkBox(
                     albumArtUri = state.currentTrack?.albumArtUri,
+                    trackUri = state.currentTrack?.uri,
                     iconTint = accent.primary,
                     boxSize = 40.dp,
                     shape = CircleShape,
@@ -430,10 +443,10 @@ fun FullPlayerScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = state.currentTrack?.title ?: "No track selected",
-                        fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        letterSpacing = (-0.24).sp,
+                        fontFamily = OutfitFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        letterSpacing = (-0.15).sp,
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -450,8 +463,8 @@ fun FullPlayerScreen(
                     if (subtitleText != null) {
                         Text(
                             text = subtitleText,
-                            fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.Medium,
                             fontSize = 11.sp,
                             color = accent.primary,
                             maxLines = 1
@@ -482,7 +495,7 @@ fun FullPlayerScreen(
                         touchSize = 48.dp,
                         visualCircleSize = 40.dp
                     ) {
-                        DiamondMoreIcon(color = TextSecondary, size = 18.dp)
+                        DiamondMoreIcon(color = TextSecondary, size = 20.dp)
                     }
 
                     DropdownMenu(
@@ -503,7 +516,7 @@ fun FullPlayerScreen(
                                 ) {
                                     Text(
                                         text = "Equalizer",
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = InterFont,
                                         fontSize = 13.sp,
                                         fontWeight = if (state.equalizer.enabled) FontWeight.Bold else FontWeight.Medium,
                                         color = if (state.equalizer.enabled) accent.primary else TextPrimary
@@ -512,7 +525,7 @@ fun FullPlayerScreen(
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
                                             text = "ON",
-                                            fontFamily = PlusJakartaSansFont,
+                                            fontFamily = OutfitFont,
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = accent.primary
@@ -534,7 +547,7 @@ fun FullPlayerScreen(
                                 ) {
                                     Text(
                                         text = "Sleep Timer",
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = InterFont,
                                         fontSize = 13.sp,
                                         fontWeight = if (state.sleepTimerRemainingSec > 0) FontWeight.Bold else FontWeight.Medium,
                                         color = if (state.sleepTimerRemainingSec > 0) accent.primary else TextPrimary
@@ -543,10 +556,13 @@ fun FullPlayerScreen(
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
                                             text = formatTimeSec(state.sleepTimerRemainingSec),
-                                            fontFamily = PlusJakartaSansFont,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = accent.primary
+                                            style = TextStyle(
+                                                fontFamily = OutfitFont,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accent.primary,
+                                                fontFeatureSettings = "tnum"
+                                            )
                                         )
                                     }
                                 }
@@ -561,7 +577,7 @@ fun FullPlayerScreen(
                             text = {
                                 Text(
                                     text = "Load MP3 / WAV",
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = TextPrimary
@@ -577,7 +593,7 @@ fun FullPlayerScreen(
                                 text = {
                                     Text(
                                         text = "Export with Effects",
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = InterFont,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = accent.primary
@@ -593,7 +609,7 @@ fun FullPlayerScreen(
                             text = {
                                 Text(
                                     text = if (state.linkTempoAndPitch) "Unlink Tempo & Pitch" else "Link Tempo & Pitch",
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = if (state.linkTempoAndPitch) accent.primary else TextPrimary
@@ -608,7 +624,7 @@ fun FullPlayerScreen(
                             text = {
                                 Text(
                                     text = "Reset All",
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = TextPrimary
@@ -623,7 +639,7 @@ fun FullPlayerScreen(
                             text = {
                                 Text(
                                     text = "Settings",
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = accent.primary
@@ -638,7 +654,7 @@ fun FullPlayerScreen(
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Text(
                                 text = "BAR THICKNESS",
-                                fontFamily = PlusJakartaSansFont,
+                                fontFamily = InterFont,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TextMuted
@@ -655,18 +671,22 @@ fun FullPlayerScreen(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
+                                            .minimumInteractiveComponentSize()
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (active) accent.primary else SurfaceHover)
-                                            .clickable {
+                                            .premiumClickable(
+                                                pressScale = 0.94f,
+                                                glowOnAccent = active
+                                            ) {
                                                 onThicknessSelected(thick)
                                                 topMenuExpanded = false
                                             }
-                                            .padding(vertical = 6.dp),
+                                            .padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = label,
-                                            fontFamily = PlusJakartaSansFont,
+                                            fontFamily = InterFont,
                                             fontSize = 11.5.sp,
                                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                             color = if (active) BgMain else TextLightGray
@@ -700,31 +720,40 @@ fun FullPlayerScreen(
                 ) {
                     Text(
                         text = "Tempo",
-                        fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        letterSpacing = (-0.34).sp,
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.5.sp,
+                        letterSpacing = (-0.2).sp,
                         color = TextPrimary,
                         modifier = Modifier.align(Alignment.CenterStart)
                     )
 
-                    Text(
-                        text = "${state.tempoPercent.roundToInt()}%",
-                        style = TextStyle(
-                            fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 24.sp,
-                            letterSpacing = (-0.48).sp,
-                            color = accent.primary,
-                            fontFeatureSettings = "tnum"
-                        ),
+                    Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .clip(RoundedCornerShape(8.dp))
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
                             .testTag("tempo_value_button")
-                            .clickable(onClick = onTempoReset)
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
-                    )
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Edit tempo percentage"
+                            }
+                            .premiumClickable(pressScale = 0.93f, onClick = onOpenTempoInput)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${state.tempoPercent.roundToInt()}%",
+                            style = TextStyle(
+                                fontFamily = OutfitFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.5.sp,
+                                letterSpacing = (-0.25).sp,
+                                color = accent.primary,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
 
                     SharpIconButton(
                         onClick = onTempoReset,
@@ -794,31 +823,40 @@ fun FullPlayerScreen(
                 ) {
                     Text(
                         text = "Pitch",
-                        fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        letterSpacing = (-0.34).sp,
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.5.sp,
+                        letterSpacing = (-0.2).sp,
                         color = TextPrimary,
                         modifier = Modifier.align(Alignment.CenterStart)
                     )
 
-                    Text(
-                        text = formatPitch(state.pitchSemitones),
-                        style = TextStyle(
-                            fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 24.sp,
-                            letterSpacing = (-0.48).sp,
-                            color = accent.primary,
-                            fontFeatureSettings = "tnum"
-                        ),
+                    Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .clip(RoundedCornerShape(8.dp))
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
                             .testTag("pitch_value_button")
-                            .clickable(onClick = onPitchReset)
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
-                    )
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Edit pitch semitones"
+                            }
+                            .premiumClickable(pressScale = 0.93f, onClick = onOpenPitchInput)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = formatPitch(state.pitchSemitones),
+                            style = TextStyle(
+                                fontFamily = OutfitFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.5.sp,
+                                letterSpacing = (-0.25).sp,
+                                color = accent.primary,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
 
                     SharpIconButton(
                         onClick = onPitchReset,
@@ -886,19 +924,22 @@ fun FullPlayerScreen(
                 ) {
                     Row(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(10.dp))
                             .testTag("reverb_expand_button")
-                            .clickable { reverbDrawerExpanded = !reverbDrawerExpanded }
+                            .premiumClickable(pressScale = 0.96f) {
+                                reverbDrawerExpanded = !reverbDrawerExpanded
+                            }
                             .padding(top = 8.dp, bottom = 8.dp, end = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "Reverb",
-                            fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
-                            letterSpacing = (-0.34).sp,
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.5.sp,
+                            letterSpacing = (-0.2).sp,
                             color = TextPrimary
                         )
                         if (state.reverbEnabled) {
@@ -906,13 +947,13 @@ fun FullPlayerScreen(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(accent.primary)
-                                    .padding(horizontal = 10.dp, vertical = 2.dp)
+                                    .padding(horizontal = 9.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = state.reverbPreset.label,
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     color = BgMain
                                 )
                             }
@@ -966,9 +1007,9 @@ fun FullPlayerScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = "QUICK EFFECT PRESETS",
-                                fontFamily = PlusJakartaSansFont,
+                                fontFamily = InterFont,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
                                 color = TextMuted
                             )
@@ -982,6 +1023,7 @@ fun FullPlayerScreen(
                                     val selected = preset == state.activeQuickPreset
                                     Box(
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .clip(CircleShape)
                                             .background(if (selected) accent.primary else SurfaceIcon)
                                             .border(
@@ -990,15 +1032,18 @@ fun FullPlayerScreen(
                                                 shape = CircleShape
                                             )
                                             .testTag("quick_preset_${preset.name.lowercase()}")
-                                            .clickable { onApplyQuickPreset(preset) }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                            .premiumClickable(
+                                                pressScale = 0.94f,
+                                                glowOnAccent = selected
+                                            ) { onApplyQuickPreset(preset) }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = preset.label,
-                                            fontFamily = PlusJakartaSansFont,
+                                            fontFamily = InterFont,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.sp,
+                                            fontSize = 11.5.sp,
                                             color = if (selected) BgMain else TextSecondary,
                                             maxLines = 1
                                         )
@@ -1011,9 +1056,9 @@ fun FullPlayerScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = "REVERB SPACE",
-                                fontFamily = PlusJakartaSansFont,
+                                fontFamily = InterFont,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
                                 color = TextMuted
                             )
@@ -1026,16 +1071,20 @@ fun FullPlayerScreen(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
+                                            .minimumInteractiveComponentSize()
                                             .clip(CircleShape)
                                             .background(if (selected) accent.primary else SurfaceIcon)
                                             .testTag("reverb_space_${preset.name.lowercase()}")
-                                            .clickable { onSelectReverbPreset(preset) }
-                                            .padding(vertical = 7.dp),
+                                            .premiumClickable(
+                                                pressScale = 0.94f,
+                                                glowOnAccent = selected
+                                            ) { onSelectReverbPreset(preset) }
+                                            .padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = preset.label,
-                                            fontFamily = PlusJakartaSansFont,
+                                            fontFamily = InterFont,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             fontSize = 11.5.sp,
                                             color = if (selected) BgMain else TextSecondary,
@@ -1102,28 +1151,23 @@ fun FullPlayerScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                BoxWithConstraints(
+                // Redesigned Bottom Transport Controls: sculpted dark circles for Prev/Seek/Next + halo gradient Play/Pause
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val centerButtonSize = 60.dp
-                    val sideWidth = ((maxWidth - centerButtonSize) / 2f).coerceAtLeast(96.dp)
-                    val sideTouchSize = (sideWidth / 3f).coerceIn(32.dp, 48.dp)
-
-                    Row(
-                        modifier = Modifier
-                            .width(sideWidth)
-                            .align(Alignment.CenterStart),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceEvenly
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
                     ) {
                         Box(contentAlignment = Alignment.TopEnd) {
                             SharpIconButton(
                                 onClick = onCycleRepeat,
                                 contentDescriptionText = "Repeat Mode",
                                 testTagName = "repeat_button",
-                                touchSize = sideTouchSize
+                                touchSize = 48.dp
                             ) {
                                 TransportRepeatIcon(
                                     color = if (state.repeatMode != RepeatModeState.OFF) accent.primary else TextLightGray,
@@ -1140,7 +1184,7 @@ fun FullPlayerScreen(
                                 ) {
                                     Text(
                                         text = "1",
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = OutfitFont,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 9.sp,
                                         color = BgMain
@@ -1148,88 +1192,125 @@ fun FullPlayerScreen(
                                 }
                             }
                         }
+                    }
 
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
                         SharpIconButton(
                             onClick = onPreviousTrack,
                             contentDescriptionText = "Previous Track",
                             testTagName = "prev_track_button",
-                            touchSize = sideTouchSize
+                            touchSize = 48.dp,
+                            visualCircleSize = 40.dp,
+                            visualCircleColor = SurfaceIcon,
+                            visualCircleBorderColor = BorderSubtle
                         ) {
-                            TransportPrevIcon(color = TextSecondary, size = 21.dp)
+                            TransportPrevIcon(color = TextPrimary, size = 19.dp)
                         }
+                    }
 
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
                         SharpIconButton(
                             onClick = onRewindStep,
                             contentDescriptionText = "Rewind ${state.seekStepSeconds} seconds",
                             testTagName = "rewind_button",
-                            touchSize = sideTouchSize
+                            touchSize = 48.dp,
+                            visualCircleSize = 40.dp,
+                            visualCircleColor = SurfaceIcon,
+                            visualCircleBorderColor = BorderSubtle
                         ) {
-                            TransportRewindIcon(color = TextSecondary, size = 21.dp)
+                            TransportRewindIcon(color = TextSecondary, size = 19.dp)
                         }
                     }
 
-                    val playBtnInteraction = remember { MutableInteractionSource() }
-                    val playBtnPressed by playBtnInteraction.collectIsPressedAsState()
-                    val playBtnScale by animateFloatAsState(
-                        targetValue = if (playBtnPressed) 0.93f else 1f,
-                        animationSpec = spring(stiffness = Spring.StiffnessHigh),
-                        label = "playerPlayBtnScale"
-                    )
+                    // Center Sculptural Play / Pause Control
                     Box(
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(centerButtonSize)
-                            .graphicsLayer {
-                                scaleX = playBtnScale
-                                scaleY = playBtnScale
-                            }
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(accent.primary)
-                            .testTag("play_pause_button")
-                            .clickable(
-                                interactionSource = playBtnInteraction,
-                                indication = null,
-                                onClick = onTogglePlayPause
-                            ),
+                            .padding(horizontal = 4.dp)
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(accent.primary.copy(alpha = 0.14f))
+                            .border(1.dp, accent.primary.copy(alpha = 0.24f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (state.isPlaying) {
-                            TransportPauseIcon(color = BgMain, size = 28.dp)
-                        } else {
-                            TransportPlayIcon(color = BgMain, size = 28.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(accent.hover, accent.primary)
+                                    )
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                .testTag("play_pause_button")
+                                .semantics {
+                                    contentDescription = if (state.isPlaying) "Pause" else "Play"
+                                }
+                                .premiumClickable(
+                                    pressScale = 0.90f,
+                                    glowOnAccent = true,
+                                    role = Role.Button,
+                                    onClick = onTogglePlayPause
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (state.isPlaying) {
+                                TransportPauseIcon(color = BgMain, size = 25.dp)
+                            } else {
+                                TransportPlayIcon(color = BgMain, size = 25.dp)
+                            }
                         }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .width(sideWidth)
-                            .align(Alignment.CenterEnd),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceEvenly
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
                     ) {
                         SharpIconButton(
                             onClick = onForwardStep,
                             contentDescriptionText = "Forward ${state.seekStepSeconds} seconds",
                             testTagName = "forward_button",
-                            touchSize = sideTouchSize
+                            touchSize = 48.dp,
+                            visualCircleSize = 40.dp,
+                            visualCircleColor = SurfaceIcon,
+                            visualCircleBorderColor = BorderSubtle
                         ) {
-                            TransportForwardIcon(color = TextSecondary, size = 21.dp)
+                            TransportForwardIcon(color = TextSecondary, size = 19.dp)
                         }
+                    }
 
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
                         SharpIconButton(
                             onClick = onNextTrack,
                             contentDescriptionText = "Next Track",
                             testTagName = "next_track_button",
-                            touchSize = sideTouchSize
+                            touchSize = 48.dp,
+                            visualCircleSize = 40.dp,
+                            visualCircleColor = SurfaceIcon,
+                            visualCircleBorderColor = BorderSubtle
                         ) {
-                            TransportNextIcon(color = TextSecondary, size = 21.dp)
+                            TransportNextIcon(color = TextPrimary, size = 19.dp)
                         }
+                    }
 
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
                         SharpIconButton(
                             onClick = onToggleShuffle,
                             contentDescriptionText = "Shuffle",
                             testTagName = "shuffle_button",
-                            touchSize = sideTouchSize
+                            touchSize = 48.dp
                         ) {
                             if (state.shuffleEnabled) {
                                 TransportShuffleIcon(color = accent.primary, size = 20.dp)
@@ -1250,25 +1331,27 @@ fun FullPlayerScreen(
                 ) {
                     Row(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
                             .background(SurfaceIcon)
+                            .border(1.dp, BorderSubtle, CircleShape)
                             .testTag("playing_next_button")
-                            .clickable(onClick = onOpenQueueSheet)
-                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                            .premiumClickable(pressScale = 0.96f, onClick = onOpenQueueSheet)
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
                                 .background(accent.primary)
                         )
                         Text(
                             text = "Next: ${state.nextTrack?.title ?: "None"}",
-                            fontFamily = PlusJakartaSansFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.5.sp,
                             color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1298,17 +1381,17 @@ private fun ReverbMixSliderRow(
         ) {
             Text(
                 text = label,
-                fontFamily = PlusJakartaSansFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.5.sp,
+                fontFamily = InterFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
                 color = TextSecondary
             )
             Text(
                 text = valueText,
                 style = TextStyle(
-                    fontFamily = PlusJakartaSansFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.5.sp,
+                    fontFamily = OutfitFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
                     color = accent.primary,
                     fontFeatureSettings = "tnum"
                 )
@@ -1347,14 +1430,14 @@ private fun PlayerSeekbarSection(
         Text(
             text = formatTimeMs(displayedPositionMs),
             style = TextStyle(
-                fontFamily = PlusJakartaSansFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontFamily = OutfitFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.5.sp,
                 color = TextLightGray,
                 fontFeatureSettings = "tnum"
             ),
             textAlign = TextAlign.Start,
-            modifier = Modifier.width(44.dp)
+            modifier = Modifier.width(42.dp)
         )
 
         AudioSeekbar(
@@ -1373,14 +1456,14 @@ private fun PlayerSeekbarSection(
         Text(
             text = formatTimeMs(progress.durationMs),
             style = TextStyle(
-                fontFamily = PlusJakartaSansFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontFamily = OutfitFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.5.sp,
                 color = TextLightGray,
                 fontFeatureSettings = "tnum"
             ),
             textAlign = TextAlign.End,
-            modifier = Modifier.width(44.dp)
+            modifier = Modifier.width(42.dp)
         )
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -45,13 +46,15 @@ import com.example.data.AppAccentTheme
 import com.example.ui.MusicPlayerUiState
 import com.example.ui.components.AppVectors
 import com.example.ui.components.SharpIconButton
+import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.DividerSubtle
+import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
-import com.example.ui.theme.PlusJakartaSansFont
+import com.example.ui.theme.OutfitFont
 import com.example.ui.theme.ReverbSwitchBorder
 import com.example.ui.theme.SurfaceHover
 import com.example.ui.theme.SurfaceIcon
@@ -81,6 +84,7 @@ fun SettingsScreen(
     onPitchStepSelected: (Float) -> Unit,
     onSleepTimerSelected: (Int) -> Unit,
     onRescanLibrary: () -> Unit,
+    onOpenHiddenTracks: () -> Unit,
     onResetAllEffects: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -119,7 +123,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Settings",
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 22.sp,
                 letterSpacing = (-0.44).sp,
@@ -181,7 +185,7 @@ fun SettingsScreen(
             SettingsSectionCard(title = "Appearance & Themes") {
                 Text(
                     text = "Player Accent Theme",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.5.sp,
                     color = TextPrimary
@@ -198,6 +202,7 @@ fun SettingsScreen(
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
+                                        .minimumInteractiveComponentSize()
                                         .clip(CircleShape)
                                         .background(if (selected) SurfaceHover else SurfaceIcon)
                                         .border(
@@ -205,7 +210,7 @@ fun SettingsScreen(
                                             color = if (selected) accent.primary else BorderSubtle,
                                             shape = CircleShape
                                         )
-                                        .clickable { onAccentThemeSelected(theme) }
+                                        .premiumClickable(pressScale = 0.95f) { onAccentThemeSelected(theme) }
                                         .testTag("theme_${theme.name.lowercase()}")
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -229,7 +234,7 @@ fun SettingsScreen(
                                     }
                                     Text(
                                         text = theme.label,
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = InterFont,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 12.5.sp,
                                         color = if (selected) accent.primary else TextSecondary,
@@ -257,7 +262,7 @@ fun SettingsScreen(
             SettingsSectionCard(title = "Audio & DSP Engine") {
                 Text(
                     text = "Pitch & Tempo Engine Mode",
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.5.sp,
                     color = TextPrimary
@@ -267,6 +272,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (selected) SurfaceHover else SurfaceIcon)
                             .border(
@@ -274,19 +280,19 @@ fun SettingsScreen(
                                 color = if (selected) accent.primary else BorderSubtle,
                                 shape = RoundedCornerShape(14.dp)
                             )
-                            .clickable { onQualityModeSelected(mode) }
+                            .premiumClickable(pressScale = 0.975f) { onQualityModeSelected(mode) }
                             .padding(horizontal = 14.dp, vertical = 11.dp)
                     ) {
                         Text(
                             text = mode.label,
-                            fontFamily = PlusJakartaSansFont,
+                            fontFamily = OutfitFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
                             color = if (selected) accent.primary else TextPrimary
                         )
                         Text(
                             text = mode.subtitle,
-                            fontFamily = PlusJakartaSansFont,
+                            fontFamily = InterFont,
                             fontSize = 11.5.sp,
                             color = TextMuted
                         )
@@ -326,10 +332,11 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(SurfaceIcon)
                         .border(1.dp, BorderSubtle, CircleShape)
-                        .clickable(onClick = onResetAllEffects)
+                        .premiumClickable(pressScale = 0.97f, onClick = onResetAllEffects)
                         .testTag("settings_reset_effects")
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -344,7 +351,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Reset Tempo, Pitch, Reverb & EQ",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = accent.primary
@@ -380,10 +387,51 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(SurfaceIcon)
                         .border(1.dp, BorderSubtle, CircleShape)
-                        .clickable(onClick = onRescanLibrary)
+                        .premiumClickable(pressScale = 0.97f, onClick = onOpenHiddenTracks)
+                        .testTag("settings_hidden_tracks")
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppVectors.Visibility,
+                            contentDescription = null,
+                            tint = if (state.hiddenTracks.isNotEmpty()) accent.primary else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Hidden Songs",
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            color = TextPrimary
+                        )
+                    }
+                    Text(
+                        text = if (state.hiddenTracks.isEmpty()) "None" else "${state.hiddenTracks.size} hidden",
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = if (state.hiddenTracks.isNotEmpty()) accent.primary else TextMuted
+                    )
+                }
+                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(SurfaceIcon)
+                        .border(1.dp, BorderSubtle, CircleShape)
+                        .premiumClickable(pressScale = 0.97f, onClick = onRescanLibrary)
                         .testTag("settings_rescan_library")
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -398,7 +446,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (state.isScanning) "Scanning Device Audio..." else "Rescan Device Library Now",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = accent.primary
@@ -428,7 +476,7 @@ private fun SettingsSectionCard(
     ) {
         Text(
             text = title.uppercase(),
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = OutfitFont,
             fontWeight = FontWeight.Bold,
             fontSize = 11.5.sp,
             letterSpacing = 0.8.sp,
@@ -468,7 +516,9 @@ private fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(12.dp))
+            .premiumClickable(pressScale = 0.985f) { onCheckedChange(!checked) }
             .testTag(testTagName)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -477,7 +527,7 @@ private fun SettingsToggleRow(
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = title,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = InterFont,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
                 color = TextPrimary
@@ -485,7 +535,7 @@ private fun SettingsToggleRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = InterFont,
                 fontSize = 12.sp,
                 color = TextMuted
             )
@@ -520,7 +570,7 @@ private fun <T> SettingsChipRow(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = InterFont,
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.5.sp,
             color = TextPrimary
@@ -531,15 +581,16 @@ private fun <T> SettingsChipRow(
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (active) accent.primary else SurfaceIcon)
-                        .clickable { onSelect(value) }
+                        .premiumClickable(pressScale = 0.94f, glowOnAccent = active) { onSelect(value) }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.sp,
                         color = if (active) BgMain else TextSecondary,

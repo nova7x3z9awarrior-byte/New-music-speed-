@@ -564,6 +564,119 @@ class DspAudioProcessorTest {
         assertEquals(4096 * 2, out2.size)
         assertTrue("Expected rich audible reverb output after preset crossfade", out2.any { abs(it.toInt()) > 200 })
     }
+
+    @Test
+    fun reverbWithPitchDecreaseAndSweep_maintainsContinuousRmsWithoutFadeDip() {
+        val sampleRate = 44100
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val timePitch = NaturalTimePitchAudioProcessor()
+        val reverb = FreeverbAudioProcessor()
+
+        timePitch.configure(format)
+        timePitch.flush()
+        reverb.configure(format)
+        reverb.flush()
+
+        reverb.setReverb(
+            enabled = true,
+            preset = ReverbPreset.HALL,
+            wetMix = 0.45f,
+            dryMix = 0.85f,
+            roomSize = 0.82f
+        )
+        reverb.snapTargetsImmediate()
+        timePitch.setQualityMode(DspQualityMode.SMOOTH_LOW_END)
+        timePitch.setPreserveFormants(true)
+        timePitch.setTempo(1.0f)
+        timePitch.setPitchSemitones(0.0f)
+
+        val chunkFrames = 2048
+        val chunkRmsList = mutableListOf<Double>()
+
+        // 40 chunks (~1.85s): start neutral with reverb ON, step pitch down to -8st,
+        // decrease tempo to 75%, sweep back across +2st and down to 0st without flushing.
+        for (c in 0 until 40) {
+            when (c) {
+                6 -> timePitch.setPitchSemitones(-3.0f)
+                12 -> timePitch.setPitchSemitones(-8.0f)
+                18 -> timePitch.setTempo(0.75f)
+                26 -> timePitch.setPitchSemitones(2.0f)
+                33 -> {
+                    timePitch.setTempo(1.0f)
+                    timePitch.setPitchSemitones(0.0f)
+                }
+            }
+
+            val input = generateStereoSinePcm16(sampleRate, chunkFrames, freqHz = 330.0)
+            timePitch.queueInput(input)
+            val tpOut = drainProcessor(timePitch)
+            if (tpOut.isNotEmpty()) {
+                val pcm = ByteBuffer.allocateDirect(tpOut.size * 2).order(ByteOrder.nativeOrder())
+                for (s in tpOut) pcm.putShort(s)
+                pcm.flip()
+                reverb.queueInput(pcm)
+                val rvOut = drainProcessor(reverb)
+                if (rvOut.isNotEmpty()) {
+                    var sumSq = 0.0
+                    for (s in rvOut) {
+                        val v = s / 32768.0
+                        sumSq += v * v
+                    }
+                    chunkRmsList.add(kotlin.math.sqrt(sumSq / rvOut.size))
+                }
+            }
+        }
+
+        // Steady state chunks (skip first chunk ramp-up) must never dip near silence (< 0.12 RMS)
+        assertTrue("Expected >= 30 active chunks, got ${chunkRmsList.size}", chunkRmsList.size >= 30)
+        val minChunkRms = chunkRmsList.drop(2).minOrNull() ?: 0.0
+        assertTrue(
+            "Detected RMS fade-dip during live Reverb + Pitch decrease/sweep (minRms=$minChunkRms)",
+            minChunkRms > 0.12
+        )
+
+        // Verify continuous media duration tracking remains positive and proportional
+        val trackedMediaUs = timePitch.getMediaDuration(1_000_000L)
+        assertTrue("Expected valid tracked media duration, got $trackedMediaUs", trackedMediaUs in 600_000L..1_300_000L)
+    }
+
+    @Test
+    fun reverbProcessor_highWetMixMaintainsHeadroomWithoutHardClipping() {
+        val sampleRate = 44100
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val reverb = FreeverbAudioProcessor()
+        reverb.configure(format)
+        reverb.flush()
+
+        reverb.setReverb(
+            enabled = true,
+            preset = ReverbPreset.CATHEDRAL,
+            wetMix = 1.0f,
+            dryMix = 1.0f,
+            roomSize = 1.0f
+        )
+        reverb.snapTargetsImmediate()
+
+        val allOut = mutableListOf<Short>()
+        for (c in 0 until 12) {
+            if (c == 6) {
+                reverb.setReverb(
+                    enabled = true,
+                    preset = ReverbPreset.HALL,
+                    wetMix = 1.0f,
+                    dryMix = 0.8f,
+                    roomSize = 0.9f
+                )
+            }
+            reverb.queueInput(generateStereoSinePcm16(sampleRate, 2048, freqHz = 280.0))
+            allOut.addAll(drainProcessor(reverb))
+        }
+        assertTrue("Expected non-empty high-wet reverb output", allOut.size >= 12 * 2048 * 2)
+        // Soft headroom prevents sustained hard-rail clipping (32767/-32768) even at max wet + dry
+        val clippedSamples = allOut.count { abs(it.toInt()) >= 32766 }
+        assertTrue("Too many rail-clipped samples ($clippedSamples / ${allOut.size})", clippedSamples < allOut.size / 100)
+    }
 }
+
 
 

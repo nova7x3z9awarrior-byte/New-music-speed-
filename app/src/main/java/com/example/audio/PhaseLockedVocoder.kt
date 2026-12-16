@@ -4,6 +4,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -11,19 +13,20 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Reassigned Zero-Phase Peak-Locked Stereo Phase Vocoder.
+ * Signalsmith-Inspired Psychoacoustic Phase-Locked Stereo Vocoder.
  *
- * Key properties for natural, non-robotic, vibration-free polyphonic music stretching:
+ * Key properties for studio-grade polyphonic time-stretching & pitch-shifting:
  * - Zero-phase (fftshift) Hann analysis & synthesis with exact COLA weight normalization
- *   (eliminates WSOLA ~30Hz grain-jump flutter/vibrations and maintains constant 0dB gain
- *   even when changing quality mode live).
- * - Derivative-window (dw/dt) instantaneous frequency reassignment at every peak
- *   (exact frequency tracking at any stretch ratio from 0.125x to 8.0x with zero hop-pairing drift).
- * - Joint stereo power peak detection + valley-to-valley basin partitioning + rigid peak phase locking
- *   with inter-channel stereo pan/ITD coherence (eliminates underwater phasiness and stereo swirl).
- * - Multi-cue half-wave spectral flux transient detection with refractory phase reset
- *   (preserves crisp drum & percussive attacks without smearing or slapback double-hits).
- * - High-frequency non-tonal stochastic phase smoothing (eliminates metallic ringing on cymbals/air).
+ *   (zero 30Hz grain-jump flutter, constant 0dB gain across live quality changes).
+ * - Derivative-window (dw/dt) + parabolic-constrained instantaneous frequency reassignment.
+ * - Signalsmith-style tonality-weighted continuous phase locking:
+ *   tonal peaks and high-prominence bins lock rigidly with peak trajectory & stereo ITD,
+ *   while low-tonality / stochastic air & cymbal bins blend smoothly toward local phase progression
+ *   to eliminate underwater phasiness and metallic comb artifacts.
+ * - Multi-cue half-wave spectral flux transient detection with continuous per-bin onset phase
+ *   blending so crisp drum attacks remain punchy without breaking bass phase continuity.
+ * - 2-pass Real-Cepstrum True-Envelope vocal formant preservation (tracks upper spectral peak hull
+ *   rather than pulling into harmonic valleys, maintaining natural human timbre across large pitch shifts).
  */
 internal class PhaseLockedVocoder(
     val sampleRate: Int,
@@ -42,8 +45,10 @@ internal class PhaseLockedVocoder(
 
     private val binOmega: Float = (2.0 * PI / fftSize).toFloat()
     private val maxFreqDev: Float = 1.65f * binOmega
-    private val minFluxBin: Int = ((140.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, halfN / 4)
-    private val noiseStartBin: Int = ((3500.0 * fftSize) / sampleRate).roundToInt().coerceIn(8, halfN - 4)
+    private val minFluxBin: Int = ((135.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, halfN / 4)
+    private val noiseStartBin: Int = ((3400.0 * fftSize) / sampleRate).roundToInt().coerceIn(8, halfN - 4)
+    private val minFormantBin: Int = ((70.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, 16)
+    private val cepstrumOrder: Int = (sampleRate / 1050.0).roundToInt().coerceIn(16, 64)
 
     // Interleaved float input ring (padded initially with halfN zeros so window 0 centers on sample 0)
     private var inData = FloatArray(max(32768, fftSize * 12) * channels)
@@ -63,6 +68,9 @@ internal class PhaseLockedVocoder(
     private val fftIm0 = FloatArray(fftSize)
     private val fftRe1 = FloatArray(fftSize)
     private val fftIm1 = FloatArray(fftSize)
+
+    private val cepsRe = FloatArray(fftSize)
+    private val cepsIm = FloatArray(fftSize)
 
     private val specLRe = FloatArray(halfN + 1)
     private val specLIm = FloatArray(halfN + 1)
@@ -89,7 +97,6 @@ internal class PhaseLockedVocoder(
     private val prevMag = FloatArray(halfN + 1)
     private val logMag = FloatArray(halfN + 1)
     private val envLog = FloatArray(halfN + 1)
-    private val envRadius: Int = max(5, ((360.0 * fftSize) / sampleRate).roundToInt())
 
     private val peakBins = IntArray(halfN + 1)
     private val peakCountMax = halfN + 1
@@ -136,10 +143,6 @@ internal class PhaseLockedVocoder(
         framesSinceTransient = 10
     }
 
-    /**
-     * Seeds the vocoder lookback window from recent neutral/varispeed audio so entering
-     * time-stretching mid-playback never swallows initial lookahead frames or stutters.
-     */
     fun seedHistoryFromBypass(historyInterleaved: FloatArray, availableFrames: Int) {
         reset()
         val copyFrames = min(halfN, availableFrames)
@@ -149,19 +152,11 @@ internal class PhaseLockedVocoder(
         System.arraycopy(historyInterleaved, srcOffset, inData, dstOffset, copyFrames * channels)
     }
 
-    /**
-     * Minimum frames after [splitFrame] required so the initial vocoder hops clear the half-window
-     * overlap pad without withholding long chunks or stalling AudioTrack.
-     */
     fun minInputFramesAfterHistoryForImmediateOutput(stretchRatio: Double): Int {
         val ratio = stretchRatio.coerceIn(1.0, 4.5)
         return kotlin.math.ceil(halfN.toDouble() * ratio).toInt() + halfN + 64
     }
 
-    /**
-     * Seeds the halfN lookback window ending at [splitFrame] and appends all remaining frames
-     * [splitFrame .. totalFrames) in one zero-gap operation.
-     */
     fun seedFromCombinedWindow(
         srcInterleaved: FloatArray,
         splitFrame: Int,
@@ -199,9 +194,6 @@ internal class PhaseLockedVocoder(
         inFrames += frameCount
     }
 
-    /**
-     * Synthesizes time-stretched audio into [dstInterleaved] and returns the number of frames written.
-     */
     fun process(
         stretchRatio: Double,
         qualityMode: DspQualityMode,
@@ -252,7 +244,6 @@ internal class PhaseLockedVocoder(
             synthesizeHop(anaStart, hopSynth, stretchAmount, pitchFactor, preserveFormants)
             nominalPos += hopSynth * stretchRatio
 
-            // Periodically compact consumed input history
             val safeKeepFrom = anaStart - halfN - 16
             if (safeKeepFrom > fftSize * 4) {
                 val remaining = inFrames - safeKeepFrom
@@ -267,10 +258,79 @@ internal class PhaseLockedVocoder(
         return written
     }
 
-    /**
-     * Estimates how many additional output frames are expected from currently buffered input.
-     */
     fun remainingReadableInputFrames(): Int = max(0, inFrames - halfN)
+
+    fun drainTailForSeamlessExit(
+        dstInterleaved: FloatArray,
+        dstOffsetFrames: Int,
+        maxOutFrames: Int
+    ): Int {
+        var written = 0
+        val c = channels
+
+        if (olaWritePos > 0) {
+            if (initialPadToSkip > 0) {
+                val toSkip = min(initialPadToSkip, olaWritePos)
+                shiftOlaBuffer(toSkip)
+                initialPadToSkip -= toSkip
+            }
+            if (olaWritePos > 0 && written < maxOutFrames) {
+                val toEmit = min(olaWritePos, maxOutFrames - written)
+                emitFromOla(dstInterleaved, (dstOffsetFrames + written) * c, toEmit)
+                shiftOlaBuffer(toEmit)
+                written += toEmit
+            }
+        }
+
+        if (olaWritePos > 0) {
+            return written
+        }
+
+        val rawStart = (nominalPos.roundToInt() + halfN).coerceIn(0, inFrames)
+        val rawRemaining = (inFrames - rawStart).coerceAtLeast(0)
+        if (rawRemaining > 0 && written < maxOutFrames) {
+            val emitLen = min(rawRemaining, maxOutFrames - written)
+            val fadeLen = min(emitLen, halfN).coerceAtLeast(1)
+            val ola = olaData
+            val weights = olaWeight
+            val inp = inData
+            var dstIdx = (dstOffsetFrames + written) * c
+
+            for (i in 0 until emitLen) {
+                val rawBase = (rawStart + i) * c
+                if (i < fadeLen) {
+                    val w = weights[i]
+                    val cosFade = 0.5f * (1f + cos(PI * i.toDouble() / fadeLen.toDouble()).toFloat())
+                    val alpha = if (w > 0.10f) cosFade * min(1f, w / 0.45f) else 0f
+                    val invAlpha = 1f - alpha
+                    val invW = if (w > 0.10f) 1f / w else 0f
+                    val olaBase = i * c
+                    for (ch in 0 until c) {
+                        val vocS = ola[olaBase + ch] * invW
+                        val rawS = inp[rawBase + ch]
+                        dstInterleaved[dstIdx + ch] = vocS * alpha + rawS * invAlpha
+                    }
+                } else {
+                    for (ch in 0 until c) {
+                        dstInterleaved[dstIdx + ch] = inp[rawBase + ch]
+                    }
+                }
+                dstIdx += c
+            }
+
+            shiftOlaBuffer(emitLen)
+            nominalPos += emitLen.toDouble()
+            written += emitLen
+
+            if (rawStart + emitLen >= inFrames) {
+                reset()
+            }
+        } else if (rawRemaining == 0) {
+            reset()
+        }
+
+        return written
+    }
 
     private fun synthesizeHop(
         anaStart: Int,
@@ -365,7 +425,6 @@ internal class PhaseLockedVocoder(
             }
         }
 
-        // Silent frame fast path
         if (framePower < 1e-12f) {
             ensureOlaCapacity(olaWritePos + n)
             for (i in 0 until n) {
@@ -382,7 +441,7 @@ internal class PhaseLockedVocoder(
         val normFlux = fluxSum / (magSum + 1e-6f)
         val firstFrameInit = !hasPrevFrame
         val isTransient = !firstFrameInit &&
-            (normFlux > max(0.22f, 2.08f * avgFlux) && framesSinceTransient >= 2)
+            (normFlux > max(0.20f, 1.98f * avgFlux) && framesSinceTransient >= 2)
         avgFlux = if (firstFrameInit) normFlux else avgFlux * 0.86f + normFlux * 0.14f
 
         if (firstFrameInit) {
@@ -394,29 +453,52 @@ internal class PhaseLockedVocoder(
             }
         } else if (isTransient) {
             framesSinceTransient = 0
-            applyPeakLockedPhaseVocoder(hopSynth, stretchAmount, framePower)
+            applyTonalityWeightedPhaseVocoder(hopSynth, stretchAmount, framePower)
+            // Soft attack transient phase blending preserves drum punch while preventing bass clicks
             for (k in minFluxBin..hN) {
-                if (power[k] >= 1.14f * prevPower[k]) {
-                    outLRe[k] = specLRe[k]
-                    outLIm[k] = specLIm[k]
-                    if (c >= 2) {
-                        outRRe[k] = specRRe[k]
-                        outRIm[k] = specRIm[k]
+                val prevP = prevPower[k] + 1e-24f
+                val fluxRatio = power[k] / prevP
+                if (fluxRatio > 1.08f) {
+                    val tBlend = ((fluxRatio - 1.08f) / 0.55f).coerceIn(0f, 1f)
+                    if (tBlend >= 0.99f) {
+                        outLRe[k] = specLRe[k]
+                        outLIm[k] = specLIm[k]
+                        if (c >= 2) {
+                            outRRe[k] = specRRe[k]
+                            outRIm[k] = specRIm[k]
+                        }
+                    } else {
+                        // Rotate phase smoothly toward analysis attack phase while preserving amplitude
+                        val invB = 1f - tBlend
+                        val oL = outLRe[k] * invB + specLRe[k] * tBlend
+                        val oLi = outLIm[k] * invB + specLIm[k] * tBlend
+                        val curMagL = sqrt(specLRe[k] * specLRe[k] + specLIm[k] * specLIm[k])
+                        val blendMagL = sqrt(oL * oL + oLi * oLi) + 1e-20f
+                        val scaleL = curMagL / blendMagL
+                        outLRe[k] = oL * scaleL
+                        outLIm[k] = oLi * scaleL
+                        if (c >= 2) {
+                            val oR = outRRe[k] * invB + specRRe[k] * tBlend
+                            val oRi = outRIm[k] * invB + specRIm[k] * tBlend
+                            val curMagR = sqrt(specRRe[k] * specRRe[k] + specRIm[k] * specRIm[k])
+                            val blendMagR = sqrt(oR * oR + oRi * oRi) + 1e-20f
+                            val scaleR = curMagR / blendMagR
+                            outRRe[k] = oR * scaleR
+                            outRIm[k] = oRi * scaleR
+                        }
                     }
                 }
             }
         } else {
             framesSinceTransient++
-            applyPeakLockedPhaseVocoder(hopSynth, stretchAmount, framePower)
+            applyTonalityWeightedPhaseVocoder(hopSynth, stretchAmount, framePower)
         }
 
-        // Optional vocal formant preservation: pre-warp spectral envelope by E(f * pitchFactor) / E(f)
-        // BEFORE Sinc resampling shifts f -> f * pitchFactor, keeping natural human vocal timbre.
+        // Cepstral True-Envelope vocal formant pre-warp before pitch resampling
         if (preserveFormants && abs(pitchFactor - 1.0f) > 0.015f) {
-            applyFormantPreWarp(pitchFactor, framePower)
+            applyTrueEnvelopeFormantPreWarp(pitchFactor, framePower)
         }
 
-        // Save synthesized spectrum & stats for next hop's phase tracking
         System.arraycopy(outLRe, 0, prevSynthLRe, 0, hN + 1)
         System.arraycopy(outLIm, 0, prevSynthLIm, 0, hN + 1)
         if (c >= 2) {
@@ -482,48 +564,62 @@ internal class PhaseLockedVocoder(
         advanceOlaWritePos(hopSynth)
     }
 
-    private fun applyFormantPreWarp(pitchFactor: Float, preFramePower: Float) {
+    /**
+     * 2-Pass Real-Cepstrum True-Envelope Spectral Estimator.
+     * Tracks the upper spectral peak contour rather than dipping into pitch-harmonic valleys,
+     * keeping shifted vocals natural, bright, and free of nasal artifacts.
+     */
+    private fun applyTrueEnvelopeFormantPreWarp(pitchFactor: Float, preFramePower: Float) {
+        val n = fftSize
         val hN = halfN
-        val r = envRadius
         val eps = 1e-4f
         for (k in 0..hN) {
-            logMag[k] = kotlin.math.ln(mag[k] + eps)
+            logMag[k] = ln(mag[k] + eps)
         }
 
-        // Pass 1: symmetric box smooth
-        var sum = 0f
-        var count = 0
-        for (i in 0..min(hN, r)) {
-            sum += logMag[i]
-            count++
+        // Pass 1: initial low-quefrency cepstral envelope
+        cepsRe[0] = logMag[0]
+        cepsRe[hN] = logMag[hN]
+        for (k in 1 until hN) {
+            val v = logMag[k]
+            cepsRe[k] = v
+            cepsRe[n - k] = v
         }
+        cepsIm.fill(0f)
+        cepstrumLifterPass()
+
+        // Pass 2: True-Envelope refinement clamps spectrum upward onto harmonic peaks
+        cepsRe[0] = max(logMag[0], cepsRe[0])
+        cepsRe[hN] = max(logMag[hN], cepsRe[hN])
+        for (k in 1 until hN) {
+            val v = max(logMag[k], cepsRe[k])
+            cepsRe[k] = v
+            cepsRe[n - k] = v
+        }
+        cepsIm.fill(0f)
+        cepstrumLifterPass()
+
         for (k in 0..hN) {
-            envLog[k] = sum / count
-            val addIdx = k + r + 1
-            if (addIdx <= hN) {
-                sum += logMag[addIdx]
-                count++
-            }
-            val remIdx = k - r
-            if (remIdx >= 0) {
-                sum -= logMag[remIdx]
-                count--
-            }
+            envLog[k] = cepsRe[k]
         }
 
-        // Pre-warp outL/outR amplitudes cleanly while preserving phase & RMS balance
         val c = channels
         var postPower = 0f
+        val lowStart = minFormantBin
         for (k in 1 until hN) {
-            val targetBinF = k * pitchFactor
-            val envTarget = if (targetBinF >= hN) {
-                envLog[hN]
+            val gain = if (k < lowStart) {
+                1f
             } else {
-                val b0 = targetBinF.toInt().coerceIn(0, hN - 1)
-                val alpha = targetBinF - b0
-                envLog[b0] + alpha * (envLog[b0 + 1] - envLog[b0])
+                val targetBinF = k * pitchFactor
+                val envTarget = if (targetBinF >= hN) {
+                    envLog[hN]
+                } else {
+                    val b0 = targetBinF.toInt().coerceIn(0, hN - 1)
+                    val alpha = targetBinF - b0
+                    envLog[b0] + alpha * (envLog[b0 + 1] - envLog[b0])
+                }
+                exp((envTarget - envLog[k]).toDouble()).toFloat().coerceIn(0.45f, 1.85f)
             }
-            val gain = kotlin.math.exp((envTarget - envLog[k]).toDouble()).toFloat().coerceIn(0.38f, 2.50f)
             outLRe[k] *= gain
             outLIm[k] *= gain
             postPower += outLRe[k] * outLRe[k] + outLIm[k] * outLIm[k]
@@ -535,8 +631,8 @@ internal class PhaseLockedVocoder(
         }
 
         if (postPower > 1e-12f && preFramePower > 1e-12f) {
-            val rmsScale = sqrt((preFramePower / postPower).coerceIn(0.45f, 1.85f))
-            val smoothScale = 1f + 0.75f * (rmsScale - 1f)
+            val rmsScale = sqrt((preFramePower / postPower).coerceIn(0.55f, 1.65f))
+            val smoothScale = 1f + 0.78f * (rmsScale - 1f)
             for (k in 1 until hN) {
                 outLRe[k] *= smoothScale
                 outLIm[k] *= smoothScale
@@ -548,7 +644,26 @@ internal class PhaseLockedVocoder(
         }
     }
 
-    private fun applyPeakLockedPhaseVocoder(
+    private fun cepstrumLifterPass() {
+        val n = fftSize
+        val invN = 1f / n.toFloat()
+        val order = cepstrumOrder
+        fft.inverseUnnormalized(cepsRe, cepsIm)
+
+        cepsRe[0] *= invN
+        for (q in 1..order) {
+            val w = (0.5f * (1f + cos(PI * q.toDouble() / order.toDouble()).toFloat())) * invN
+            cepsRe[q] *= w
+            cepsRe[n - q] *= w
+        }
+        if (order + 1 < n - order) {
+            cepsRe.fill(0f, order + 1, n - order)
+        }
+        cepsIm.fill(0f)
+        fft.forward(cepsRe, cepsIm)
+    }
+
+    private fun applyTonalityWeightedPhaseVocoder(
         hopSynth: Int,
         stretchAmount: Float,
         framePower: Float
@@ -558,7 +673,6 @@ internal class PhaseLockedVocoder(
         val pow = power
         val pFloor = framePower * 1e-8f
 
-        // DC and Nyquist stay purely real
         outLRe[0] = specLRe[0]
         outLIm[0] = 0f
         outLRe[hN] = specLRe[hN]
@@ -570,7 +684,6 @@ internal class PhaseLockedVocoder(
             outRIm[hN] = 0f
         }
 
-        // Collect local spectral peaks with shallow-valley lobe merging
         var rawCount = 0
         for (k in 1 until hN) {
             val pk = pow[k]
@@ -622,8 +735,6 @@ internal class PhaseLockedVocoder(
                 hN - 1
             }
 
-            // Reassigned true angular frequency from derivative window X_w',
-            // stabilized against interfering polyphonic harmonics via parabolic lobe offset
             val pk = pow[p]
             val lReP = specLRe[p]
             val lImP = specLIm[p]
@@ -652,23 +763,23 @@ internal class PhaseLockedVocoder(
             // Track peak center +/-1 bin across vibrato/pitch-bends without losing lock
             var prevBin = p
             var bestPrevP = prevPower[p]
-            if (p > 1 && prevPower[p - 1] > 1.35f * bestPrevP) {
+            if (p > 1 && prevPower[p - 1] > 1.32f * bestPrevP) {
                 bestPrevP = prevPower[p - 1]
                 prevBin = p - 1
             }
-            if (p + 1 < hN && prevPower[p + 1] > 1.35f * bestPrevP) {
+            if (p + 1 < hN && prevPower[p + 1] > 1.32f * bestPrevP) {
                 prevBin = p + 1
             }
 
-            // High-frequency low-prominence stochastic shimmer
+            // Continuous spectral tonality index (0 = flat noise, 1 = sharp tonal harmonic)
+            val edgeVal = 0.5f * (pow[basinStart] + pow[basinEnd])
+            val prominence = pk / (edgeVal + 1e-24f)
+            val peakTonality = ((prominence - 1.15f) / 3.2f).coerceIn(0f, 1f)
+
             var noiseJitter = 0f
-            if (p > noiseStartBin && stretchAmount > 0.05f) {
-                val edgeVal = 0.5f * (pow[basinStart] + pow[basinEnd])
-                val prom = pk / (edgeVal + 1e-24f)
-                if (prom < 1.85f) {
-                    val noiseWeight = ((1.85f - prom) / 0.85f).coerceIn(0f, 1f) * stretchAmount * 0.36f
-                    noiseJitter = nextRandomSigned() * PI.toFloat() * noiseWeight
-                }
+            if (p > noiseStartBin && stretchAmount > 0.05f && peakTonality < 0.72f) {
+                val noiseWeight = (1f - peakTonality) * stretchAmount * 0.34f
+                noiseJitter = nextRandomSigned() * PI.toFloat() * noiseWeight
             }
 
             val phaseAdvance = hopSynth * omegaTrue
@@ -684,8 +795,9 @@ internal class PhaseLockedVocoder(
             val cosL = cos(rotL)
             val sinL = sin(rotL)
 
-            val valleyThreshold = pk * 0.055f
+            val valleyThreshold = pk * 0.045f
             val maxDist = max(3, max(p - basinStart, basinEnd - p))
+            val nonPeakBaseLock = 0.25f + 0.38f * peakTonality
 
             if (c == 1) {
                 for (k in basinStart..basinEnd) {
@@ -697,7 +809,8 @@ internal class PhaseLockedVocoder(
                         outLIm[k] = r * sinL + im * cosL
                     } else {
                         val t = ((dist - 2).toFloat() / (maxDist - 2).coerceAtLeast(1)).coerceIn(0f, 1f)
-                        val w = 1f - 0.62f * t * t
+                        val cosWin = 0.5f * (1f + cos(PI * t.toDouble()).toFloat())
+                        val w = nonPeakBaseLock + (1f - nonPeakBaseLock) * cosWin
                         val cs = cos(rotL * w)
                         val sn = sin(rotL * w)
                         outLRe[k] = r * cs - im * sn
@@ -722,7 +835,7 @@ internal class PhaseLockedVocoder(
                 val maxPow = max(powL, powR)
                 val newSynthR = if (minPow > 0.04f * pk && maxPow > 1e-24f) {
                     val panRatio = minPow / maxPow
-                    val baseCoh = if (p <= noiseStartBin) 0.30f else 0.14f
+                    val baseCoh = (if (p <= noiseStartBin) 0.32f else 0.16f) * (0.4f + 0.6f * peakTonality)
                     val cohRate = baseCoh * panRatio
                     val targetDiff = wrapPhase(anaPhaseR - anaPhaseL)
                     val curDiff = wrapPhase(rawSynthR - newSynthL)
@@ -746,7 +859,8 @@ internal class PhaseLockedVocoder(
                         outRIm[k] = rr * sinR + ri * cosR
                     } else {
                         val t = ((dist - 2).toFloat() / (maxDist - 2).coerceAtLeast(1)).coerceIn(0f, 1f)
-                        val w = 1f - 0.62f * t * t
+                        val cosWin = 0.5f * (1f + cos(PI * t.toDouble()).toFloat())
+                        val w = nonPeakBaseLock + (1f - nonPeakBaseLock) * cosWin
                         val csL = cos(rotL * w); val snL = sin(rotL * w)
                         val csR = cos(rotR * w); val snR = sin(rotR * w)
                         outLRe[k] = lr * csL - li * snL

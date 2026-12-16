@@ -24,7 +24,13 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 data class ExportConfig(
     val track: AudioTrackItem,
@@ -127,9 +133,11 @@ class AudioExporter(private val context: Context) {
             var outSampleRate = 44100
             var srcIsFloat = false
             var downmixScratch = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
+            var floatToPcm16Scratch = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
             var totalWavPcmBytes = 0L
             var totalEncodedFrames = 0L
             var bytesPerFrame = 4
+            var ditherSeed = 0x51A7_9B3D
 
             fun downmixToStereoIfNeeded(pcm: ByteBuffer): ByteBuffer {
                 if (srcChannelCount <= 2) return pcm
@@ -206,7 +214,8 @@ class AudioExporter(private val context: Context) {
                 } else {
                     pickAacSupportedRate(srcSampleRate)
                 }
-                bytesPerFrame = outChannelCount * sampleBytes
+                // Output stage (WAV & AAC encoder) always writes 16-bit PCM (with TPDF dither when decoder outputs Float)
+                bytesPerFrame = outChannelCount * 2
 
                 val audioFmt = AudioProcessor.AudioFormat(srcSampleRate, outChannelCount, cEncoding)
                 timePitch.configure(audioFmt)
@@ -271,34 +280,146 @@ class AudioExporter(private val context: Context) {
                 dspConfigured = true
             }
 
+            fun convertFloatPcmTo16BitIfNeeded(pcm: ByteBuffer): ByteBuffer {
+                if (!srcIsFloat) return pcm
+                val totalSamples = pcm.remaining() / 4
+                if (totalSamples <= 0) return pcm
+                val outBytes = totalSamples * 2
+                if (floatToPcm16Scratch.capacity() < outBytes) {
+                    floatToPcm16Scratch = ByteBuffer.allocateDirect(outBytes * 2).order(ByteOrder.nativeOrder())
+                }
+                floatToPcm16Scratch.clear()
+                val fb = pcm.asFloatBuffer()
+                var seed = ditherSeed
+                for (i in 0 until totalSamples) {
+                    seed = seed xor (seed shl 13)
+                    seed = seed xor (seed ushr 17)
+                    seed = seed xor (seed shl 5)
+                    val u1 = (seed and 0xFFFF) * (1f / 65536f)
+                    val u2 = ((seed ushr 16) and 0xFFFF) * (1f / 65536f)
+                    val tpdf = u1 - u2
+                    val sample = fb.get(i).coerceIn(-1f, 1f)
+                    val s16 = (sample * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
+                    floatToPcm16Scratch.putShort(s16)
+                }
+                ditherSeed = seed
+                pcm.position(pcm.position() + totalSamples * 4)
+                floatToPcm16Scratch.flip()
+                return floatToPcm16Scratch
+            }
+
+            // Stateful 12-tap Blackman-Harris windowed Sinc resampler (+ 2nd-order AA LP when downsampling)
             var rateConvertBuf = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
-            fun resampleIfNeededForAac(pcm: ByteBuffer): ByteBuffer {
-                if (config.format == ExportFormat.WAV_PCM || outSampleRate == srcSampleRate || srcIsFloat) {
-                    return pcm
+            var resampHistFloat = FloatArray(0)
+            var resampHistFrames = 0
+            var resampPhasePos = 0.0
+            var aaConfigured = false
+            var aaB0 = 1f; var aaB1 = 0f; var aaB2 = 0f; var aaA1 = 0f; var aaA2 = 0f
+            var aaX1 = FloatArray(2); var aaX2 = FloatArray(2)
+            var aaY1 = FloatArray(2); var aaY2 = FloatArray(2)
+            val sincTable = buildExportSincTable()
+
+            fun resampleIfNeededForAac(pcm16: ByteBuffer): ByteBuffer {
+                if (config.format == ExportFormat.WAV_PCM || outSampleRate == srcSampleRate) {
+                    return pcm16
                 }
-                val inFrames = pcm.remaining() / bytesPerFrame
-                if (inFrames <= 1) return pcm
-                val ratio = outSampleRate.toDouble() / srcSampleRate.toDouble()
-                val outFrames = (inFrames * ratio).toInt().coerceAtLeast(1)
-                val outBytes = outFrames * bytesPerFrame
-                if (rateConvertBuf.capacity() < outBytes) {
-                    rateConvertBuf = ByteBuffer.allocateDirect(outBytes * 2).order(ByteOrder.nativeOrder())
+                val ch = outChannelCount
+                val inFrames = pcm16.remaining() / bytesPerFrame
+                if (inFrames <= 0) return pcm16
+
+                val neededHist = resampHistFrames + inFrames
+                if (resampHistFloat.size < neededHist * ch) {
+                    resampHistFloat = resampHistFloat.copyOf(max(neededHist * ch, resampHistFloat.size * 2 + 4096))
                 }
-                rateConvertBuf.clear()
-                val sb = pcm.asShortBuffer()
-                for (o in 0 until outFrames) {
-                    val srcPos = (o / ratio).coerceIn(0.0, (inFrames - 1).toDouble())
-                    val i0 = srcPos.toInt()
-                    val i1 = (i0 + 1).coerceAtMost(inFrames - 1)
-                    val frac = (srcPos - i0).toFloat()
-                    for (ch in 0 until outChannelCount) {
-                        val s0 = sb.get(i0 * outChannelCount + ch).toFloat()
-                        val s1 = sb.get(i1 * outChannelCount + ch).toFloat()
-                        val v = (s0 + frac * (s1 - s0)).roundToInt().coerceIn(-32768, 32767).toShort()
-                        rateConvertBuf.putShort(v)
+
+                // Configure anti-aliasing filter when downsampling (e.g. 96kHz -> 48kHz or 48kHz -> 44.1kHz)
+                val needsAa = outSampleRate < srcSampleRate
+                if (needsAa && !aaConfigured) {
+                    val cutoff = (0.44 * outSampleRate).coerceIn(1000.0, srcSampleRate * 0.45)
+                    val w0 = 2.0 * PI * cutoff / srcSampleRate
+                    val cosW = cos(w0)
+                    val alpha = sin(w0) / sqrt(2.0)
+                    val a0 = 1.0 + alpha
+                    aaB0 = ((1.0 - cosW) * 0.5 / a0).toFloat()
+                    aaB1 = ((1.0 - cosW) / a0).toFloat()
+                    aaB2 = aaB0
+                    aaA1 = (-2.0 * cosW / a0).toFloat()
+                    aaA2 = ((1.0 - alpha) / a0).toFloat()
+                    aaConfigured = true
+                }
+
+                val sb = pcm16.asShortBuffer()
+                val invShort = 1f / 32768f
+                val writeBase = resampHistFrames * ch
+                if (needsAa) {
+                    for (f in 0 until inFrames) {
+                        val base = writeBase + f * ch
+                        for (c in 0 until ch) {
+                            val x0 = sb.get(f * ch + c) * invShort
+                            val y0 = aaB0 * x0 + aaB1 * aaX1[c] + aaB2 * aaX2[c] - aaA1 * aaY1[c] - aaA2 * aaY2[c]
+                            aaX2[c] = aaX1[c]; aaX1[c] = x0
+                            aaY2[c] = aaY1[c]; aaY1[c] = y0
+                            resampHistFloat[base + c] = y0
+                        }
+                    }
+                } else {
+                    for (s in 0 until inFrames * ch) {
+                        resampHistFloat[writeBase + s] = sb.get(s) * invShort
                     }
                 }
-                pcm.position(pcm.position() + inFrames * bytesPerFrame)
+                pcm16.position(pcm16.position() + inFrames * bytesPerFrame)
+                resampHistFrames += inFrames
+
+                if (resampPhasePos < EXPORT_SINC_LEAD) {
+                    resampPhasePos = EXPORT_SINC_LEAD.toDouble()
+                }
+                val maxReadable = resampHistFrames - EXPORT_SINC_PAD
+                if (maxReadable <= resampPhasePos) {
+                    rateConvertBuf.clear().flip()
+                    return rateConvertBuf
+                }
+
+                val stride = srcSampleRate.toDouble() / outSampleRate.toDouble()
+                val estOut = ((maxReadable - resampPhasePos) / stride).toInt().coerceAtLeast(1) + 8
+                val estBytes = estOut * bytesPerFrame
+                if (rateConvertBuf.capacity() < estBytes) {
+                    rateConvertBuf = ByteBuffer.allocateDirect(estBytes * 2).order(ByteOrder.nativeOrder())
+                }
+                rateConvertBuf.clear()
+
+                var phase = resampPhasePos
+                while (phase <= maxReadable.toDouble()) {
+                    val idx = phase.toInt()
+                    val phasePos = (phase - idx) * EXPORT_SINC_PHASES
+                    val p0 = phasePos.toInt().coerceIn(0, EXPORT_SINC_PHASES - 1)
+                    val pAlpha = (phasePos - p0).toFloat()
+                    val tBase0 = p0 * EXPORT_SINC_TAPS
+                    val tBase1 = tBase0 + EXPORT_SINC_TAPS
+                    val baseFrame = idx - EXPORT_SINC_LEAD
+
+                    for (c in 0 until ch) {
+                        var sum = 0f
+                        for (k in 0 until EXPORT_SINC_TAPS) {
+                            val w = sincTable[tBase0 + k] + pAlpha * (sincTable[tBase1 + k] - sincTable[tBase0 + k])
+                            sum += resampHistFloat[(baseFrame + k) * ch + c] * w
+                        }
+                        val v = (sum * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+                        rateConvertBuf.putShort(v)
+                    }
+                    phase += stride
+                }
+                resampPhasePos = phase
+
+                val keepFrom = (resampPhasePos.toInt() - EXPORT_SINC_LEAD).coerceAtLeast(0)
+                if (keepFrom > 0) {
+                    val rem = resampHistFrames - keepFrom
+                    if (rem > 0) {
+                        System.arraycopy(resampHistFloat, keepFrom * ch, resampHistFloat, 0, rem * ch)
+                    }
+                    resampHistFrames = max(0, rem)
+                    resampPhasePos -= keepFrom
+                }
+
                 rateConvertBuf.flip()
                 return rateConvertBuf
             }
@@ -375,15 +496,17 @@ class AudioExporter(private val context: Context) {
                 while (true) {
                     val revOut = reverb.output
                     if (!revOut.hasRemaining()) break
+                    val pcm16 = convertFloatPcmTo16BitIfNeeded(revOut)
+                    if (!pcm16.hasRemaining()) continue
                     if (config.format == ExportFormat.WAV_PCM) {
                         val fos = wavOut ?: break
-                        val len = revOut.remaining()
+                        val len = pcm16.remaining()
                         val bytes = ByteArray(len)
-                        revOut.get(bytes)
+                        pcm16.get(bytes)
                         fos.write(bytes)
                         totalWavPcmBytes += len
                     } else {
-                        feedEncoderChunk(revOut)
+                        feedEncoderChunk(pcm16)
                     }
                 }
             }
@@ -430,7 +553,7 @@ class AudioExporter(private val context: Context) {
                             val pts = extractor.sampleTime
                             dec.queueInputBuffer(inIdx, 0, sampleSize, pts, 0)
                             extractor.advance()
-                            val p = (pts.toFloat() / durationUs.toFloat()).coerceIn(0f, 0.94f)
+                            val p = ((pts.toFloat() / durationUs.toFloat()) * 0.88f).coerceIn(0f, 0.88f)
                             if (p - lastReportedProgress >= 0.02f) {
                                 lastReportedProgress = p
                                 onProgress(p)
@@ -470,13 +593,14 @@ class AudioExporter(private val context: Context) {
             }
 
             if (dspConfigured) {
+                onProgress(0.90f)
                 timePitch.queueEndOfStream()
                 drainTimePitchToEq()
                 equalizer.queueEndOfStream()
                 drainEqToReverb()
                 reverb.queueEndOfStream()
                 flushReverbOutput()
-                onProgress(0.96f)
+                onProgress(0.94f)
 
                 if (config.format == ExportFormat.WAV_PCM) {
                     wavOut?.flush()
@@ -484,6 +608,10 @@ class AudioExporter(private val context: Context) {
                     wavOut = null
                     writeWavHeader(tempFile, totalWavPcmBytes, srcSampleRate, outChannelCount)
                 } else {
+                    if (outSampleRate != srcSampleRate && resampHistFrames > 0) {
+                        val padBytes = ByteBuffer.allocate(EXPORT_SINC_PAD * bytesPerFrame).order(ByteOrder.nativeOrder())
+                        feedEncoderChunk(padBytes)
+                    }
                     val enc = encoder
                     if (enc != null) {
                         val inIdx = enc.dequeueInputBuffer(10_000L)
@@ -497,6 +625,7 @@ class AudioExporter(private val context: Context) {
                         muxer?.stop()
                     }
                 }
+                onProgress(0.97f)
             }
 
             muxer?.release()
@@ -614,7 +743,48 @@ class AudioExporter(private val context: Context) {
         }
     }
 
+    private fun buildExportSincTable(): FloatArray {
+        val halfTaps = EXPORT_SINC_TAPS / 2
+        val table = FloatArray((EXPORT_SINC_PHASES + 1) * EXPORT_SINC_TAPS)
+        for (p in 0..EXPORT_SINC_PHASES) {
+            val frac = p.toDouble() / EXPORT_SINC_PHASES.toDouble()
+            var sum = 0.0
+            val base = p * EXPORT_SINC_TAPS
+            for (k in 0 until EXPORT_SINC_TAPS) {
+                val tapOffset = (k - (halfTaps - 1)).toDouble()
+                val x = tapOffset - frac
+                val sinc = if (abs(x) < 1e-8) 1.0 else {
+                    val px = PI * x
+                    sin(px) / px
+                }
+                val norm = (x + halfTaps) / EXPORT_SINC_TAPS.toDouble()
+                val win = if (norm <= 0.0 || norm >= 1.0) {
+                    0.0
+                } else {
+                    0.35875 -
+                        0.48829 * cos(2.0 * PI * norm) +
+                        0.14128 * cos(4.0 * PI * norm) -
+                        0.01168 * cos(6.0 * PI * norm)
+                }
+                val coeff = sinc * win
+                table[base + k] = coeff.toFloat()
+                sum += coeff
+            }
+            if (abs(sum) > 1e-9) {
+                val inv = (1.0 / sum).toFloat()
+                for (k in 0 until EXPORT_SINC_TAPS) {
+                    table[base + k] *= inv
+                }
+            }
+        }
+        return table
+    }
+
     companion object {
+        private const val EXPORT_SINC_TAPS = 12
+        private const val EXPORT_SINC_PHASES = 128
+        private const val EXPORT_SINC_LEAD = 5
+        private const val EXPORT_SINC_PAD = 7
         private val SUPPORTED_AAC_RATES = intArrayOf(
             8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000
         )

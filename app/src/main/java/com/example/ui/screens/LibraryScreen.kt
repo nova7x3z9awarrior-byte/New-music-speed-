@@ -37,6 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,13 +86,15 @@ import com.example.ui.components.MusicNoteBoxIcon
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.SharpSearchIcon
 import com.example.ui.components.TrackArtworkBox
+import com.example.ui.components.premiumClickable
 import com.example.ui.theme.ActiveSubtextOnAccent
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DividerColor
+import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
-import com.example.ui.theme.PlusJakartaSansFont
+import com.example.ui.theme.OutfitFont
 import com.example.ui.theme.SurfaceArtInactive
 import com.example.ui.theme.SurfaceDrawer
 import com.example.ui.theme.SurfaceIcon
@@ -254,7 +257,7 @@ fun LibraryScreen(
 
                 Text(
                     text = stringResource(R.string.library_title),
-                    fontFamily = PlusJakartaSansFont,
+                    fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
                     letterSpacing = (-0.44).sp,
@@ -287,7 +290,7 @@ fun LibraryScreen(
                         touchSize = 48.dp,
                         visualCircleSize = 40.dp
                     ) {
-                        DiamondMoreIcon(color = TextSecondary, size = 18.dp)
+                        DiamondMoreIcon(color = TextSecondary, size = 20.dp)
                     }
 
                     DropdownMenu(
@@ -304,14 +307,14 @@ fun LibraryScreen(
                                 Column {
                                     Text(
                                         text = "Sort By",
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = InterFont,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = accent.primary
                                     )
                                     Text(
                                         text = state.sortOrder.label,
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = InterFont,
                                         fontSize = 11.sp,
                                         color = TextMuted
                                     )
@@ -336,7 +339,7 @@ fun LibraryScreen(
                                 text = {
                                     Text(
                                         text = "Play All",
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = InterFont,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = TextPrimary
@@ -359,7 +362,7 @@ fun LibraryScreen(
                                 text = {
                                     Text(
                                         text = "Shuffle All",
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = InterFont,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = TextPrimary
@@ -384,7 +387,7 @@ fun LibraryScreen(
                             text = {
                                 Text(
                                     text = "Scan Device Library",
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = TextPrimary
@@ -399,7 +402,7 @@ fun LibraryScreen(
                             text = {
                                 Text(
                                     text = "Load Local Audio",
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = TextPrimary
@@ -419,7 +422,7 @@ fun LibraryScreen(
                                 ) {
                                     Text(
                                         text = "Hidden Songs",
-                                        fontFamily = PlusJakartaSansFont,
+                                        fontFamily = InterFont,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = TextPrimary
@@ -428,7 +431,7 @@ fun LibraryScreen(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = "${state.hiddenTracks.size}",
-                                            fontFamily = PlusJakartaSansFont,
+                                            fontFamily = OutfitFont,
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = accent.primary
@@ -455,7 +458,7 @@ fun LibraryScreen(
                             text = {
                                 Text(
                                     text = "Settings",
-                                    fontFamily = PlusJakartaSansFont,
+                                    fontFamily = InterFont,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = accent.primary
@@ -487,7 +490,7 @@ fun LibraryScreen(
                     if (state.searchQuery.isEmpty()) {
                         Text(
                             text = stringResource(R.string.search_tracks_hint),
-                            fontFamily = PlusJakartaSansFont,
+                            fontFamily = InterFont,
                             fontSize = 14.sp,
                             color = TextDim
                         )
@@ -498,7 +501,7 @@ fun LibraryScreen(
                         singleLine = true,
                         cursorBrush = SolidColor(accent.primary),
                         textStyle = TextStyle(
-                            fontFamily = PlusJakartaSansFont,
+                            fontFamily = InterFont,
                             fontSize = 14.sp,
                             color = TextPrimary
                         ),
@@ -509,17 +512,22 @@ fun LibraryScreen(
                     )
                 }
                 if (state.searchQuery.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.clear_action),
-                        fontFamily = PlusJakartaSansFont,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accent.primary,
+                    Box(
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .clickable { onSearchQueryChange("") }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                            .premiumClickable(pressScale = 0.94f) { onSearchQueryChange("") }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.clear_action),
+                            fontFamily = InterFont,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent.primary
+                        )
+                    }
                 }
             }
         }
@@ -529,7 +537,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(tabRowScrollState)
-                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -537,21 +545,22 @@ fun LibraryScreen(
                 val isSelected = index == pagerState.currentPage
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (isSelected) accent.primary else SurfaceIcon)
                         .testTag("tab_${tab.label.lowercase()}")
-                        .clickable {
+                        .premiumClickable(pressScale = 0.94f, glowOnAccent = isSelected) {
                             onSelectTab(tab)
                             scope.launch {
                                 pagerState.animateScrollToPage(index)
                             }
                         }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = tab.label,
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                         fontSize = 13.sp,
                         color = if (isSelected) BgMain else TextSubtle,
@@ -689,7 +698,7 @@ fun LibraryScreen(
                                             .fillMaxWidth()
                                             .clip(CircleShape)
                                             .background(SurfaceIcon)
-                                            .clickable(onClick = onCreatePlaylistClick)
+                                            .premiumClickable(pressScale = 0.975f, onClick = onCreatePlaylistClick)
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -711,14 +720,14 @@ fun LibraryScreen(
                                         Column {
                                             Text(
                                                 text = "Create New Playlist",
-                                                fontFamily = PlusJakartaSansFont,
+                                                fontFamily = OutfitFont,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 14.5.sp,
                                                 color = accent.primary
                                             )
                                             Text(
                                                 text = "Organize custom speed & pitch sets",
-                                                fontFamily = PlusJakartaSansFont,
+                                                fontFamily = InterFont,
                                                 fontSize = 11.5.sp,
                                                 color = TextMuted
                                             )
@@ -741,7 +750,7 @@ fun LibraryScreen(
                                                 .heightIn(min = 60.dp)
                                                 .clip(CircleShape)
                                                 .background(SurfaceIcon)
-                                                .clickable { onSelectPlaylist(pl.id) }
+                                                .premiumClickable(pressScale = 0.975f) { onSelectPlaylist(pl.id) }
                                                 .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -763,7 +772,7 @@ fun LibraryScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = pl.name,
-                                                    fontFamily = PlusJakartaSansFont,
+                                                    fontFamily = OutfitFont,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 14.5.sp,
                                                     color = TextPrimary,
@@ -772,7 +781,7 @@ fun LibraryScreen(
                                                 )
                                                 Text(
                                                     text = "${summary.validTrackCount} songs",
-                                                    fontFamily = PlusJakartaSansFont,
+                                                    fontFamily = InterFont,
                                                     fontSize = 11.5.sp,
                                                     color = TextMuted
                                                 )
@@ -948,7 +957,7 @@ private fun SortOrderDialog(
         ) {
             Text(
                 text = "Sort Library By",
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 color = TextPrimary
@@ -959,9 +968,10 @@ private fun SortOrderDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (active) accent.primary else SurfaceIcon)
-                        .clickable { onSelect(order) }
+                        .premiumClickable(pressScale = 0.965f, glowOnAccent = active) { onSelect(order) }
                         .testTag("sort_option_${order.name.lowercase()}")
                         .padding(horizontal = 16.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -969,7 +979,7 @@ private fun SortOrderDialog(
                 ) {
                     Text(
                         text = order.label,
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 13.5.sp,
                         color = if (active) BgMain else TextSecondary
@@ -1020,12 +1030,13 @@ private fun TrackListColumn(
                     .heightIn(min = 60.dp)
                     .clip(CircleShape)
                     .background(if (isCurrent) accent.primary else SurfaceIcon)
-                    .clickable { onTrackClick(track) }
+                    .premiumClickable(pressScale = 0.975f, glowOnAccent = isCurrent) { onTrackClick(track) }
                     .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TrackArtworkBox(
                     albumArtUri = track.albumArtUri,
+                    trackUri = track.uri,
                     iconTint = accent.primary,
                     boxSize = 40.dp,
                     iconSize = 17.dp,
@@ -1038,10 +1049,10 @@ private fun TrackListColumn(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.Bold,
+                        fontFamily = OutfitFont,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 14.5.sp,
-                        letterSpacing = (-0.2).sp,
+                        letterSpacing = (-0.15).sp,
                         color = if (isCurrent) BgMain else TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1049,10 +1060,13 @@ private fun TrackListColumn(
                     Spacer(modifier = Modifier.height(1.dp))
                     Text(
                         text = "${track.artist} • ${formatTimeMs(track.durationMs)}",
-                        fontFamily = PlusJakartaSansFont,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 11.5.sp,
-                        color = if (isCurrent) ActiveSubtextOnAccent else TextMuted,
+                        style = TextStyle(
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 11.5.sp,
+                            color = if (isCurrent) ActiveSubtextOnAccent else TextMuted,
+                            fontFeatureSettings = "tnum"
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1108,7 +1122,7 @@ private fun TrackListColumn(
                 ) {
                     DiamondMoreIcon(
                         color = if (isCurrent) BgMain else TextMuted,
-                        size = 16.dp
+                        size = 22.dp
                     )
                 }
             }
@@ -1197,7 +1211,7 @@ private fun GroupRowItem(
             .fillMaxWidth()
             .clip(CircleShape)
             .background(SurfaceIcon)
-            .clickable(onClick = onClick)
+            .premiumClickable(pressScale = 0.975f, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1219,8 +1233,8 @@ private fun GroupRowItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontFamily = PlusJakartaSansFont,
-                fontWeight = FontWeight.Bold,
+                fontFamily = OutfitFont,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 14.5.sp,
                 color = TextPrimary,
                 maxLines = 1,
@@ -1228,7 +1242,7 @@ private fun GroupRowItem(
             )
             Text(
                 text = subtitle,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = InterFont,
                 fontSize = 11.5.sp,
                 color = TextMuted
             )
@@ -1269,7 +1283,7 @@ private fun DrillDownHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
                 color = TextPrimary,
@@ -1278,7 +1292,7 @@ private fun DrillDownHeader(
             )
             Text(
                 text = countLabel,
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = InterFont,
                 fontSize = 11.5.sp,
                 color = TextMuted
             )
@@ -1344,9 +1358,10 @@ private fun QuickOtherChip(
     val accent = LocalAppAccent.current
     Row(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(SurfaceIcon)
-            .clickable(onClick = onClick)
+            .premiumClickable(pressScale = 0.96f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
@@ -1355,7 +1370,7 @@ private fun QuickOtherChip(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = label,
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = InterFont,
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp,
             color = TextPrimary,
@@ -1396,7 +1411,7 @@ private fun EmptyLibraryState(
                 hasQuery -> "No matching tracks found"
                 else -> stringResource(R.string.no_tracks_title)
             },
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = OutfitFont,
             fontWeight = FontWeight.Bold,
             fontSize = 16.sp,
             color = TextPrimary,
@@ -1406,7 +1421,7 @@ private fun EmptyLibraryState(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = stringResource(R.string.no_tracks_subtitle),
-                fontFamily = PlusJakartaSansFont,
+                fontFamily = InterFont,
                 fontSize = 13.sp,
                 color = TextMuted,
                 textAlign = TextAlign.Center
@@ -1415,15 +1430,17 @@ private fun EmptyLibraryState(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(accent.primary)
-                        .clickable(onClick = onScanDeviceLibrary)
+                        .premiumClickable(pressScale = 0.94f, glowOnAccent = true, onClick = onScanDeviceLibrary)
                         .testTag("empty_scan_button")
-                        .padding(horizontal = 18.dp, vertical = 11.dp)
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = if (hasPermission) "Rescan Library" else "Scan Device",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = BgMain
@@ -1431,15 +1448,17 @@ private fun EmptyLibraryState(
                 }
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(SurfaceIcon)
-                        .clickable(onClick = onLoadLocalAudio)
+                        .premiumClickable(pressScale = 0.94f, onClick = onLoadLocalAudio)
                         .testTag("empty_pick_audio_button")
-                        .padding(horizontal = 18.dp, vertical = 11.dp)
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Pick Audio",
-                        fontFamily = PlusJakartaSansFont,
+                        fontFamily = InterFont,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.5.sp,
                         color = TextPrimary
@@ -1471,7 +1490,7 @@ private fun EmptyTabNotice(title: String, subtitle: String) {
         Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = title,
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = OutfitFont,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp,
             color = TextPrimary
@@ -1479,7 +1498,7 @@ private fun EmptyTabNotice(title: String, subtitle: String) {
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = subtitle,
-            fontFamily = PlusJakartaSansFont,
+            fontFamily = InterFont,
             fontSize = 12.5.sp,
             color = TextMuted,
             textAlign = TextAlign.Center
