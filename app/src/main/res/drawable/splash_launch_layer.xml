@@ -4,6 +4,6 @@
     <item
         android:width="260dp"
         android:height="260dp"
-        android:drawable="@drawable/app_logo"
+        android:drawable="@drawable/splash_logo"
         android:gravity="center" />
 </layer-list>
