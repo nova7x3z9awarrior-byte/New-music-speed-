@@ -126,24 +126,6 @@ internal class Radix2Fft(val size: Int) {
     }
 
     /**
-     * Unpacks single real-signal spectrum Z = FFT(x + j*0) into X[0..N/2].
-     */
-    fun copyHalfSpectrum(
-        zRe: FloatArray,
-        zIm: FloatArray,
-        outRe: FloatArray,
-        outIm: FloatArray
-    ) {
-        val h = halfSize
-        for (k in 0..h) {
-            outRe[k] = zRe[k]
-            outIm[k] = zIm[k]
-        }
-        outIm[0] = 0f
-        outIm[h] = 0f
-    }
-
-    /**
      * Packs single real-signal half-spectrum X[0..N/2] into conjugate-symmetric Z[0..N-1].
      */
     fun packOneReal(

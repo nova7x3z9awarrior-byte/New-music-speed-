@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 sealed class DeleteFileResult {
@@ -214,7 +215,11 @@ class MediaLibraryScanner(private val context: Context) {
                     }
                 }
             val ext = file.extension.lowercase()
-            val mime = if (ext == "wav") "audio/wav" else "audio/mp4"
+            val mime = when (ext) {
+                "wav" -> "audio/wav"
+                "flac" -> "audio/flac"
+                else -> "audio/mp4"
+            }
             AudioTrackItem(
                 id = "$idPrefix${file.name}",
                 title = meta.title?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
@@ -264,7 +269,11 @@ class MediaLibraryScanner(private val context: Context) {
 
             if (uri.scheme == "content" && track.isExported) {
                 return@withContext try {
-                    val ext = if (track.mimeType.contains("wav", ignoreCase = true)) "wav" else "m4a"
+                    val ext = when {
+                        track.mimeType.contains("wav", ignoreCase = true) -> "wav"
+                        track.mimeType.contains("flac", ignoreCase = true) -> "flac"
+                        else -> "m4a"
+                    }
                     val values = ContentValues().apply {
                         put(MediaStore.Audio.Media.DISPLAY_NAME, "$sanitized.$ext")
                         put(MediaStore.Audio.Media.TITLE, sanitized)
@@ -291,8 +300,9 @@ class MediaLibraryScanner(private val context: Context) {
             }
 
             if (!currentFile.renameTo(targetFile)) return@withContext null
+            val newId = if (track.isExported) "exp_${targetFile.name}" else track.id
             track.copy(
-                id = "exp_${targetFile.name}",
+                id = newId,
                 title = targetFile.nameWithoutExtension,
                 uri = Uri.fromFile(targetFile).toString(),
                 dateAddedSec = targetFile.lastModified() / 1000L
@@ -403,7 +413,7 @@ class MediaLibraryScanner(private val context: Context) {
                 ?: "Audio Track"
 
             AudioTrackItem(
-                id = "uri_${uri.toString().hashCode()}",
+                id = stableUriId(uri),
                 title = cleanTitle,
                 artist = meta.artist?.takeIf { it.isNotBlank() } ?: "<unknown artist>",
                 album = meta.album?.takeIf { it.isNotBlank() } ?: folderLabel,
@@ -509,7 +519,7 @@ class MediaLibraryScanner(private val context: Context) {
                     semaphore.withPermit {
                         val meta = extractMetadata(item.docUri)
                         AudioTrackItem(
-                            id = "uri_${item.docUri.toString().hashCode()}",
+                            id = stableUriId(item.docUri),
                             title = meta.title?.takeIf { it.isNotBlank() } ?: item.fileName.substringBeforeLast('.'),
                             artist = meta.artist?.takeIf { it.isNotBlank() } ?: "<unknown artist>",
                             album = meta.album?.takeIf { it.isNotBlank() } ?: item.folderName,
@@ -581,5 +591,22 @@ class MediaLibraryScanner(private val context: Context) {
             }
         }
         return ExtractedMeta(title, artist, album, dur.coerceAtLeast(0L))
+    }
+
+    private fun stableUriId(uri: Uri): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(uri.toString().toByteArray(Charsets.UTF_8))
+        val hex = buildString(16) {
+            for (i in 0 until 8) {
+                val b = digest[i].toInt() and 0xFF
+                append(HEX_CHARS[b ushr 4])
+                append(HEX_CHARS[b and 0x0F])
+            }
+        }
+        return "uri_$hex"
+    }
+
+    companion object {
+        private const val HEX_CHARS = "0123456789abcdef"
     }
 }

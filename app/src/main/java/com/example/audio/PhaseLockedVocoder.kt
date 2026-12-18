@@ -44,6 +44,7 @@ internal class PhaseLockedVocoder(
 
     private val binOmega: Float = (2.0 * PI / fftSize).toFloat()
     private val maxFreqDev: Float = 1.65f * binOmega
+    private val subBassEndBin: Int = ((120.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, max(2, (fftSize ushr 1) / 8))
     private val minFluxBin: Int = ((135.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, halfN / 4)
     private val noiseStartBin: Int = ((3400.0 * fftSize) / sampleRate).roundToInt().coerceIn(8, halfN - 4)
     private val minFormantBin: Int = ((70.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, 16)
@@ -145,15 +146,6 @@ internal class PhaseLockedVocoder(
         hasPrevFrame = false
         avgFlux = 0.15f
         framesSinceTransient = 10
-    }
-
-    fun seedHistoryFromBypass(historyInterleaved: FloatArray, availableFrames: Int) {
-        reset()
-        val copyFrames = min(halfN, availableFrames)
-        if (copyFrames <= 0) return
-        val srcOffset = (availableFrames - copyFrames) * channels
-        val dstOffset = (halfN - copyFrames) * channels
-        System.arraycopy(historyInterleaved, srcOffset, inData, dstOffset, copyFrames * channels)
     }
 
     fun minInputFramesAfterHistoryForImmediateOutput(stretchRatio: Double): Int {
@@ -270,8 +262,6 @@ internal class PhaseLockedVocoder(
 
         return written
     }
-
-    fun remainingReadableInputFrames(): Int = max(0, inFrames - halfN)
 
     fun drainTailForSeamlessExit(
         dstInterleaved: FloatArray,
@@ -842,7 +832,7 @@ internal class PhaseLockedVocoder(
             val peakTonality = ((prominence - 1.15f) / 3.2f).coerceIn(0f, 1f)
 
             var noiseJitter = 0f
-            if (p > noiseStartBin && stretchAmount > 0.05f && peakTonality < 0.72f) {
+            if (p > subBassEndBin && p > noiseStartBin && stretchAmount > 0.05f && peakTonality < 0.72f) {
                 val noiseWeight = (1f - peakTonality) * stretchAmount * 0.34f
                 noiseJitter = nextRandomSigned() * PI.toFloat() * noiseWeight
             }
@@ -873,16 +863,21 @@ internal class PhaseLockedVocoder(
                     anaPhaseR
                 }
 
-                // True Mid/Side & inter-channel complex coherence: locks L/R ITD on correlated elements
-                // while preserving wide independent L/R ambience.
+                // True Mid/Side & inter-channel complex coherence:
+                // - Strictly locks sub-bass (<120 Hz) L/R phase for punchy, mono-coherent kicks & bass.
+                // - Anchors vocal/melodic fundamentals while preserving wide L/R breath & ambience.
                 val powL = lReP * lReP + lImP * lImP
                 val powR = rReP * rReP + rImP * rImP
                 val minPow = min(powL, powR)
                 val maxPow = max(powL, powR)
                 val newSynthR = if (minPow > 0.03f * pk && maxPow > 1e-24f) {
                     val panRatio = minPow / maxPow
-                    val midAnchorWeight = (if (p <= noiseStartBin) 0.72f else 0.42f) *
-                        (0.45f + 0.55f * peakTonality) * panRatio
+                    val midAnchorWeight = if (p <= subBassEndBin) {
+                        1.0f
+                    } else {
+                        val baseAnchor = if (p <= noiseStartBin) 0.72f else 0.36f
+                        baseAnchor * (0.45f + 0.55f * peakTonality) * panRatio
+                    }
                     val targetDiff = wrapPhase(anaPhaseR - anaPhaseL)
                     val curDiff = wrapPhase(rawSynthR - newSynthL)
                     newSynthL + curDiff + midAnchorWeight * wrapPhase(targetDiff - curDiff)

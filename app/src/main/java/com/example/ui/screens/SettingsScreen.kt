@@ -568,7 +568,7 @@ private fun <T> SettingsChipRow(
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (active) accent.primary else SurfaceIcon)
-                        .premiumClickable(pressScale = 0.94f, glowOnAccent = active) { onSelect(value) }
+                        .premiumClickable(pressScale = 0.94f) { onSelect(value) }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {

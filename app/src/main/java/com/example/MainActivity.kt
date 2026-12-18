@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -247,6 +248,8 @@ fun MusicSpeedAppRoot(
     val smoothEaseOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     val playerExpansion = remember { Animatable(0f) }
     var isPlayerExpandedState by remember { mutableStateOf(false) }
+    val showMiniDock by remember { derivedStateOf { playerExpansion.value < 0.99f } }
+    val showFullPlayer by remember { derivedStateOf { playerExpansion.value > 0.005f } }
 
     fun openPlayerAnimated() {
         drawerOpen = false
@@ -379,7 +382,7 @@ fun MusicSpeedAppRoot(
                         onDeletePlaylistClick = { deletePlaylistConfirm = it }
                     )
 
-                    if (playerExpansion.value < 0.99f) {
+                    if (showMiniDock) {
                         MiniPlayerDock(
                             state = state,
                             progressFlow = viewModel.progressState,
@@ -422,7 +425,7 @@ fun MusicSpeedAppRoot(
                 }
 
                 // Layer 2: Full Player Screen using GPU graphicsLayer translation & HTML opacity curve
-                if (playerExpansion.value > 0.005f || isPlayerExpandedState) {
+                if (showFullPlayer || isPlayerExpandedState) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -471,6 +474,11 @@ fun MusicSpeedAppRoot(
                             onPitchStep = { sign -> viewModel.stepPitch(sign) },
                             onPitchReset = { viewModel.resetPitch() },
                             onOpenPitchInput = { numericInputMode = NumericDspInputMode.PITCH },
+                            onFormantFractionChange = { frac ->
+                                viewModel.setFormantShiftSemitones(fractionToPitch(frac))
+                            },
+                            onFormantStep = { sign -> viewModel.stepFormant(sign) },
+                            onFormantReset = { viewModel.resetFormant() },
                             onToggleReverb = { viewModel.toggleReverb() },
                             onSelectReverbPreset = { preset -> viewModel.selectReverbPreset(preset) },
                             onReverbWetMixChange = { wet -> viewModel.setReverbWetMix(wet) },
@@ -751,8 +759,12 @@ fun MusicSpeedAppRoot(
                         state.rememberPerTrackEffects,
                         state.tempoPercent,
                         state.pitchSemitones,
+                        state.formantShiftSemitones,
                         state.reverbEnabled,
                         state.reverbPreset,
+                        state.reverbWetMix,
+                        state.reverbDryMix,
+                        state.reverbRoomSize,
                         state.equalizer
                     ) {
                         viewModel.resolveEffectiveDspForTrack(activeExportTrack)
@@ -761,12 +773,15 @@ fun MusicSpeedAppRoot(
                         track = activeExportTrack,
                         tempoPercent = exportDsp.tempoPercent,
                         pitchSemitones = exportDsp.pitchSemitones,
+                        formantShiftSemitones = exportDsp.formantShiftSemitones,
                         reverbEnabled = exportDsp.reverbEnabled,
                         reverbPreset = exportDsp.reverbPreset,
                         equalizerEnabled = exportDsp.equalizer.enabled,
                         isExporting = state.isExporting,
                         exportProgress = state.exportProgress,
-                        onStartExport = { fmt -> viewModel.startExport(activeExportTrack, fmt) },
+                        onStartExport = { fmt, normMode ->
+                            viewModel.startExport(activeExportTrack, fmt, normalizationMode = normMode)
+                        },
                         onCancelExport = { viewModel.cancelExport() },
                         onDismiss = { exportTargetTrack = null }
                     )

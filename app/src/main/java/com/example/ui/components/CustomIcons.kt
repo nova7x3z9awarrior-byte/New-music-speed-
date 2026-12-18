@@ -638,29 +638,6 @@ fun SharpSearchIcon(
 }
 
 @Composable
-fun QueueSortIcon(
-    color: Color,
-    size: Dp = 17.dp,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier.size(size)) {
-        val s = this.size.minDimension / 24f
-        val sw = 2f * s
-        drawLine(color, Offset(4f * s, 6f * s), Offset(20f * s, 6f * s), sw, StrokeCap.Round)
-        drawLine(color, Offset(4f * s, 12f * s), Offset(14f * s, 12f * s), sw, StrokeCap.Round)
-        drawLine(color, Offset(4f * s, 18f * s), Offset(11f * s, 18f * s), sw, StrokeCap.Round)
-        val arrowPath = Path().apply {
-            moveTo(17f * s, 13f * s)
-            lineTo(17f * s, 20f * s)
-            moveTo(14.5f * s, 17.5f * s)
-            lineTo(17f * s, 20f * s)
-            lineTo(19.5f * s, 17.5f * s)
-        }
-        drawPath(arrowPath, color = color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-}
-
-@Composable
 fun ResetCircleIcon(
     color: Color,
     size: Dp = 15.dp,

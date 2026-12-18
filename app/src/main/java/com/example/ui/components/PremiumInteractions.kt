@@ -10,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 
@@ -20,9 +19,6 @@ import androidx.compose.ui.semantics.Role
 fun Modifier.premiumClickable(
     enabled: Boolean = true,
     pressScale: Float = 0.965f,
-    @Suppress("UNUSED_PARAMETER") rippleColor: Color = Color.Unspecified,
-    @Suppress("UNUSED_PARAMETER") bounded: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") glowOnAccent: Boolean = false,
     role: Role? = null,
     onClick: () -> Unit
 ): Modifier = composed {

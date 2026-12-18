@@ -34,39 +34,75 @@ internal object AudioMetadataInjector {
 
         return try {
             val udtaBox = buildUdtaBox(meta) ?: return false
-            val bytes = mp4File.readBytes()
-            val topBoxes = parseBoxes(bytes, 0, bytes.size)
+            val fileLen = mp4File.length()
+            if (fileLen > Int.MAX_VALUE.toLong()) return false
+
+            val topBoxes = parseFileBoxes(mp4File, fileLen)
             val moovBox = topBoxes.firstOrNull { it.type == "moov" } ?: return false
+            val moovPayloadSize = moovBox.end - moovBox.contentStart
+            if (moovPayloadSize <= 0L || moovPayloadSize > 64L * 1024L * 1024L) return false
             val mdatBox = topBoxes.firstOrNull { it.type == "mdat" }
 
-            val moovChildren = parseBoxes(bytes, moovBox.contentStart, moovBox.end)
-            val existingUdta = moovChildren.firstOrNull { it.type == "udta" }
-            val moovPayloadWithoutUdta = ByteArrayOutputStream()
+            val moovBytes = ByteArray(moovPayloadSize.toInt())
+            RandomAccessFile(mp4File, "r").use { raf ->
+                raf.seek(moovBox.contentStart)
+                raf.readFully(moovBytes)
+            }
+
+            val moovChildren = parseBoxes(moovBytes, 0, moovBytes.size)
+            val moovPayloadWithoutUdta = ByteArrayOutputStream(moovBytes.size)
             for (child in moovChildren) {
                 if (child.type != "udta") {
-                    moovPayloadWithoutUdta.write(bytes, child.start, child.end - child.start)
+                    moovPayloadWithoutUdta.write(moovBytes, child.start, child.end - child.start)
                 }
             }
             val rawNewMoovPayload = moovPayloadWithoutUdta.toByteArray() + udtaBox
-            val moovSizeDelta = rawNewMoovPayload.size - (moovBox.end - moovBox.contentStart)
+            val moovSizeDelta = rawNewMoovPayload.size.toLong() - moovPayloadSize
 
-            val finalMoovPayload = if (mdatBox != null && moovBox.start < mdatBox.start && moovSizeDelta != 0) {
-                shiftChunkOffsetsInMoov(rawNewMoovPayload, moovSizeDelta.toLong())
+            val finalMoovPayload = if (mdatBox != null && moovBox.start < mdatBox.start && moovSizeDelta != 0L) {
+                shiftChunkOffsetsInMoov(rawNewMoovPayload, moovSizeDelta) ?: return false
             } else {
                 rawNewMoovPayload
             }
             val newMoovBox = makeBox("moov", finalMoovPayload)
 
-            val out = ByteArrayOutputStream(bytes.size + udtaBox.size)
-            for (box in topBoxes) {
-                if (box.type == "moov") {
-                    out.write(newMoovBox)
-                } else {
-                    out.write(bytes, box.start, box.end - box.start)
+            val tempOut = File(mp4File.parentFile ?: mp4File.absoluteFile.parentFile, "${mp4File.name}.meta.tmp")
+            try {
+                val copyBuf = ByteArray(64 * 1024)
+                RandomAccessFile(mp4File, "r").use { src ->
+                    tempOut.outputStream().buffered(64 * 1024).use { dst ->
+                        for (box in topBoxes) {
+                            if (box.type == "moov") {
+                                dst.write(newMoovBox)
+                            } else {
+                                src.seek(box.start)
+                                var remaining = box.end - box.start
+                                while (remaining > 0L) {
+                                    val toRead = minOf(remaining, copyBuf.size.toLong()).toInt()
+                                    val read = src.read(copyBuf, 0, toRead)
+                                    if (read <= 0) break
+                                    dst.write(copyBuf, 0, read)
+                                    remaining -= read.toLong()
+                                }
+                            }
+                        }
+                        dst.flush()
+                    }
                 }
+                if (tempOut.length() > 16L) {
+                    if (mp4File.delete() && tempOut.renameTo(mp4File)) {
+                        return true
+                    }
+                    tempOut.copyTo(mp4File, overwrite = true)
+                    tempOut.delete()
+                    return true
+                }
+                tempOut.delete()
+                false
+            } catch (_: Throwable) {
+                try { tempOut.delete() } catch (_: Throwable) {}
+                false
             }
-            mp4File.writeBytes(out.toByteArray())
-            true
         } catch (_: Throwable) {
             false
         }
@@ -129,6 +165,43 @@ internal object AudioMetadataInjector {
         val end: Int
     )
 
+    private data class FileMp4Box(
+        val type: String,
+        val start: Long,
+        val contentStart: Long,
+        val end: Long
+    )
+
+    private fun parseFileBoxes(file: File, fileEnd: Long): List<FileMp4Box> {
+        val list = mutableListOf<FileMp4Box>()
+        val hdr = ByteArray(16)
+        RandomAccessFile(file, "r").use { raf ->
+            var pos = 0L
+            while (pos + 8L <= fileEnd) {
+                raf.seek(pos)
+                raf.readFully(hdr, 0, 8)
+                val size32 = readUInt32(hdr, 0)
+                val type = String(hdr, 4, 4, Charsets.US_ASCII)
+                var headerSize = 8L
+                val boxSizeLong = when (size32) {
+                    0L -> fileEnd - pos
+                    1L -> {
+                        if (pos + 16L > fileEnd) break
+                        raf.readFully(hdr, 8, 8)
+                        headerSize = 16L
+                        readInt64(hdr, 8)
+                    }
+                    else -> size32
+                }
+                if (boxSizeLong < headerSize || pos + boxSizeLong > fileEnd) break
+                val boxEnd = pos + boxSizeLong
+                list.add(FileMp4Box(type, pos, pos + headerSize, boxEnd))
+                pos = boxEnd
+            }
+        }
+        return list
+    }
+
     private fun parseBoxes(bytes: ByteArray, start: Int, end: Int): List<Mp4Box> {
         val list = mutableListOf<Mp4Box>()
         var pos = start
@@ -153,13 +226,12 @@ internal object AudioMetadataInjector {
         return list
     }
 
-    private fun shiftChunkOffsetsInMoov(moovPayload: ByteArray, delta: Long): ByteArray {
+    private fun shiftChunkOffsetsInMoov(moovPayload: ByteArray, delta: Long): ByteArray? {
         val copy = moovPayload.copyOf()
-        shiftChunkOffsetsRecursive(copy, 0, copy.size, delta)
-        return copy
+        return if (shiftChunkOffsetsRecursive(copy, 0, copy.size, delta)) copy else null
     }
 
-    private fun shiftChunkOffsetsRecursive(bytes: ByteArray, start: Int, end: Int, delta: Long) {
+    private fun shiftChunkOffsetsRecursive(bytes: ByteArray, start: Int, end: Int, delta: Long): Boolean {
         val boxes = parseBoxes(bytes, start, end)
         for (box in boxes) {
             when (box.type) {
@@ -171,7 +243,9 @@ internal object AudioMetadataInjector {
                         for (i in 0 until count) {
                             if (entryPos + 4 > box.end) break
                             val cur = readUInt32(bytes, entryPos)
-                            writeInt32(bytes, entryPos, (cur + delta).toInt())
+                            val updated = cur + delta
+                            if (updated < 0L || updated > 0xFFFFFFFFL) return false
+                            writeInt32(bytes, entryPos, updated.toInt())
                             entryPos += 4
                         }
                     }
@@ -184,16 +258,19 @@ internal object AudioMetadataInjector {
                         for (i in 0 until count) {
                             if (entryPos + 8 > box.end) break
                             val cur = readInt64(bytes, entryPos)
-                            writeInt64(bytes, entryPos, cur + delta)
+                            val updated = cur + delta
+                            if (updated < 0L) return false
+                            writeInt64(bytes, entryPos, updated)
                             entryPos += 8
                         }
                     }
                 }
                 "trak", "mdia", "minf", "stbl" -> {
-                    shiftChunkOffsetsRecursive(bytes, box.contentStart, box.end, delta)
+                    if (!shiftChunkOffsetsRecursive(bytes, box.contentStart, box.end, delta)) return false
                 }
             }
         }
+        return true
     }
 
     private fun buildUdtaBox(meta: ExportSourceMetadata): ByteArray? {

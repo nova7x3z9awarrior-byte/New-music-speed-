@@ -131,12 +131,16 @@ fun MiniPlayerDock(
     val metaText = remember(
         state.tempoPercent,
         state.pitchSemitones,
+        state.formantShiftSemitones,
         state.reverbEnabled,
         state.reverbPreset,
         state.equalizer.enabled
     ) {
         buildString {
             append("${state.tempoPercent.roundToInt()}% • ${formatPitch(state.pitchSemitones)}")
+            if (abs(state.formantShiftSemitones) >= 0.05f) {
+                append(" • Fmt ${formatPitch(state.formantShiftSemitones)}")
+            }
             if (state.reverbEnabled) append(" • ${state.reverbPreset.label}")
             if (state.equalizer.enabled) append(" • EQ")
         }
@@ -266,7 +270,6 @@ fun MiniPlayerDock(
                     .clip(RoundedCornerShape(14.dp))
                     .premiumClickable(
                         pressScale = 0.90f,
-                        glowOnAccent = true,
                         role = Role.Button,
                         onClick = onTogglePlayPause
                     ),
@@ -344,6 +347,9 @@ fun FullPlayerScreen(
     onPitchStep: (Int) -> Unit,
     onPitchReset: () -> Unit,
     onOpenPitchInput: () -> Unit,
+    onFormantFractionChange: (Float) -> Unit,
+    onFormantStep: (Int) -> Unit,
+    onFormantReset: () -> Unit,
     onToggleReverb: () -> Unit,
     onSelectReverbPreset: (ReverbPreset) -> Unit,
     onReverbWetMixChange: (Float) -> Unit,
@@ -657,8 +663,7 @@ fun FullPlayerScreen(
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(if (active) accent.primary else SurfaceHover)
                                             .premiumClickable(
-                                                pressScale = 0.94f,
-                                                glowOnAccent = active
+                                                pressScale = 0.94f
                                             ) {
                                                 onThicknessSelected(thick)
                                                 topMenuExpanded = false
@@ -894,6 +899,95 @@ fun FullPlayerScreen(
             }
             HorizontalDivider(thickness = 1.dp, color = DividerColor)
 
+            // Formant Shift Control (-12 to +12 semitones, independent of Tempo & Pitch)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp)
+                ) {
+                    Text(
+                        text = "Formant",
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.5.sp,
+                        letterSpacing = (-0.2).sp,
+                        color = TextPrimary,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    )
+
+                    Text(
+                        text = formatPitch(state.formantShiftSemitones),
+                        style = TextStyle(
+                            fontFamily = OutfitFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.5.sp,
+                            letterSpacing = (-0.25).sp,
+                            color = if (abs(state.formantShiftSemitones) >= 0.05f) accent.primary else TextSecondary,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+
+                    SharpIconButton(
+                        onClick = onFormantReset,
+                        contentDescriptionText = "Reset Formant to 0.00",
+                        testTagName = "formant_reset_button",
+                        touchSize = 48.dp,
+                        visualCircleSize = 32.dp,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    ) {
+                        ResetCircleIcon(color = TextLightGray, size = 15.dp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    SharpIconButton(
+                        onClick = { onFormantStep(-1) },
+                        contentDescriptionText = "Decrease Formant Shift",
+                        testTagName = "formant_minus_button",
+                        touchSize = 48.dp,
+                        visualCircleSize = 32.dp,
+                        repeatOnHold = true
+                    ) {
+                        SharpMinusIcon(color = TextSecondary, size = 14.dp)
+                    }
+
+                    CenterOriginSleekSlider(
+                        fraction = pitchToFraction(state.formantShiftSemitones),
+                        onFractionChange = onFormantFractionChange,
+                        trackHeightDp = state.sliderThicknessDp,
+                        contentDescriptionText = "Formant Shift Slider",
+                        testTagName = "formant_slider",
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    SharpIconButton(
+                        onClick = { onFormantStep(1) },
+                        contentDescriptionText = "Increase Formant Shift",
+                        testTagName = "formant_plus_button",
+                        touchSize = 48.dp,
+                        visualCircleSize = 32.dp,
+                        repeatOnHold = true
+                    ) {
+                        SharpPlusIcon(color = TextSecondary, size = 14.dp)
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = DividerColor)
+
             // Reverb Control with Expandable Arrow Drawer (Wet/Dry Mix, Room Size, Presets)
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -1009,8 +1103,7 @@ fun FullPlayerScreen(
                                             .background(if (selected) accent.primary else SurfaceIcon)
                                             .testTag("quick_preset_${preset.name.lowercase()}")
                                             .premiumClickable(
-                                                pressScale = 0.94f,
-                                                glowOnAccent = selected
+                                                pressScale = 0.94f
                                             ) { onApplyQuickPreset(preset) }
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
@@ -1052,8 +1145,7 @@ fun FullPlayerScreen(
                                             .background(if (selected) accent.primary else SurfaceIcon)
                                             .testTag("reverb_space_${preset.name.lowercase()}")
                                             .premiumClickable(
-                                                pressScale = 0.94f,
-                                                glowOnAccent = selected
+                                                pressScale = 0.94f
                                             ) { onSelectReverbPreset(preset) }
                                             .padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
@@ -1211,7 +1303,6 @@ fun FullPlayerScreen(
                             }
                             .premiumClickable(
                                 pressScale = 0.93f,
-                                glowOnAccent = true,
                                 role = Role.Button,
                                 onClick = onTogglePlayPause
                             ),

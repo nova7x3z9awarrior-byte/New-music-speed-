@@ -43,8 +43,9 @@ class DspAudioProcessorTest {
         while (true) {
             val out = processor.output
             if (!out.hasRemaining()) break
-            while (out.remaining() >= 2) {
-                samples.add(out.getShort())
+            while (out.remaining() >= 4) {
+                val v = out.getFloat().coerceIn(-1f, 1f)
+                samples.add((v * 32768f).let { kotlin.math.round(it) }.toInt().coerceIn(-32768, 32767).toShort())
             }
         }
         return samples
@@ -409,19 +410,27 @@ class DspAudioProcessorTest {
         val totalFrames = allReverbOut.size / 2
         assertTrue("Expected full continuous output frames with reverb + sweep, got $totalFrames", totalFrames > sampleRate)
 
-        // Ensure no silent dropout chunk (>= 512 consecutive near-zero frames) in steady state
+        // Exclude the final clean fade-to-zero tail of the 0.65s Hall reverb drain (~90 ms)
+        val steadyEnd = (totalFrames - 4096).coerceAtLeast(2049)
         var zeroRun = 0
         var maxZeroRun = 0
-        for (f in 2048 until totalFrames - 2048) {
+        var maxZeroStart = -1
+        for (f in 2048 until steadyEnd) {
             val amp = abs(allReverbOut[f * 2].toInt())
             if (amp < 15) {
                 zeroRun++
-                if (zeroRun > maxZeroRun) maxZeroRun = zeroRun
+                if (zeroRun > maxZeroRun) {
+                    maxZeroRun = zeroRun
+                    maxZeroStart = f - zeroRun + 1
+                }
             } else {
                 zeroRun = 0
             }
         }
-        assertTrue("Detected silent stall run of $maxZeroRun frames during Reverb + Pitch/Tempo change", maxZeroRun < 512)
+        assertTrue(
+            "Detected silent stall run of $maxZeroRun frames (starting at $maxZeroStart / $totalFrames) during Reverb + Pitch/Tempo change",
+            maxZeroRun < 512
+        )
     }
 
     @Test

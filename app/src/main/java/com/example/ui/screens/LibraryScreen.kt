@@ -602,7 +602,7 @@ fun LibraryScreen(
                         .clip(CircleShape)
                         .background(if (isSelected) accent.primary else SurfaceIcon)
                         .testTag("tab_${tab.label.lowercase()}")
-                        .premiumClickable(pressScale = 0.94f, glowOnAccent = isSelected) {
+                        .premiumClickable(pressScale = 0.94f) {
                             onSelectTab(tab)
                             scope.launch {
                                 pagerState.animateScrollToPage(index)
@@ -1049,7 +1049,7 @@ private fun SortOrderDialog(
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (active) accent.primary else SurfaceIcon)
-                        .premiumClickable(pressScale = 0.965f, glowOnAccent = active) { onSelect(order) }
+                        .premiumClickable(pressScale = 0.965f) { onSelect(order) }
                         .testTag("sort_option_${order.name.lowercase()}")
                         .padding(horizontal = 16.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1111,7 +1111,7 @@ private fun TrackListColumn(
                     .heightIn(min = 60.dp)
                     .clip(CircleShape)
                     .background(if (isCurrent) accent.primary else SurfaceIcon)
-                    .premiumClickable(pressScale = 0.975f, glowOnAccent = isCurrent) { onTrackClick(track) }
+                    .premiumClickable(pressScale = 0.975f) { onTrackClick(track) }
                     .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1269,6 +1269,8 @@ private fun LazyListFastScrollbar(
         .coerceAtMost(trackHeightPx * 0.6f)
     val travelPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
 
+    var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     fun scrollToFraction(f: Float) {
         val clamped = f.coerceIn(0f, 1f)
         val info = listState.layoutInfo
@@ -1276,7 +1278,8 @@ private fun LazyListFastScrollbar(
         val visible = info.visibleItemsInfo
         if (total <= 1 || visible.isEmpty()) return
         if (clamped >= 0.995f) {
-            scope.launch {
+            scrollJob?.cancel()
+            scrollJob = scope.launch {
                 listState.scrollToItem(total - 1)
             }
             return
@@ -1288,10 +1291,15 @@ private fun LazyListFastScrollbar(
         val targetPos = (clamped * maxScrollIndex).coerceIn(0f, (total - 1).toFloat())
         val index = targetPos.toInt().coerceIn(0, total - 1)
         val offsetPx = ((targetPos - index) * avgItemHeight).roundToInt()
-        scope.launch {
+        scrollJob?.cancel()
+        scrollJob = scope.launch {
             listState.scrollToItem(index, offsetPx)
         }
     }
+
+    val currentThumbHeightPx by rememberUpdatedState(thumbHeightPx)
+    val currentTravelPx by rememberUpdatedState(travelPx)
+    val currentScrollToFraction by rememberUpdatedState(::scrollToFraction)
 
     val thumbWidthDp by animateDpAsState(
         targetValue = if (isDragging) 5.5.dp else 4.dp,
@@ -1317,24 +1325,24 @@ private fun LazyListFastScrollbar(
             .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
             .pointerInput(listState) {
                 detectTapGestures { offset ->
-                    val frac = ((offset.y - thumbHeightPx * 0.5f) / travelPx).coerceIn(0f, 1f)
+                    val frac = ((offset.y - currentThumbHeightPx * 0.5f) / currentTravelPx).coerceIn(0f, 1f)
                     dragFraction = frac
-                    scrollToFraction(frac)
+                    currentScrollToFraction(frac)
                 }
             }
             .pointerInput(listState) {
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
-                        val frac = ((offset.y - thumbHeightPx * 0.5f) / travelPx).coerceIn(0f, 1f)
+                        val frac = ((offset.y - currentThumbHeightPx * 0.5f) / currentTravelPx).coerceIn(0f, 1f)
                         dragFraction = frac
-                        scrollToFraction(frac)
+                        currentScrollToFraction(frac)
                     },
                     onVerticalDrag = { change, _ ->
                         change.consume()
-                        val frac = ((change.position.y - thumbHeightPx * 0.5f) / travelPx).coerceIn(0f, 1f)
+                        val frac = ((change.position.y - currentThumbHeightPx * 0.5f) / currentTravelPx).coerceIn(0f, 1f)
                         dragFraction = frac
-                        scrollToFraction(frac)
+                        currentScrollToFraction(frac)
                     },
                     onDragEnd = { isDragging = false },
                     onDragCancel = { isDragging = false }
@@ -1670,7 +1678,7 @@ private fun EmptyLibraryState(
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(accent.primary)
-                        .premiumClickable(pressScale = 0.94f, glowOnAccent = true, onClick = onScanDeviceLibrary)
+                        .premiumClickable(pressScale = 0.94f, onClick = onScanDeviceLibrary)
                         .testTag("empty_scan_button")
                         .padding(horizontal = 18.dp, vertical = 11.dp),
                     contentAlignment = Alignment.Center

@@ -2,7 +2,6 @@ package com.example.audio
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -90,6 +89,10 @@ object DspEngineController {
         private set
 
     @Volatile
+    var currentFormantShiftSemitones: Float = 0f
+        private set
+
+    @Volatile
     var backgroundPlaybackEnabled: Boolean = true
         private set
 
@@ -111,6 +114,7 @@ object DspEngineController {
         tp.setPitchSemitones(currentPitchSemitones)
         tp.setQualityMode(currentQualityMode)
         tp.setPreserveFormants(currentPreserveFormants)
+        tp.setFormantShiftSemitones(currentFormantShiftSemitones)
         eq.setSettings(currentEqualizerSettings)
         rv.setReverb(
             enabled = currentReverbEnabled,
@@ -174,6 +178,11 @@ object DspEngineController {
         timePitchProcessor?.setPreserveFormants(enabled)
     }
 
+    fun updateFormantShiftSemitones(semitones: Float) {
+        currentFormantShiftSemitones = semitones.coerceIn(-12f, 12f)
+        timePitchProcessor?.setFormantShiftSemitones(currentFormantShiftSemitones)
+    }
+
     fun updateBackgroundPlaybackEnabled(enabled: Boolean) {
         backgroundPlaybackEnabled = enabled
     }
@@ -198,6 +207,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var timePitchProcessor: NaturalTimePitchAudioProcessor
     private lateinit var equalizerProcessor: EqualizerAudioProcessor
     private lateinit var reverbProcessor: FreeverbAudioProcessor
+    private lateinit var limiterProcessor: MasteringLimiterAudioProcessor
 
     override fun onCreate() {
         super.onCreate()
@@ -205,13 +215,16 @@ class PlaybackService : MediaSessionService() {
         timePitchProcessor = NaturalTimePitchAudioProcessor()
         equalizerProcessor = EqualizerAudioProcessor()
         reverbProcessor = FreeverbAudioProcessor()
+        // End-to-end 32-bit IEEE float pipeline (minSdk 24 supports PCM_FLOAT AudioTrack natively)
+        limiterProcessor = MasteringLimiterAudioProcessor(outputFloat = true)
 
         @Suppress("DEPRECATION")
         val audioProcessorChain = object : DefaultAudioSink.AudioProcessorChain {
             private val processors = arrayOf<AudioProcessor>(
                 timePitchProcessor,
                 equalizerProcessor,
-                reverbProcessor
+                reverbProcessor,
+                limiterProcessor
             )
             override fun getAudioProcessors(): Array<AudioProcessor> = processors
 
@@ -241,10 +254,11 @@ class PlaybackService : MediaSessionService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
+                limiterProcessor.setOutputFloat(true)
                 return DefaultAudioSink.Builder(context)
                     .setAudioProcessorChain(audioProcessorChain)
                     .setAudioTrackBufferSizeProvider(bufferSizeProvider)
-                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(false)
                     .build()
             }
@@ -277,25 +291,28 @@ class PlaybackService : MediaSessionService() {
         if (!DspEngineController.hasInitializedFromPrefs) {
             serviceScope.launch {
                 val prefs = withContext(Dispatchers.IO) {
-                    val repo = AppSettingsRepository(applicationContext)
+                    val repo = AppSettingsRepository.getInstance(applicationContext)
                     repo.ensureCleanDspDefaultsOnce()
                     repo.preferencesFlow.first()
                 }
-                if (!DspEngineController.hasInitializedFromPrefs) {
-                    DspEngineController.hasInitializedFromPrefs = true
-                    DspEngineController.updateQualityMode(prefs.dspQualityMode)
-                    DspEngineController.updatePreserveFormants(prefs.preserveFormants)
-                    DspEngineController.updateTempoAndPitch(prefs.globalTempoPercent, prefs.globalPitchSemitones)
-                    DspEngineController.updateReverb(
-                        enabled = prefs.globalReverbEnabled,
-                        preset = prefs.globalReverbPreset,
-                        wetMix = prefs.globalReverbWetMix,
-                        dryMix = prefs.globalReverbDryMix,
-                        roomSize = prefs.globalReverbRoomSize
-                    )
-                    DspEngineController.updateEqualizer(prefs.equalizer)
-                    DspEngineController.updateBackgroundPlaybackEnabled(prefs.backgroundPlaybackEnabled)
-                    DspEngineController.updatePauseOnHeadsetUnplug(prefs.pauseOnHeadsetUnplug)
+                synchronized(DspEngineController) {
+                    if (!DspEngineController.hasInitializedFromPrefs) {
+                        DspEngineController.hasInitializedFromPrefs = true
+                        DspEngineController.updateQualityMode(prefs.dspQualityMode)
+                        DspEngineController.updatePreserveFormants(prefs.preserveFormants)
+                        DspEngineController.updateFormantShiftSemitones(prefs.globalFormantShiftSemitones)
+                        DspEngineController.updateTempoAndPitch(prefs.globalTempoPercent, prefs.globalPitchSemitones)
+                        DspEngineController.updateReverb(
+                            enabled = prefs.globalReverbEnabled,
+                            preset = prefs.globalReverbPreset,
+                            wetMix = prefs.globalReverbWetMix,
+                            dryMix = prefs.globalReverbDryMix,
+                            roomSize = prefs.globalReverbRoomSize
+                        )
+                        DspEngineController.updateEqualizer(prefs.equalizer)
+                        DspEngineController.updateBackgroundPlaybackEnabled(prefs.backgroundPlaybackEnabled)
+                        DspEngineController.updatePauseOnHeadsetUnplug(prefs.pauseOnHeadsetUnplug)
+                    }
                 }
             }
         }
@@ -303,16 +320,11 @@ class PlaybackService : MediaSessionService() {
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val immutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_IMMUTABLE
-        } else {
-            0
-        }
         val sessionActivity = PendingIntent.getActivity(
             this,
             0,
             launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         mediaSession = MediaSession.Builder(this, player)
@@ -332,12 +344,7 @@ class PlaybackService : MediaSessionService() {
         val player = mediaSession?.player ?: exoPlayer
         player?.pause()
         player?.stop()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
