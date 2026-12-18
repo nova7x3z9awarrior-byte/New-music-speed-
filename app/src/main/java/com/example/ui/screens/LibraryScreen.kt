@@ -74,6 +74,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -149,7 +151,6 @@ fun LibraryScreen(
     onLoadLocalAudio: () -> Unit,
     onScanDeviceLibrary: () -> Unit,
     onAddMusicFolder: () -> Unit,
-    onOpenRecorder: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHiddenTracks: () -> Unit,
     onSortOrderSelected: (SortOrder) -> Unit,
@@ -168,6 +169,19 @@ fun LibraryScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val tabs = LibraryTab.entries
     val tabRowScrollState = rememberScrollState()
+    var tabRowViewportWidthPx by remember { mutableFloatStateOf(0f) }
+    val tabCenterOffsetsPx = remember { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
+
+    // Preserved LazyListStates across tab switches and pager disposal
+    val songsListState = rememberLazyListState()
+    val playlistsListState = rememberLazyListState()
+    val playlistTracksListState = rememberLazyListState()
+    val albumsListState = rememberLazyListState()
+    val albumTracksListState = rememberLazyListState()
+    val artistsListState = rememberLazyListState()
+    val artistTracksListState = rememberLazyListState()
+    val foldersListState = rememberLazyListState()
+    val folderTracksListState = rememberLazyListState()
 
     val pagerState = rememberPagerState(
         initialPage = state.activeTab.ordinal.coerceIn(0, tabs.lastIndex),
@@ -198,10 +212,18 @@ fun LibraryScreen(
             }
     }
 
-    // Auto-scroll pill tab bar when page changes
-    LaunchedEffect(pagerState.currentPage) {
-        val approxOffset = (pagerState.currentPage * 72).coerceAtLeast(0)
-        tabRowScrollState.animateScrollTo(approxOffset)
+    // Auto-scroll pill tab bar smoothly using measured tab bounds (density-independent)
+    LaunchedEffect(pagerState.currentPage, tabRowViewportWidthPx) {
+        val center = tabCenterOffsetsPx[pagerState.currentPage]
+        val target = if (center != null && tabRowViewportWidthPx > 0f) {
+            (center - tabRowViewportWidthPx * 0.5f)
+                .roundToInt()
+                .coerceIn(0, tabRowScrollState.maxValue)
+        } else {
+            with(density) { (pagerState.currentPage * 80).dp.toPx().roundToInt() }
+                .coerceIn(0, tabRowScrollState.maxValue)
+        }
+        tabRowScrollState.animateScrollTo(target)
     }
 
     LaunchedEffect(state.searchVisible) {
@@ -562,6 +584,7 @@ fun LibraryScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .onSizeChanged { tabRowViewportWidthPx = it.width.toFloat() }
                 .horizontalScroll(tabRowScrollState)
                 .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -571,6 +594,10 @@ fun LibraryScreen(
                 val isSelected = index == pagerState.currentPage
                 Box(
                     modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            val b = coords.boundsInParent()
+                            tabCenterOffsetsPx[index] = (b.left + b.right) * 0.5f
+                        }
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
                         .background(if (isSelected) accent.primary else SurfaceIcon)
@@ -643,7 +670,7 @@ fun LibraryScreen(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 1
+                beyondViewportPageCount = 2
             ) { pageIndex ->
                 when (tabs[pageIndex]) {
                     LibraryTab.SONGS -> {
@@ -662,7 +689,8 @@ fun LibraryScreen(
                                 isPlaying = state.isPlaying,
                                 bottomPadding = bottomInsetPadding,
                                 onTrackClick = { track -> onTrackClick(track, searchedTracks) },
-                                onTrackMoreClick = onTrackMoreClick
+                                onTrackMoreClick = onTrackMoreClick,
+                                listState = songsListState
                             )
                         }
                     }
@@ -697,6 +725,7 @@ fun LibraryScreen(
                                         bottomPadding = bottomInsetPadding,
                                         onTrackClick = { track -> onTrackClick(track, playlistTracks) },
                                         onTrackMoreClick = onTrackMoreClick,
+                                        listState = playlistTracksListState,
                                         onMoveUp = if (query.isEmpty()) { idx ->
                                             onMovePlaylistTrack(selectedPlaylist.id, idx, idx - 1)
                                         } else null,
@@ -708,7 +737,6 @@ fun LibraryScreen(
                             }
                         } else {
                             val summaries = displayState.playlistSummaries
-                            val playlistsListState = rememberLazyListState()
                             Box(modifier = Modifier.fillMaxSize()) {
                                 LazyColumn(
                                     state = playlistsListState,
@@ -865,7 +893,9 @@ fun LibraryScreen(
                             onSelectGroup = onSelectGroupFilter,
                             onTrackClick = onTrackClick,
                             onShuffleAll = onShuffleAll,
-                            onTrackMoreClick = onTrackMoreClick
+                            onTrackMoreClick = onTrackMoreClick,
+                            groupListState = albumsListState,
+                            tracksListState = albumTracksListState
                         )
                     }
 
@@ -882,12 +912,15 @@ fun LibraryScreen(
                             onSelectGroup = onSelectGroupFilter,
                             onTrackClick = onTrackClick,
                             onShuffleAll = onShuffleAll,
-                            onTrackMoreClick = onTrackMoreClick
+                            onTrackMoreClick = onTrackMoreClick,
+                            groupListState = artistsListState,
+                            tracksListState = artistTracksListState
                         )
                     }
 
                     LibraryTab.OTHER -> {
                         val grouped = displayState.folders
+                        val folderKeys = remember(grouped) { grouped.keys.toList() }
                         if (state.selectedGroupFilter != null) {
                             GroupedTracksView(
                                 groups = grouped,
@@ -901,10 +934,11 @@ fun LibraryScreen(
                                 onSelectGroup = onSelectGroupFilter,
                                 onTrackClick = onTrackClick,
                                 onShuffleAll = onShuffleAll,
-                                onTrackMoreClick = onTrackMoreClick
+                                onTrackMoreClick = onTrackMoreClick,
+                                groupListState = foldersListState,
+                                tracksListState = folderTracksListState
                             )
                         } else {
-                            val foldersListState = rememberLazyListState()
                             Box(modifier = Modifier.fillMaxSize()) {
                                 LazyColumn(
                                     state = foldersListState,
@@ -925,9 +959,9 @@ fun LibraryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         QuickOtherChip(
-                                            label = "Audio Recorder",
-                                            icon = AppVectors.Mic,
-                                            onClick = onOpenRecorder,
+                                            label = "Pick Audio",
+                                            icon = AppVectors.AudioFile,
+                                            onClick = onLoadLocalAudio,
                                             modifier = Modifier.weight(1f)
                                         )
                                         QuickOtherChip(
@@ -941,12 +975,12 @@ fun LibraryScreen(
                                 if (grouped.isEmpty()) {
                                     item {
                                         EmptyTabNotice(
-                                            title = if (query.isNotEmpty()) "No matching folders" else "No folders or recordings",
-                                            subtitle = if (query.isNotEmpty()) "Try another search term." else "Record audio or add a music folder from above."
+                                            title = if (query.isNotEmpty()) "No matching folders" else "No folders yet",
+                                            subtitle = if (query.isNotEmpty()) "Try another search term." else "Add a music folder or pick audio files from above."
                                         )
                                     }
                                 } else {
-                                    items(grouped.keys.toList(), key = { it }) { folder ->
+                                    items(folderKeys, key = { it }) { folder ->
                                         val count = grouped[folder]?.size ?: 0
                                         GroupRowItem(
                                             title = folder,
@@ -1050,11 +1084,11 @@ private fun TrackListColumn(
     bottomPadding: PaddingValues,
     onTrackClick: (AudioTrackItem) -> Unit,
     onTrackMoreClick: (AudioTrackItem) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
     onMoveUp: ((Int) -> Unit)? = null,
     onMoveDown: ((Int) -> Unit)? = null
 ) {
     val accent = LocalAppAccent.current
-    val listState = rememberLazyListState()
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -1334,8 +1368,11 @@ private fun GroupedTracksView(
     onSelectGroup: (String?) -> Unit,
     onTrackClick: (AudioTrackItem, List<AudioTrackItem>) -> Unit,
     onShuffleAll: (List<AudioTrackItem>) -> Unit,
-    onTrackMoreClick: (AudioTrackItem) -> Unit
+    onTrackMoreClick: (AudioTrackItem) -> Unit,
+    groupListState: LazyListState = rememberLazyListState(),
+    tracksListState: LazyListState = rememberLazyListState()
 ) {
+    val groupKeys = remember(groups) { groups.keys.toList() }
     if (selectedGroup != null) {
         val tracks = groups[selectedGroup].orEmpty()
         Column(modifier = Modifier.fillMaxSize()) {
@@ -1359,14 +1396,14 @@ private fun GroupedTracksView(
                     isPlaying = isPlaying,
                     bottomPadding = bottomPadding,
                     onTrackClick = { t -> onTrackClick(t, tracks) },
-                    onTrackMoreClick = onTrackMoreClick
+                    onTrackMoreClick = onTrackMoreClick,
+                    listState = tracksListState
                 )
             }
         }
     } else if (groups.isEmpty()) {
         EmptyTabNotice(title = emptyTitle, subtitle = "Scan device audio or load local tracks.")
     } else {
-        val groupListState = rememberLazyListState()
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = groupListState,
@@ -1379,7 +1416,7 @@ private fun GroupedTracksView(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(groups.keys.toList(), key = { it }) { name ->
+                items(groupKeys, key = { it }) { name ->
                     val count = groups[name]?.size ?: 0
                     GroupRowItem(
                         title = name,

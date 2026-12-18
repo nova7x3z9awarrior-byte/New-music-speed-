@@ -23,10 +23,10 @@ import kotlin.math.sqrt
  *
  * Architecture:
  * - Fast-path 1: Zero-CPU byte-exact pass-through at neutral 100% tempo / 0.00st pitch.
- * - Fast-path 2: Pure 8-tap Blackman-windowed Sinc varispeed when tempo / pitchFactor == 1.0
+ * - Fast-path 2: Pure 12-tap Blackman-Harris Sinc varispeed when tempo / pitchFactor == 1.0
  *   (e.g., Link Tempo & Pitch mode) — zero spectral latency, analog-grade clarity.
- * - Core Time-Stretcher: Reassigned Zero-Phase Peak-Locked Stereo Phase Vocoder
- *   (eliminates WSOLA 30Hz grain-jump flutter/vibrations, underwater phasiness,
+ * - Core Time-Stretcher: Signalsmith-Style Complex-Phasor Peak-Locked Stereo Phase Vocoder
+ *   (eliminates WSOLA 30Hz grain-jump flutter/vibrations, basin-boundary phase tears,
  *   stereo image swirl, and percussive transient smearing).
  * - Pitch Resampler: 12-tap Blackman-Harris windowed Sinc interpolator (257 phases with
  *   linear table blending, -92dB stopband) + 4th-order cascaded Butterworth anti-aliasing LP.
@@ -68,7 +68,7 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
     private var vocBridgeEmitted = 0
     private var vocBridgeTotalFrames = 0
 
-    // Precomputed 8-tap Blackman-windowed Sinc kernel table: (SINC_PHASES + 1) * SINC_TAPS
+    // Precomputed 12-tap Blackman-Harris windowed Sinc kernel table: (SINC_PHASES + 1) * SINC_TAPS
     private var sincTable = FloatArray(0)
     private var resampInData = FloatArray(0)
     private var resampInFrames = 0
@@ -942,6 +942,6 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
         private const val SINC_PHASES = 256
         private const val SINC_LEAD_FRAMES = 5
         private const val SINC_RIGHT_PAD = 7
-        private const val BRIDGE_BLEND_FRAMES = 48
+        private const val BRIDGE_BLEND_FRAMES = 384
     }
 }

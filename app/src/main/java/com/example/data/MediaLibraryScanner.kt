@@ -1,8 +1,10 @@
 package com.example.data
 
+import android.app.RecoverableSecurityException
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.IntentSender
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -20,6 +22,12 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+
+sealed class DeleteFileResult {
+    data object Deleted : DeleteFileResult()
+    data class RequiresUserConsent(val intentSender: IntentSender) : DeleteFileResult()
+    data class Failed(val reason: String) : DeleteFileResult()
+}
 
 class MediaLibraryScanner(private val context: Context) {
 
@@ -156,7 +164,6 @@ class MediaLibraryScanner(private val context: Context) {
                             uri = contentUri.toString(),
                             durationMs = cursor.getLong(durCol).coerceAtLeast(0L),
                             dateAddedSec = dateAdded,
-                            isRecorded = false,
                             isImported = false,
                             isExported = isAppExported,
                             albumArtUri = artUri,
@@ -172,18 +179,6 @@ class MediaLibraryScanner(private val context: Context) {
         result
     }
 
-    suspend fun scanAppRecordings(): List<AudioTrackItem> = withContext(Dispatchers.IO) {
-        scanInternalDir(
-            dirName = "Recordings",
-            idPrefix = "rec_",
-            artistLabel = "Voice Recording",
-            albumLabel = "Recordings",
-            folderLabel = "Recordings",
-            isRecorded = true,
-            isExported = false
-        )
-    }
-
     suspend fun scanAppExports(): List<AudioTrackItem> = withContext(Dispatchers.IO) {
         scanInternalDir(
             dirName = "Exports",
@@ -191,7 +186,6 @@ class MediaLibraryScanner(private val context: Context) {
             artistLabel = "Music Speed Export",
             albumLabel = "Exports",
             folderLabel = "Music Speed",
-            isRecorded = false,
             isExported = true
         )
     }
@@ -202,7 +196,6 @@ class MediaLibraryScanner(private val context: Context) {
         artistLabel: String,
         albumLabel: String,
         folderLabel: String,
-        isRecorded: Boolean,
         isExported: Boolean
     ): List<AudioTrackItem> {
         val dir = File(context.filesDir, dirName)
@@ -224,14 +217,13 @@ class MediaLibraryScanner(private val context: Context) {
             val mime = if (ext == "wav") "audio/wav" else "audio/mp4"
             AudioTrackItem(
                 id = "$idPrefix${file.name}",
-                title = file.nameWithoutExtension,
-                artist = artistLabel,
-                album = albumLabel,
+                title = meta.title?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
+                artist = meta.artist?.takeIf { it.isNotBlank() } ?: artistLabel,
+                album = meta.album?.takeIf { it.isNotBlank() } ?: albumLabel,
                 folderName = folderLabel,
                 uri = uri.toString(),
                 durationMs = meta.durationMs,
                 dateAddedSec = file.lastModified() / 1000L,
-                isRecorded = isRecorded,
                 isImported = false,
                 isExported = isExported,
                 albumArtUri = null,
@@ -299,31 +291,91 @@ class MediaLibraryScanner(private val context: Context) {
             }
 
             if (!currentFile.renameTo(targetFile)) return@withContext null
-            val prefix = if (track.isRecorded) "rec_" else "exp_"
             track.copy(
-                id = "$prefix${targetFile.name}",
+                id = "exp_${targetFile.name}",
                 title = targetFile.nameWithoutExtension,
                 uri = Uri.fromFile(targetFile).toString(),
                 dateAddedSec = targetFile.lastModified() / 1000L
             )
         }
 
-    suspend fun deleteLocalFile(track: AudioTrackItem): Boolean = withContext(Dispatchers.IO) {
-        val uri = Uri.parse(track.uri)
-        if (uri.scheme == "content" && track.isExported) {
+    suspend fun deleteTrackFile(track: AudioTrackItem): DeleteFileResult = withContext(Dispatchers.IO) {
+        val uri = try {
+            Uri.parse(track.uri)
+        } catch (_: Throwable) {
+            return@withContext DeleteFileResult.Failed("Invalid file URI")
+        }
+
+        if (uri.scheme == "file" && uri.path != null) {
+            val file = File(uri.path!!)
             return@withContext try {
-                context.contentResolver.delete(uri, null, null) > 0
+                if (!file.exists()) {
+                    DeleteFileResult.Failed("File not found")
+                } else if (file.delete()) {
+                    DeleteFileResult.Deleted
+                } else {
+                    DeleteFileResult.Failed("Could not delete file")
+                }
             } catch (_: Throwable) {
-                false
+                DeleteFileResult.Failed("Could not delete file")
             }
         }
-        if (uri.scheme != "file" || uri.path == null) return@withContext false
-        val file = File(uri.path!!)
-        try {
-            file.exists() && file.delete()
-        } catch (_: Throwable) {
-            false
+
+        if (uri.scheme == "content") {
+            val resolver = context.contentResolver
+            val isMediaStoreUri = uri.authority == MediaStore.AUTHORITY ||
+                track.uri.startsWith("content://media/")
+
+            if (isMediaStoreUri) {
+                try {
+                    val deletedRows = resolver.delete(uri, null, null)
+                    if (deletedRows > 0) {
+                        return@withContext DeleteFileResult.Deleted
+                    }
+                } catch (sec: SecurityException) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        return@withContext try {
+                            val pending = MediaStore.createDeleteRequest(resolver, listOf(uri))
+                            DeleteFileResult.RequiresUserConsent(pending.intentSender)
+                        } catch (_: Throwable) {
+                            DeleteFileResult.Failed("Permission required to delete audio file")
+                        }
+                    } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
+                        return@withContext DeleteFileResult.RequiresUserConsent(
+                            sec.userAction.actionIntent.intentSender
+                        )
+                    } else {
+                        return@withContext DeleteFileResult.Failed("Permission denied while deleting file")
+                    }
+                } catch (_: Throwable) {
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    return@withContext try {
+                        val pending = MediaStore.createDeleteRequest(resolver, listOf(uri))
+                        DeleteFileResult.RequiresUserConsent(pending.intentSender)
+                    } catch (_: Throwable) {
+                        DeleteFileResult.Failed("Could not delete file from device")
+                    }
+                }
+                return@withContext DeleteFileResult.Failed("Could not delete file")
+            }
+
+            // Document / SAF URI
+            return@withContext try {
+                if (DocumentsContract.isDocumentUri(context, uri) &&
+                    DocumentsContract.deleteDocument(resolver, uri)
+                ) {
+                    DeleteFileResult.Deleted
+                } else {
+                    DeleteFileResult.Failed("File provider did not allow deletion")
+                }
+            } catch (_: Throwable) {
+                DeleteFileResult.Failed("Could not delete selected file")
+            }
         }
+
+        DeleteFileResult.Failed("Unsupported file location")
     }
 
     suspend fun extractAudioTrackFromUri(uri: Uri, folderLabel: String = "Imported"): AudioTrackItem? =
@@ -359,7 +411,6 @@ class MediaLibraryScanner(private val context: Context) {
                 uri = uri.toString(),
                 durationMs = meta.durationMs,
                 dateAddedSec = System.currentTimeMillis() / 1000L,
-                isRecorded = false,
                 isImported = true,
                 isExported = false,
                 albumArtUri = null,
@@ -466,7 +517,6 @@ class MediaLibraryScanner(private val context: Context) {
                             uri = item.docUri.toString(),
                             durationMs = meta.durationMs,
                             dateAddedSec = nowSec,
-                            isRecorded = false,
                             isImported = true,
                             isExported = false,
                             albumArtUri = null,

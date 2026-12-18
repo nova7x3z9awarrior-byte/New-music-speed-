@@ -91,22 +91,24 @@ fun CenterOriginSleekSlider(
             .testTag(testTagName)
             .semantics { contentDescription = contentDescriptionText }
             .pointerInput(Unit) {
+                val padX = 9.dp.toPx()
                 detectTapGestures { offset ->
-                    val w = size.width.toFloat().coerceAtLeast(1f)
-                    currentOnFractionChange((offset.x / w).coerceIn(0f, 1f))
+                    val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
+                    currentOnFractionChange(((offset.x - padX) / trackW).coerceIn(0f, 1f))
                 }
             }
             .pointerInput(Unit) {
+                val padX = 9.dp.toPx()
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        currentOnFractionChange((offset.x / w).coerceIn(0f, 1f))
+                        val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
+                        currentOnFractionChange(((offset.x - padX) / trackW).coerceIn(0f, 1f))
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        currentOnFractionChange((change.position.x / w).coerceIn(0f, 1f))
+                        val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
+                        currentOnFractionChange(((change.position.x - padX) / trackW).coerceIn(0f, 1f))
                     },
                     onDragEnd = { isDragging = false },
                     onDragCancel = { isDragging = false }
@@ -199,22 +201,24 @@ fun UnipolarSleekSlider(
             .testTag(testTagName)
             .semantics { contentDescription = contentDescriptionText }
             .pointerInput(Unit) {
+                val padX = 9.dp.toPx()
                 detectTapGestures { offset ->
-                    val w = size.width.toFloat().coerceAtLeast(1f)
-                    currentOnFractionChange((offset.x / w).coerceIn(0f, 1f))
+                    val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
+                    currentOnFractionChange(((offset.x - padX) / trackW).coerceIn(0f, 1f))
                 }
             }
             .pointerInput(Unit) {
+                val padX = 9.dp.toPx()
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        currentOnFractionChange((offset.x / w).coerceIn(0f, 1f))
+                        val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
+                        currentOnFractionChange(((offset.x - padX) / trackW).coerceIn(0f, 1f))
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        currentOnFractionChange((change.position.x / w).coerceIn(0f, 1f))
+                        val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
+                        currentOnFractionChange(((change.position.x - padX) / trackW).coerceIn(0f, 1f))
                     },
                     onDragEnd = { isDragging = false },
                     onDragCancel = { isDragging = false }
@@ -291,24 +295,26 @@ fun AudioSeekbar(
             .height(48.dp)
             .testTag("audio_seekbar")
             .pointerInput(Unit) {
+                val padX = 9.dp.toPx()
                 detectTapGestures { offset ->
-                    val w = size.width.toFloat().coerceAtLeast(1f)
-                    val f = (offset.x / w).coerceIn(0f, 1f)
+                    val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
+                    val f = ((offset.x - padX) / trackW).coerceIn(0f, 1f)
                     currentOnCommit(f)
                 }
             }
             .pointerInput(Unit) {
+                val padX = 9.dp.toPx()
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        dragFraction = (offset.x / w).coerceIn(0f, 1f)
+                        val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
+                        dragFraction = ((offset.x - padX) / trackW).coerceIn(0f, 1f)
                         currentOnPreview(dragFraction)
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        dragFraction = (change.position.x / w).coerceIn(0f, 1f)
+                        val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
+                        dragFraction = ((change.position.x - padX) / trackW).coerceIn(0f, 1f)
                         currentOnPreview(dragFraction)
                     },
                     onDragEnd = {
@@ -563,23 +569,13 @@ fun TrackArtworkBox(
         contentAlignment = Alignment.Center
     ) {
         MusicNoteBoxIcon(color = iconTint, size = iconSize)
-        if (hasTrackUri) {
+        if (hasTrackUri || hasFallbackArt) {
             coil.compose.AsyncImage(
                 model = coil.request.ImageRequest.Builder(context)
                     .data(TrackArtworkRequest(trackUri = trackUri, fallbackAlbumArtUri = albumArtUri))
                     .crossfade(true)
                     .build(),
                 imageLoader = customLoader,
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (hasFallbackArt) {
-            coil.compose.AsyncImage(
-                model = coil.request.ImageRequest.Builder(context)
-                    .data(albumArtUri)
-                    .crossfade(true)
-                    .build(),
                 contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

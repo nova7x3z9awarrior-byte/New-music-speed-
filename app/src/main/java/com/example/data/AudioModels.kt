@@ -15,7 +15,6 @@ data class AudioTrackItem(
     val uri: String,
     val durationMs: Long,
     val dateAddedSec: Long = 0L,
-    val isRecorded: Boolean = false,
     val isImported: Boolean = false,
     val isExported: Boolean = false,
     val albumArtUri: String? = null,
@@ -61,6 +60,11 @@ enum class RepeatModeState {
         ALL -> ONE
         ONE -> OFF
         OFF -> ALL
+    }
+
+    companion object {
+        fun fromName(name: String): RepeatModeState =
+            entries.firstOrNull { it.name == name } ?: ALL
     }
 }
 
@@ -131,5 +135,12 @@ data class AppPreferences(
     val hiddenTrackIds: Set<String> = emptySet(),
     val importedTracks: List<AudioTrackItem> = emptyList(),
     val playlists: List<PlaylistItem> = emptyList(),
-    val trackPresets: Map<String, TrackDspPreset> = emptyMap()
+    val trackPresets: Map<String, TrackDspPreset> = emptyMap(),
+    val lastTrackId: String = "",
+    val lastTrackUri: String = "",
+    val lastPositionMs: Long = 0L,
+    val lastQueueIds: List<String> = emptyList(),
+    val lastCustomQueue: Boolean = false,
+    val lastRepeatMode: RepeatModeState = RepeatModeState.ALL,
+    val lastShuffleEnabled: Boolean = false
 )

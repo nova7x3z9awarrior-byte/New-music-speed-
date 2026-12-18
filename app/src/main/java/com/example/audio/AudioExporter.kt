@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
@@ -150,32 +151,128 @@ class AudioExporter(private val context: Context) {
                     downmixScratch = ByteBuffer.allocateDirect(outBytes * 2).order(ByteOrder.nativeOrder())
                 }
                 downmixScratch.clear()
+                val ch = srcChannelCount
                 if (srcIsFloat) {
                     val fb = pcm.asFloatBuffer()
                     for (f in 0 until frames) {
-                        val l = fb.get()
-                        val r = fb.get()
-                        var centerSum = 0f
-                        for (c in 2 until srcChannelCount) {
-                            centerSum += fb.get()
+                        var left = 0f
+                        var right = 0f
+                        when (ch) {
+                            3 -> { // L, R, C
+                                val fl = fb.get(); val fr = fb.get(); val c = fb.get()
+                                left = fl * 0.707f + c * 0.5f
+                                right = fr * 0.707f + c * 0.5f
+                            }
+                            4 -> { // Quad: FL, FR, RL, RR
+                                val fl = fb.get(); val fr = fb.get(); val rl = fb.get(); val rr = fb.get()
+                                left = fl * 0.58f + rl * 0.41f
+                                right = fr * 0.58f + rr * 0.41f
+                            }
+                            5 -> { // 5.0: FL, FR, C, RL, RR
+                                val fl = fb.get(); val fr = fb.get(); val c = fb.get(); val rl = fb.get(); val rr = fb.get()
+                                left = fl * 0.52f + c * 0.368f + rl * 0.368f
+                                right = fr * 0.52f + c * 0.368f + rr * 0.368f
+                            }
+                            6 -> { // 5.1: FL, FR, C, LFE, RL, RR
+                                val fl = fb.get(); val fr = fb.get(); val c = fb.get()
+                                val lfe = fb.get(); val rl = fb.get(); val rr = fb.get()
+                                val centerLfe = c * 0.354f + lfe * 0.14f
+                                left = fl * 0.50f + centerLfe + rl * 0.354f
+                                right = fr * 0.50f + centerLfe + rr * 0.354f
+                            }
+                            7 -> { // 6.1: FL, FR, C, LFE, BC, SL, SR
+                                val fl = fb.get(); val fr = fb.get(); val c = fb.get()
+                                val lfe = fb.get(); val bc = fb.get(); val sl = fb.get(); val sr = fb.get()
+                                val shared = c * 0.34f + lfe * 0.12f + bc * 0.24f
+                                left = fl * 0.48f + shared + sl * 0.34f
+                                right = fr * 0.48f + shared + sr * 0.34f
+                            }
+                            8 -> { // 7.1: FL, FR, C, LFE, BL, BR, SL, SR
+                                val fl = fb.get(); val fr = fb.get(); val c = fb.get()
+                                val lfe = fb.get(); val bl = fb.get(); val br = fb.get()
+                                val sl = fb.get(); val sr = fb.get()
+                                val shared = c * 0.325f + lfe * 0.11f
+                                left = fl * 0.46f + shared + (bl + sl) * 0.325f
+                                right = fr * 0.46f + shared + (br + sr) * 0.325f
+                            }
+                            else -> {
+                                val fl = fb.get(); val fr = fb.get()
+                                var sideL = 0f
+                                var sideR = 0f
+                                for (cIdx in 2 until ch) {
+                                    val s = fb.get()
+                                    if (cIdx % 2 == 0) sideL += s else sideR += s
+                                }
+                                val scale = 0.5f / (ch / 2).coerceAtLeast(1)
+                                left = fl * 0.5f + sideL * scale
+                                right = fr * 0.5f + sideR * scale
+                            }
                         }
-                        val cMix = (centerSum / (srcChannelCount - 2)) * 0.5f
-                        downmixScratch.putFloat((l * 0.78f + cMix).coerceIn(-1f, 1f))
-                        downmixScratch.putFloat((r * 0.78f + cMix).coerceIn(-1f, 1f))
+                        downmixScratch.putFloat(left.coerceIn(-1f, 1f))
+                        downmixScratch.putFloat(right.coerceIn(-1f, 1f))
                     }
                     pcm.position(pcm.position() + frames * inFrameBytes)
                 } else {
                     val sb = pcm.asShortBuffer()
                     for (f in 0 until frames) {
-                        val l = sb.get().toFloat()
-                        val r = sb.get().toFloat()
-                        var centerSum = 0f
-                        for (c in 2 until srcChannelCount) {
-                            centerSum += sb.get().toFloat()
+                        var left = 0f
+                        var right = 0f
+                        when (ch) {
+                            3 -> {
+                                val fl = sb.get().toFloat(); val fr = sb.get().toFloat(); val c = sb.get().toFloat()
+                                left = fl * 0.707f + c * 0.5f
+                                right = fr * 0.707f + c * 0.5f
+                            }
+                            4 -> {
+                                val fl = sb.get().toFloat(); val fr = sb.get().toFloat()
+                                val rl = sb.get().toFloat(); val rr = sb.get().toFloat()
+                                left = fl * 0.58f + rl * 0.41f
+                                right = fr * 0.58f + rr * 0.41f
+                            }
+                            5 -> {
+                                val fl = sb.get().toFloat(); val fr = sb.get().toFloat(); val c = sb.get().toFloat()
+                                val rl = sb.get().toFloat(); val rr = sb.get().toFloat()
+                                left = fl * 0.52f + c * 0.368f + rl * 0.368f
+                                right = fr * 0.52f + c * 0.368f + rr * 0.368f
+                            }
+                            6 -> {
+                                val fl = sb.get().toFloat(); val fr = sb.get().toFloat(); val c = sb.get().toFloat()
+                                val lfe = sb.get().toFloat(); val rl = sb.get().toFloat(); val rr = sb.get().toFloat()
+                                val centerLfe = c * 0.354f + lfe * 0.14f
+                                left = fl * 0.50f + centerLfe + rl * 0.354f
+                                right = fr * 0.50f + centerLfe + rr * 0.354f
+                            }
+                            7 -> {
+                                val fl = sb.get().toFloat(); val fr = sb.get().toFloat(); val c = sb.get().toFloat()
+                                val lfe = sb.get().toFloat(); val bc = sb.get().toFloat()
+                                val sl = sb.get().toFloat(); val sr = sb.get().toFloat()
+                                val shared = c * 0.34f + lfe * 0.12f + bc * 0.24f
+                                left = fl * 0.48f + shared + sl * 0.34f
+                                right = fr * 0.48f + shared + sr * 0.34f
+                            }
+                            8 -> {
+                                val fl = sb.get().toFloat(); val fr = sb.get().toFloat(); val c = sb.get().toFloat()
+                                val lfe = sb.get().toFloat(); val bl = sb.get().toFloat(); val br = sb.get().toFloat()
+                                val sl = sb.get().toFloat(); val sr = sb.get().toFloat()
+                                val shared = c * 0.325f + lfe * 0.11f
+                                left = fl * 0.46f + shared + (bl + sl) * 0.325f
+                                right = fr * 0.46f + shared + (br + sr) * 0.325f
+                            }
+                            else -> {
+                                val fl = sb.get().toFloat(); val fr = sb.get().toFloat()
+                                var sideL = 0f
+                                var sideR = 0f
+                                for (cIdx in 2 until ch) {
+                                    val s = sb.get().toFloat()
+                                    if (cIdx % 2 == 0) sideL += s else sideR += s
+                                }
+                                val scale = 0.5f / (ch / 2).coerceAtLeast(1)
+                                left = fl * 0.5f + sideL * scale
+                                right = fr * 0.5f + sideR * scale
+                            }
                         }
-                        val cMix = (centerSum / (srcChannelCount - 2)) * 0.5f
-                        downmixScratch.putShort((l * 0.78f + cMix).roundToInt().coerceIn(-32768, 32767).toShort())
-                        downmixScratch.putShort((r * 0.78f + cMix).roundToInt().coerceIn(-32768, 32767).toShort())
+                        downmixScratch.putShort(left.roundToInt().coerceIn(-32768, 32767).toShort())
+                        downmixScratch.putShort(right.roundToInt().coerceIn(-32768, 32767).toShort())
                     }
                     pcm.position(pcm.position() + frames * inFrameBytes)
                 }
@@ -592,41 +689,50 @@ class AudioExporter(private val context: Context) {
                 }
             }
 
-            if (dspConfigured) {
-                onProgress(0.90f)
-                timePitch.queueEndOfStream()
-                drainTimePitchToEq()
-                equalizer.queueEndOfStream()
-                drainEqToReverb()
-                reverb.queueEndOfStream()
-                flushReverbOutput()
-                onProgress(0.94f)
-
-                if (config.format == ExportFormat.WAV_PCM) {
-                    wavOut?.flush()
-                    wavOut?.close()
-                    wavOut = null
-                    writeWavHeader(tempFile, totalWavPcmBytes, srcSampleRate, outChannelCount)
-                } else {
-                    if (outSampleRate != srcSampleRate && resampHistFrames > 0) {
-                        val padBytes = ByteBuffer.allocate(EXPORT_SINC_PAD * bytesPerFrame).order(ByteOrder.nativeOrder())
-                        feedEncoderChunk(padBytes)
-                    }
-                    val enc = encoder
-                    if (enc != null) {
-                        val inIdx = enc.dequeueInputBuffer(10_000L)
-                        if (inIdx >= 0) {
-                            val ptsUs = (totalEncodedFrames * 1_000_000L) / outSampleRate.coerceAtLeast(1)
-                            enc.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        }
-                        drainEncoder(true)
-                    }
-                    if (muxerStarted) {
-                        muxer?.stop()
-                    }
-                }
-                onProgress(0.97f)
+            if (!dspConfigured) {
+                throw IllegalStateException("No audio frames decoded from source file")
             }
+
+            onProgress(0.90f)
+            timePitch.queueEndOfStream()
+            drainTimePitchToEq()
+            equalizer.queueEndOfStream()
+            drainEqToReverb()
+            reverb.queueEndOfStream()
+            flushReverbOutput()
+            onProgress(0.94f)
+
+            if (config.format == ExportFormat.WAV_PCM) {
+                wavOut?.flush()
+                wavOut?.close()
+                wavOut = null
+                if (totalWavPcmBytes <= 0L) {
+                    throw IllegalStateException("Exported WAV contains no audio frames")
+                }
+                writeWavHeader(tempFile, totalWavPcmBytes, srcSampleRate, outChannelCount)
+            } else {
+                if (outSampleRate != srcSampleRate && resampHistFrames > 0) {
+                    val padBytes = ByteBuffer.allocate(EXPORT_SINC_PAD * bytesPerFrame).order(ByteOrder.nativeOrder())
+                    feedEncoderChunk(padBytes)
+                }
+                val enc = encoder
+                if (enc != null) {
+                    val inIdx = enc.dequeueInputBuffer(10_000L)
+                    if (inIdx >= 0) {
+                        val ptsUs = (totalEncodedFrames * 1_000_000L) / outSampleRate.coerceAtLeast(1)
+                        enc.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    }
+                    drainEncoder(true)
+                }
+                if (muxerStarted) {
+                    muxer?.stop()
+                    muxerStarted = false
+                }
+                if (totalEncodedFrames <= 0L || tempFile.length() <= 128L) {
+                    throw IllegalStateException("Exported M4A contains no audio frames")
+                }
+            }
+            onProgress(0.96f)
 
             muxer?.release()
             muxer = null
@@ -637,6 +743,14 @@ class AudioExporter(private val context: Context) {
             dec.release()
             decoder = null
             extractor.release()
+
+            val sourceMeta = readSourceMetadata(srcUri, config.track)
+            if (config.format == ExportFormat.M4A_AAC) {
+                AudioMetadataInjector.writeM4aMetadata(tempFile, sourceMeta)
+            } else {
+                AudioMetadataInjector.appendWavInfoChunk(tempFile, sourceMeta)
+            }
+            onProgress(0.98f)
 
             val sanitizedTitle = config.track.title
                 .replace(Regex("[\\\\/:*?\"<>|]"), "_")
@@ -650,7 +764,7 @@ class AudioExporter(private val context: Context) {
             }
             val fileName = "${sanitizedTitle}_${speedTag}_${pitchTag}.${config.format.extension}"
 
-            val result = publishExportedFile(tempFile, fileName, config.format)
+            val result = publishExportedFile(tempFile, fileName, config.format, sourceMeta)
             onProgress(1f)
             result
         } finally {
@@ -690,16 +804,77 @@ class AudioExporter(private val context: Context) {
         }
     }
 
+    private fun readSourceMetadata(srcUri: Uri, track: AudioTrackItem): ExportSourceMetadata {
+        val retriever = MediaMetadataRetriever()
+        var title = track.title
+        var artist = track.artist.takeIf { it.isNotBlank() && it != "<unknown artist>" }
+        var album = track.album.takeIf { it.isNotBlank() && it != "Unknown Album" }
+        var albumArtist: String? = null
+        var genre: String? = null
+        var year: String? = null
+        var artwork: ByteArray? = null
+
+        try {
+            if (srcUri.scheme == "file" && srcUri.path != null) {
+                retriever.setDataSource(srcUri.path)
+            } else {
+                retriever.setDataSource(context, srcUri)
+            }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                ?.takeIf { it.isNotBlank() }?.let { title = it }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                ?.takeIf { it.isNotBlank() }?.let { artist = it }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                ?.takeIf { it.isNotBlank() }?.let { album = it }
+            albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+                ?.takeIf { it.isNotBlank() }
+            genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                ?.takeIf { it.isNotBlank() }
+            year = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                ?.takeIf { it.isNotBlank() }
+            artwork = retriever.embeddedPicture?.takeIf { it.isNotEmpty() }
+        } catch (_: Throwable) {
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Throwable) {
+            }
+        }
+
+        if (artwork == null && !track.albumArtUri.isNullOrBlank()) {
+            try {
+                artwork = context.contentResolver.openInputStream(Uri.parse(track.albumArtUri))
+                    ?.use { it.readBytes() }
+                    ?.takeIf { it.isNotEmpty() }
+            } catch (_: Throwable) {
+            }
+        }
+
+        return ExportSourceMetadata(
+            title = title,
+            artist = artist,
+            album = album,
+            albumArtist = albumArtist,
+            genre = genre,
+            year = year,
+            artworkBytes = artwork
+        )
+    }
+
     private fun publishExportedFile(
         tempFile: File,
         fileName: String,
-        format: ExportFormat
+        format: ExportFormat,
+        meta: ExportSourceMetadata
     ): ExportResult {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Audio.Media.MIME_TYPE, format.mimeType)
+                put(MediaStore.Audio.Media.TITLE, meta.title.ifBlank { fileName.substringBeforeLast('.') })
+                meta.artist?.let { put(MediaStore.Audio.Media.ARTIST, it) }
+                meta.album?.let { put(MediaStore.Audio.Media.ALBUM, it) }
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Music Speed")
                 put(MediaStore.Audio.Media.IS_MUSIC, 1)
                 put(MediaStore.Audio.Media.IS_PENDING, 1)

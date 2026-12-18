@@ -58,10 +58,10 @@ object TrackArtworkLoader {
 
 private class TrackArtworkKeyer : Keyer<TrackArtworkRequest> {
     override fun key(data: TrackArtworkRequest, options: Options): String? {
-        val uriKey = data.trackUri?.takeIf { it.isNotBlank() }
-        if (uriKey != null) return "track_embedded_art:$uriKey"
-        val artKey = data.fallbackAlbumArtUri?.takeIf { it.isNotBlank() }
-        return artKey?.let { "track_fallback_art:$it" }
+        val trackKey = data.trackUri?.takeIf { it.isNotBlank() }.orEmpty()
+        val fallbackKey = data.fallbackAlbumArtUri?.takeIf { it.isNotBlank() }.orEmpty()
+        if (trackKey.isEmpty() && fallbackKey.isEmpty()) return null
+        return "track_art:$trackKey|$fallbackKey"
     }
 }
 
@@ -73,12 +73,23 @@ private class TrackArtworkFetcher(
     override suspend fun fetch(): FetchResult? {
         val trackUriStr = data.trackUri?.takeIf { it.isNotBlank() }
         if (trackUriStr != null) {
-            val bitmap = extractEmbeddedBitmap(trackUriStr) ?: return null
-            return DrawableResult(
-                drawable = BitmapDrawable(context.resources, bitmap),
-                isSampled = true,
-                dataSource = DataSource.DISK
-            )
+            extractEmbeddedBitmap(trackUriStr)?.let { bitmap ->
+                return DrawableResult(
+                    drawable = BitmapDrawable(context.resources, bitmap),
+                    isSampled = true,
+                    dataSource = DataSource.DISK
+                )
+            }
+        }
+        val fallbackStr = data.fallbackAlbumArtUri?.takeIf { it.isNotBlank() }
+        if (fallbackStr != null) {
+            loadFallbackBitmap(fallbackStr)?.let { bitmap ->
+                return DrawableResult(
+                    drawable = BitmapDrawable(context.resources, bitmap),
+                    isSampled = true,
+                    dataSource = DataSource.DISK
+                )
+            }
         }
         return null
     }
@@ -104,6 +115,36 @@ private class TrackArtworkFetcher(
                 retriever.release()
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    private fun loadFallbackBitmap(artUriStr: String): Bitmap? {
+        return try {
+            val uri = Uri.parse(artUriStr)
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            } ?: return null
+
+            val rawW = boundsOpts.outWidth
+            val rawH = boundsOpts.outHeight
+            if (rawW <= 0 || rawH <= 0) return null
+
+            var inSampleSize = 1
+            val maxDim = maxOf(rawW, rawH)
+            while (maxDim / (inSampleSize * 2) >= 280) {
+                inSampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                this.inSampleSize = inSampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -133,7 +174,7 @@ private class TrackArtworkFetcher(
             options: Options,
             imageLoader: ImageLoader
         ): Fetcher? {
-            if (data.trackUri.isNullOrBlank()) return null
+            if (data.trackUri.isNullOrBlank() && data.fallbackAlbumArtUri.isNullOrBlank()) return null
             return TrackArtworkFetcher(context, data)
         }
     }

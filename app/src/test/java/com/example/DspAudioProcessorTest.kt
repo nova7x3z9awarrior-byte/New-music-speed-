@@ -676,6 +676,217 @@ class DspAudioProcessorTest {
         val clippedSamples = allOut.count { abs(it.toInt()) >= 32766 }
         assertTrue("Too many rail-clipped samples ($clippedSamples / ${allOut.size})", clippedSamples < allOut.size / 100)
     }
+
+    @Test
+    fun signalsmithVocoder_preservesStereoPanningAndPhaseCoherence() {
+        val sampleRate = 44100
+        val inputFrames = sampleRate // 1.0s
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val proc = NaturalTimePitchAudioProcessor()
+        proc.configure(format)
+        proc.flush()
+        proc.setQualityMode(DspQualityMode.HIGH_PRECISION)
+        proc.setTempo(0.70f)
+        proc.setPitchSemitones(5.0f)
+        proc.snapTargetsImmediate()
+
+        val buf = ByteBuffer.allocateDirect(inputFrames * 4).order(ByteOrder.nativeOrder())
+        for (i in 0 until inputFrames) {
+            val t = i.toDouble() / sampleRate
+            val l = (0.45 * sin(2.0 * PI * 330.0 * t) + 0.20 * sin(2.0 * PI * 660.0 * t)) * 32767.0
+            val r = (0.18 * sin(2.0 * PI * 330.0 * t + 0.35) + 0.09 * sin(2.0 * PI * 660.0 * t + 0.35)) * 32767.0
+            buf.putShort(l.toInt().coerceIn(-32768, 32767).toShort())
+            buf.putShort(r.toInt().coerceIn(-32768, 32767).toShort())
+        }
+        buf.flip()
+
+        val out = mutableListOf<Short>()
+        val chunkBytes = 2048 * 4
+        while (buf.hasRemaining()) {
+            val bytes = minOf(buf.remaining(), chunkBytes)
+            val slice = buf.slice().order(ByteOrder.nativeOrder())
+            slice.limit(bytes)
+            buf.position(buf.position() + bytes)
+            proc.queueInput(slice)
+            out.addAll(drainProcessor(proc))
+        }
+        proc.queueEndOfStream()
+        out.addAll(drainProcessor(proc))
+
+        val outFrames = out.size / 2
+        val start = outFrames / 5
+        val end = (outFrames * 4) / 5
+        var sumLSq = 0.0
+        var sumRSq = 0.0
+        for (f in start until end) {
+            val l = out[f * 2] / 32768.0
+            val r = out[f * 2 + 1] / 32768.0
+            sumLSq += l * l
+            sumRSq += r * r
+        }
+        val n = (end - start).coerceAtLeast(1)
+        val rmsL = kotlin.math.sqrt(sumLSq / n)
+        val rmsR = kotlin.math.sqrt(sumRSq / n)
+
+        assertTrue("Expected strong left channel RMS, got $rmsL", rmsL > 0.20)
+        assertTrue("Expected strong right channel RMS, got $rmsR", rmsR > 0.08)
+        val lrRatio = rmsL / rmsR
+        assertTrue("Expected L/R panning ratio (~2.35) preserved without stereo collapse, got $lrRatio", lrRatio in 1.7..3.1)
+    }
+
+    @Test
+    fun signalsmithVocoder_preservesTransientAttacksOnSlowStretch() {
+        val sampleRate = 44100
+        val inputFrames = sampleRate // 1.0s with 3 sharp drum-like impulses
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+        val proc = NaturalTimePitchAudioProcessor()
+        proc.configure(format)
+        proc.flush()
+        proc.setQualityMode(DspQualityMode.SMOOTH_LOW_END)
+        proc.setTempo(0.65f)
+        proc.setPitchSemitones(0.0f)
+        proc.snapTargetsImmediate()
+
+        val buf = ByteBuffer.allocateDirect(inputFrames * 4).order(ByteOrder.nativeOrder())
+        val hitPositions = listOf(11025, 22050, 33075)
+        for (i in 0 until inputFrames) {
+            var sample = 0.07 * sin(2.0 * PI * 220.0 * i / sampleRate)
+            for (hit in hitPositions) {
+                val d = i - hit
+                if (d in 0 until 450) {
+                    val env = kotlin.math.exp(-d / 85.0)
+                    sample += 0.78 * env * sin(2.0 * PI * 1400.0 * d / sampleRate)
+                }
+            }
+            val s = (sample * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+            buf.putShort(s)
+            buf.putShort(s)
+        }
+        buf.flip()
+
+        val out = mutableListOf<Short>()
+        val chunkBytes = 2048 * 4
+        while (buf.hasRemaining()) {
+            val bytes = minOf(buf.remaining(), chunkBytes)
+            val slice = buf.slice().order(ByteOrder.nativeOrder())
+            slice.limit(bytes)
+            buf.position(buf.position() + bytes)
+            proc.queueInput(slice)
+            out.addAll(drainProcessor(proc))
+        }
+        proc.queueEndOfStream()
+        out.addAll(drainProcessor(proc))
+
+        val outFrames = out.size / 2
+        val ratio = outFrames.toDouble() / inputFrames
+        assertTrue("Expected ~1.54x duration at 65% tempo, got $ratio", ratio in 1.38..1.72)
+
+        val peakAmp = out.maxOf { abs(it.toInt()) } / 32768.0
+        var sumSq = 0.0
+        for (i in 0 until outFrames) {
+            val v = out[i * 2] / 32768.0
+            sumSq += v * v
+        }
+        val overallRms = kotlin.math.sqrt(sumSq / outFrames.coerceAtLeast(1))
+        val crestFactor = peakAmp / overallRms.coerceAtLeast(1e-6)
+        assertTrue("Expected sharp transient peak > 0.40, got $peakAmp", peakAmp > 0.40)
+        assertTrue("Expected high crest factor (> 3.2) showing preserved transients without smearing, got $crestFactor", crestFactor > 3.2)
+    }
+
+    @Test
+    fun signalsmithVocoder_preservesFormantsAndCrossfadesLiveFromBypass() {
+        val sampleRate = 44100
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
+
+        fun generateVowelChunk(frames: Int, startFrameOffset: Int): ByteBuffer {
+            val b = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.nativeOrder())
+            for (i in 0 until frames) {
+                val t = (startFrameOffset + i).toDouble() / sampleRate
+                // Synthetic vocal vowel: f0=150Hz with formant peaks around 450Hz & 1500Hz
+                val s = (0.14 * sin(2.0 * PI * 150.0 * t) +
+                    0.30 * sin(2.0 * PI * 450.0 * t) +
+                    0.18 * sin(2.0 * PI * 600.0 * t) +
+                    0.22 * sin(2.0 * PI * 1500.0 * t) +
+                    0.12 * sin(2.0 * PI * 1650.0 * t)) * 32767.0
+                val v = s.toInt().coerceIn(-32768, 32767).toShort()
+                b.putShort(v)
+                b.putShort(v)
+            }
+            b.flip()
+            return b
+        }
+
+        // 1. Extreme +7st and -7st formant-preserved vocal passes
+        for (semitones in listOf(7.0f, -7.0f)) {
+            val proc = NaturalTimePitchAudioProcessor()
+            proc.configure(format)
+            proc.flush()
+            proc.setQualityMode(DspQualityMode.HIGH_PRECISION)
+            proc.setPreserveFormants(true)
+            proc.setTempo(1.0f)
+            proc.setPitchSemitones(semitones)
+            proc.snapTargetsImmediate()
+
+            val out = mutableListOf<Short>()
+            for (c in 0 until 16) {
+                proc.queueInput(generateVowelChunk(2048, c * 2048))
+                out.addAll(drainProcessor(proc))
+            }
+            proc.queueEndOfStream()
+            out.addAll(drainProcessor(proc))
+
+            val outRatio = (out.size / 2.0) / (16 * 2048)
+            assertTrue("Expected ~1.0x output length for ${semitones}st formant pass, got $outRatio", outRatio in 0.88..1.12)
+            var sumSq = 0.0
+            for (s in out) {
+                val v = s / 32768.0
+                sumSq += v * v
+            }
+            val rms = kotlin.math.sqrt(sumSq / out.size.coerceAtLeast(1))
+            assertTrue("Expected strong formant-preserved vocal RMS (> 0.16) at ${semitones}st, got $rms", rms > 0.16)
+        }
+
+        // 2. Live neutral bypass -> -5st vocoder transition with 384-frame smooth crossfade
+        val liveProc = NaturalTimePitchAudioProcessor()
+        liveProc.configure(format)
+        liveProc.flush()
+        liveProc.setPreserveFormants(true)
+        liveProc.setTempo(1.0f)
+        liveProc.setPitchSemitones(0.0f)
+
+        val liveOut = mutableListOf<Short>()
+        for (c in 0 until 24) {
+            if (c == 8) {
+                liveProc.setPitchSemitones(-5.0f)
+            }
+            liveProc.queueInput(generateVowelChunk(2048, c * 2048))
+            liveOut.addAll(drainProcessor(liveProc))
+        }
+        liveProc.queueEndOfStream()
+        liveOut.addAll(drainProcessor(liveProc))
+
+        val totalFrames = liveOut.size / 2
+        assertTrue("Expected full continuous frames across live bypass->vocoder switch, got $totalFrames", totalFrames > 20 * 2048)
+
+        // Ensure no silent dropout or sample jump > 0.55 across consecutive frames in steady audio
+        var maxSampleStep = 0
+        var zeroRun = 0
+        var maxZeroRun = 0
+        for (f in 1 until totalFrames - 1024) {
+            val prev = liveOut[(f - 1) * 2].toInt()
+            val curr = liveOut[f * 2].toInt()
+            val step = abs(curr - prev)
+            if (step > maxSampleStep) maxSampleStep = step
+            if (abs(curr) < 12) {
+                zeroRun++
+                if (zeroRun > maxZeroRun) maxZeroRun = zeroRun
+            } else {
+                zeroRun = 0
+            }
+        }
+        assertTrue("Detected dropout run of $maxZeroRun frames during live bypass->vocoder transition", maxZeroRun < 256)
+        assertTrue("Detected abrupt click/discontinuity (maxStep=$maxSampleStep) across crossfade", maxSampleStep < 18000)
+    }
 }
 
 

@@ -9,11 +9,10 @@
     <string name="load_audio">Load Audio</string>
     <string name="scan_device_library">Scan Device Library</string>
     <string name="add_music_folder">Add Music Folder</string>
-    <string name="audio_recorder">Audio Recorder</string>
     <string name="audio_picker">Audio Picker</string>
     <string name="settings_title">Settings</string>
     <string name="search_tracks_hint">Search tracks...</string>
     <string name="clear_action">Clear</string>
     <string name="no_tracks_title">No audio tracks loaded</string>
-    <string name="no_tracks_subtitle">Scan your device music library, pick audio files, or record audio.</string>
+    <string name="no_tracks_subtitle">Scan your device music library, pick audio files, or add a music folder.</string>
 </resources>

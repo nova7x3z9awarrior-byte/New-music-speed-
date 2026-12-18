@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.audio.DspQualityMode
@@ -55,6 +56,13 @@ class AppSettingsRepository(private val context: Context) {
         val PLAYLISTS_JSON = stringPreferencesKey("playlists_json")
         val TRACK_PRESETS_JSON = stringPreferencesKey("track_presets_json")
         val DSP_DEFAULTS_V2_APPLIED = booleanPreferencesKey("dsp_defaults_v2_applied")
+        val LAST_TRACK_ID = stringPreferencesKey("last_track_id")
+        val LAST_TRACK_URI = stringPreferencesKey("last_track_uri")
+        val LAST_POSITION_MS = longPreferencesKey("last_position_ms")
+        val LAST_QUEUE_IDS_JSON = stringPreferencesKey("last_queue_ids_json")
+        val LAST_CUSTOM_QUEUE = booleanPreferencesKey("last_custom_queue")
+        val LAST_REPEAT_MODE = stringPreferencesKey("last_repeat_mode")
+        val LAST_SHUFFLE = booleanPreferencesKey("last_shuffle")
     }
 
     private val importedTracksFile = File(context.filesDir, "imported_tracks.json")
@@ -115,7 +123,14 @@ class AppSettingsRepository(private val context: Context) {
             hiddenTrackIds = decodeStringSet(prefs[Keys.HIDDEN_TRACK_IDS_JSON]),
             importedTracks = resolvedImportedTracks,
             playlists = decodePlaylists(prefs[Keys.PLAYLISTS_JSON] ?: "[]"),
-            trackPresets = decodeTrackPresets(prefs[Keys.TRACK_PRESETS_JSON] ?: "{}")
+            trackPresets = decodeTrackPresets(prefs[Keys.TRACK_PRESETS_JSON] ?: "{}"),
+            lastTrackId = prefs[Keys.LAST_TRACK_ID] ?: "",
+            lastTrackUri = prefs[Keys.LAST_TRACK_URI] ?: "",
+            lastPositionMs = (prefs[Keys.LAST_POSITION_MS] ?: 0L).coerceAtLeast(0L),
+            lastQueueIds = decodeStringList(prefs[Keys.LAST_QUEUE_IDS_JSON]),
+            lastCustomQueue = prefs[Keys.LAST_CUSTOM_QUEUE] ?: false,
+            lastRepeatMode = RepeatModeState.fromName(prefs[Keys.LAST_REPEAT_MODE] ?: ""),
+            lastShuffleEnabled = prefs[Keys.LAST_SHUFFLE] ?: false
         )
     }
 
@@ -253,6 +268,30 @@ class AppSettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun savePlaybackSession(
+        trackId: String,
+        trackUri: String,
+        positionMs: Long,
+        queueIds: List<String>,
+        isCustomQueue: Boolean,
+        repeatMode: RepeatModeState,
+        shuffleEnabled: Boolean
+    ) {
+        context.dataStore.edit {
+            it[Keys.LAST_TRACK_ID] = trackId
+            it[Keys.LAST_TRACK_URI] = trackUri
+            it[Keys.LAST_POSITION_MS] = positionMs.coerceAtLeast(0L)
+            it[Keys.LAST_QUEUE_IDS_JSON] = if (isCustomQueue && queueIds.isNotEmpty()) {
+                JSONArray(queueIds.take(500)).toString()
+            } else {
+                "[]"
+            }
+            it[Keys.LAST_CUSTOM_QUEUE] = isCustomQueue && queueIds.isNotEmpty()
+            it[Keys.LAST_REPEAT_MODE] = repeatMode.name
+            it[Keys.LAST_SHUFFLE] = shuffleEnabled
+        }
+    }
+
     private fun loadImportedTracksFromFile(): List<AudioTrackItem> {
         return try {
             if (!importedTracksFile.exists()) return emptyList()
@@ -321,6 +360,21 @@ class AppSettingsRepository(private val context: Context) {
         }
     }
 
+    private fun decodeStringList(json: String?): List<String> {
+        if (json.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i)
+                    if (v.isNotBlank()) add(v)
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
     private fun encodeTracks(tracks: List<AudioTrackItem>): String {
         val arr = JSONArray()
         tracks.forEach { t ->
@@ -333,7 +387,6 @@ class AppSettingsRepository(private val context: Context) {
                 put("uri", t.uri)
                 put("durationMs", t.durationMs)
                 put("dateAddedSec", t.dateAddedSec)
-                put("isRecorded", t.isRecorded)
                 put("isImported", t.isImported)
                 put("isExported", t.isExported)
                 if (!t.albumArtUri.isNullOrBlank()) put("albumArtUri", t.albumArtUri)
@@ -361,7 +414,6 @@ class AppSettingsRepository(private val context: Context) {
                             uri = o.optString("uri"),
                             durationMs = o.optLong("durationMs", 0L),
                             dateAddedSec = o.optLong("dateAddedSec", 0L),
-                            isRecorded = o.optBoolean("isRecorded", false),
                             isImported = o.optBoolean("isImported", true),
                             isExported = o.optBoolean("isExported", false),
                             albumArtUri = art,

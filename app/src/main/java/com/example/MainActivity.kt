@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +49,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.audio.DspEngineController
@@ -54,11 +60,11 @@ import com.example.data.AudioTrackItem
 import com.example.data.LibraryTab
 import com.example.data.PlaylistItem
 import com.example.ui.MusicPlayerViewModel
-import com.example.ui.screens.AudioRecorderBottomSheet
 import com.example.ui.screens.CreateOrPickPlaylistDialog
 import com.example.ui.screens.DeleteConfirmDialog
 import com.example.ui.screens.EqualizerBottomSheet
 import com.example.ui.screens.ExportAudioDialog
+import com.example.ui.screens.FloatingToastBanner
 import com.example.ui.screens.FullPlayerScreen
 import com.example.ui.screens.HiddenTracksDialog
 import com.example.ui.screens.LibraryScreen
@@ -112,11 +118,23 @@ fun MusicSpeedAppRoot(
     viewModel: MusicPlayerViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val displayState by viewModel.libraryDisplayState.collectAsStateWithLifecycle()
+    val pendingDeleteConsent by viewModel.pendingDeleteConsent.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var permissionsPrompted by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.persistCurrentSessionNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val audioReadPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -152,18 +170,23 @@ fun MusicSpeedAppRoot(
     ) { granted ->
         viewModel.onPermissionStatusUpdated(granted)
         if (!granted) {
-            viewModel.showToast("Permission denied. Use Audio Picker or Add Folder.")
+            viewModel.showError("Audio access denied. Use Audio Picker or Add Folder.")
         }
         requestNotificationIfNeeded()
     }
 
-    val recordPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.startAudioRecording()
-        } else {
-            viewModel.showToast("Microphone permission required for recording")
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onDeleteConsentResult(result.resultCode == Activity.RESULT_OK)
+    }
+
+    LaunchedEffect(pendingDeleteConsent) {
+        val sender = pendingDeleteConsent ?: return@LaunchedEffect
+        try {
+            deleteConsentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        } catch (_: Throwable) {
+            viewModel.onDeleteConsentResult(false)
         }
     }
 
@@ -202,7 +225,6 @@ fun MusicSpeedAppRoot(
     var sleepTimerDialogOpen by remember { mutableStateOf(false) }
     var hiddenTracksDialogOpen by remember { mutableStateOf(false) }
     var settingsScreenOpen by remember { mutableStateOf(false) }
-    var recorderSheetOpen by remember { mutableStateOf(false) }
     var optionsTrack by remember { mutableStateOf<AudioTrackItem?>(null) }
     var infoTrack by remember { mutableStateOf<AudioTrackItem?>(null) }
     var playlistDialogTrack by remember { mutableStateOf<AudioTrackItem?>(null) }
@@ -250,7 +272,7 @@ fun MusicSpeedAppRoot(
 
     val hasAnyOverlay = drawerOpen || queueSheetOpen || equalizerSheetOpen ||
         sleepTimerDialogOpen || hiddenTracksDialogOpen || settingsScreenOpen ||
-        recorderSheetOpen || optionsTrack != null || infoTrack != null ||
+        optionsTrack != null || infoTrack != null ||
         playlistDialogTrack != null || createPlaylistDialogOpen ||
         exportTargetTrack != null || renameTargetTrack != null ||
         renamePlaylistTarget != null ||
@@ -282,10 +304,6 @@ fun MusicSpeedAppRoot(
             }
             optionsTrack != null -> optionsTrack = null
             queueSheetOpen -> queueSheetOpen = false
-            recorderSheetOpen -> {
-                if (state.isRecording) viewModel.cancelRecording()
-                recorderSheetOpen = false
-            }
             settingsScreenOpen -> settingsScreenOpen = false
             drawerOpen -> drawerOpen = false
             isPlayerExpandedState -> closePlayerAnimated()
@@ -350,7 +368,6 @@ fun MusicSpeedAppRoot(
                         onAddMusicFolder = {
                             folderPickerLauncher.launch(null)
                         },
-                        onOpenRecorder = { recorderSheetOpen = true },
                         onOpenSettings = { settingsScreenOpen = true },
                         onOpenHiddenTracks = { hiddenTracksDialogOpen = true },
                         onSortOrderSelected = { viewModel.setSortOrder(it) },
@@ -370,7 +387,7 @@ fun MusicSpeedAppRoot(
                                 if (state.currentTrack != null || state.allTracks.isNotEmpty()) {
                                     openPlayerAnimated()
                                 } else {
-                                    viewModel.showToast("No track loaded yet. Pick audio or scan library.")
+                                    viewModel.showError("No track loaded yet. Pick audio or scan library.")
                                 }
                             },
                             onDragUpDelta = { dragUpPx ->
@@ -562,11 +579,10 @@ fun MusicSpeedAppRoot(
                             if (state.currentTrack != null || state.allTracks.isNotEmpty()) {
                                 openPlayerAnimated()
                             } else {
-                                viewModel.showToast("No track loaded yet. Pick audio or scan library.")
+                                viewModel.showError("No track loaded yet. Pick audio or scan library.")
                             }
                         },
                         onOpenEqualizer = { equalizerSheetOpen = true },
-                        onOpenRecorder = { recorderSheetOpen = true },
                         onOpenAudioPicker = {
                             audioPickerLauncher.launch(arrayOf("audio/*"))
                         },
@@ -630,39 +646,11 @@ fun MusicSpeedAppRoot(
                     )
                 }
 
-                if (recorderSheetOpen) {
-                    AudioRecorderBottomSheet(
-                        isRecording = state.isRecording,
-                        recordingSeconds = state.recordingSeconds,
-                        amplitude = state.recordingAmplitude,
-                        onStartRecord = {
-                            val micGranted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (micGranted) {
-                                viewModel.startAudioRecording()
-                            } else {
-                                recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        },
-                        onStopAndSave = {
-                            viewModel.stopAndSaveRecording()
-                            recorderSheetOpen = false
-                            openPlayerAnimated()
-                        },
-                        onCancel = {
-                            viewModel.cancelRecording()
-                            recorderSheetOpen = false
-                        }
-                    )
-                }
-
                 val currentOptionsTrack = optionsTrack
                 if (currentOptionsTrack != null) {
                     val activePlaylistId = if (state.activeTab == LibraryTab.PLAYLISTS) state.selectedPlaylistId else null
                     val canRemoveFromList = activePlaylistId != null || currentOptionsTrack.isImported
-                    val canRenameOrDeleteFile = currentOptionsTrack.isRecorded || currentOptionsTrack.isExported
+                    val canRenameFile = currentOptionsTrack.isExported || currentOptionsTrack.uri.startsWith("file://")
 
                     SongOptionsBottomSheet(
                         track = currentOptionsTrack,
@@ -692,7 +680,7 @@ fun MusicSpeedAppRoot(
                             optionsTrack = null
                             val launched = shareAudioTrack(context, currentOptionsTrack)
                             if (!launched) {
-                                viewModel.showToast("Unable to share this audio file")
+                                viewModel.showError("Unable to share this audio file")
                             }
                         },
                         onShowInfo = {
@@ -703,18 +691,16 @@ fun MusicSpeedAppRoot(
                             optionsTrack = null
                             viewModel.hideTrack(currentOptionsTrack)
                         },
-                        onRenameFile = if (canRenameOrDeleteFile) {
+                        onRenameFile = if (canRenameFile) {
                             {
                                 optionsTrack = null
                                 renameTargetTrack = currentOptionsTrack
                             }
                         } else null,
-                        onDeleteFile = if (canRenameOrDeleteFile) {
-                            {
-                                optionsTrack = null
-                                deleteTrackConfirm = currentOptionsTrack
-                            }
-                        } else null,
+                        onDeleteFile = {
+                            optionsTrack = null
+                            deleteTrackConfirm = currentOptionsTrack
+                        },
                         onRemoveFromList = if (canRemoveFromList) {
                             {
                                 optionsTrack = null
@@ -759,13 +745,25 @@ fun MusicSpeedAppRoot(
 
                 val activeExportTrack = exportTargetTrack
                 if (activeExportTrack != null) {
+                    val exportDsp = remember(
+                        activeExportTrack.id,
+                        state.currentTrack?.id,
+                        state.rememberPerTrackEffects,
+                        state.tempoPercent,
+                        state.pitchSemitones,
+                        state.reverbEnabled,
+                        state.reverbPreset,
+                        state.equalizer
+                    ) {
+                        viewModel.resolveEffectiveDspForTrack(activeExportTrack)
+                    }
                     ExportAudioDialog(
                         track = activeExportTrack,
-                        tempoPercent = state.tempoPercent,
-                        pitchSemitones = state.pitchSemitones,
-                        reverbEnabled = state.reverbEnabled,
-                        reverbPreset = state.reverbPreset,
-                        equalizerEnabled = state.equalizer.enabled,
+                        tempoPercent = exportDsp.tempoPercent,
+                        pitchSemitones = exportDsp.pitchSemitones,
+                        reverbEnabled = exportDsp.reverbEnabled,
+                        reverbPreset = exportDsp.reverbPreset,
+                        equalizerEnabled = exportDsp.equalizer.enabled,
                         isExporting = state.isExporting,
                         exportProgress = state.exportProgress,
                         onStartExport = { fmt -> viewModel.startExport(activeExportTrack, fmt) },
@@ -779,7 +777,7 @@ fun MusicSpeedAppRoot(
                     RenameTrackDialog(
                         currentTitle = activeRenameTrack.title,
                         onConfirmRename = { newName ->
-                            viewModel.renameRecording(activeRenameTrack, newName)
+                            viewModel.renameTrackFile(activeRenameTrack, newName)
                         },
                         onDismiss = { renameTargetTrack = null }
                     )
@@ -801,9 +799,9 @@ fun MusicSpeedAppRoot(
                 if (activeDeleteTrack != null) {
                     DeleteConfirmDialog(
                         title = "Delete File?",
-                        message = "Permanently delete \"${activeDeleteTrack.title}\"?",
+                        message = "Permanently delete \"${activeDeleteTrack.title}\" from storage?",
                         confirmLabel = "Delete",
-                        onConfirm = { viewModel.deleteRecording(activeDeleteTrack) },
+                        onConfirm = { viewModel.deleteTrackFile(activeDeleteTrack) },
                         onDismiss = { deleteTrackConfirm = null }
                     )
                 }
@@ -844,6 +842,22 @@ fun MusicSpeedAppRoot(
                         },
                         onDismiss = { numericInputMode = null }
                     )
+                }
+
+                val bannerMsg = state.toastMessage
+                AnimatedVisibility(
+                    visible = bannerMsg != null,
+                    enter = fadeIn(animationSpec = tween(durationMillis = 160)),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 160)),
+                    modifier = Modifier.align(Alignment.TopCenter)
+                ) {
+                    if (bannerMsg != null) {
+                        FloatingToastBanner(
+                            message = bannerMsg,
+                            isError = state.toastIsError,
+                            onDismiss = { viewModel.dismissToast() }
+                        )
+                    }
                 }
             }
         }

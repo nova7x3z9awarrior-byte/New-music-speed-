@@ -109,6 +109,9 @@ import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.DividerSubtle
 import com.example.ui.theme.DragHandleColor
+import com.example.ui.theme.ErrorToastBg
+import com.example.ui.theme.ErrorToastBorder
+import com.example.ui.theme.ErrorToastText
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.OutfitFont
@@ -146,7 +149,6 @@ fun SideDrawerContent(
     onNavigatePlaylists: () -> Unit,
     onOpenNowPlaying: () -> Unit,
     onOpenEqualizer: () -> Unit,
-    onOpenRecorder: () -> Unit,
     onOpenAudioPicker: () -> Unit,
     onScanDeviceLibrary: () -> Unit,
     onAddMusicFolder: () -> Unit,
@@ -155,6 +157,7 @@ fun SideDrawerContent(
     modifier: Modifier = Modifier
 ) {
     var dragDx by remember { mutableFloatStateOf(0f) }
+    var closeTriggered by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -165,12 +168,25 @@ fun SideDrawerContent(
             .navigationBarsPadding()
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
-                    onDragStart = { dragDx = 0f },
+                    onDragStart = {
+                        dragDx = 0f
+                        closeTriggered = false
+                    },
                     onHorizontalDrag = { _, dragAmount ->
+                        if (closeTriggered) return@detectHorizontalDragGestures
                         dragDx += dragAmount
                         if (dragDx < -50f) {
+                            closeTriggered = true
                             onCloseDrawer()
                         }
+                    },
+                    onDragEnd = {
+                        dragDx = 0f
+                        closeTriggered = false
+                    },
+                    onDragCancel = {
+                        dragDx = 0f
+                        closeTriggered = false
                     }
                 )
             }
@@ -266,14 +282,6 @@ fun SideDrawerContent(
             onClick = {
                 onCloseDrawer()
                 onOpenEqualizer()
-            }
-        )
-        DrawerItem(
-            label = "Audio Recorder",
-            icon = AppVectors.Mic,
-            onClick = {
-                onCloseDrawer()
-                onOpenRecorder()
             }
         )
         DrawerItem(
@@ -1148,15 +1156,17 @@ fun SongOptionsBottomSheet(
             }
             if (onRenameFile != null) {
                 SheetActionRow(
-                    label = if (track.isRecorded) "Rename Recording" else "Rename File",
+                    label = "Rename File",
                     icon = AppVectors.EditRename,
+                    testTagName = "song_option_rename",
                     onClick = onRenameFile
                 )
             }
             if (onDeleteFile != null) {
                 SheetActionRow(
-                    label = if (track.isRecorded) "Delete Recording" else "Delete Exported File",
+                    label = "Delete File",
                     icon = AppVectors.DeleteOutline,
+                    testTagName = "song_option_delete",
                     onClick = onDeleteFile
                 )
             }
@@ -1539,138 +1549,6 @@ fun DeleteConfirmDialog(
                         fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
-                        color = BgMain
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AudioRecorderBottomSheet(
-    isRecording: Boolean,
-    recordingSeconds: Int,
-    amplitude: Float,
-    onStartRecord: () -> Unit,
-    onStopAndSave: () -> Unit,
-    onCancel: () -> Unit
-) {
-    val accent = LocalAppAccent.current
-    BottomSheetContainer(
-        allowSwipeDismiss = !isRecording,
-        onDismiss = {
-            if (!isRecording) onCancel()
-        }
-    ) {
-        Text(
-            text = "Audio Recorder",
-            fontFamily = OutfitFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = 17.sp,
-            color = TextPrimary
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = if (isRecording) "Recording voice or instrument..." else "Record audio to change speed & pitch instantly.",
-            fontFamily = InterFont,
-            fontSize = 13.sp,
-            color = TextMuted
-        )
-        Spacer(modifier = Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(CircleShape)
-                .background(SurfaceInput)
-                .border(1.dp, BorderSubtle, CircleShape)
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = formatTimeSec(recordingSeconds),
-                style = TextStyle(
-                    fontFamily = OutfitFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = if (isRecording) accent.primary else TextSecondary,
-                    fontFeatureSettings = "tnum"
-                )
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                for (i in 0 until 14) {
-                    val threshold = (i + 1) / 14f
-                    val lit = isRecording && amplitude >= threshold * 0.7f
-                    Box(
-                        modifier = Modifier
-                            .width(6.dp)
-                            .height(if (lit) 22.dp else 10.dp)
-                            .clip(CircleShape)
-                            .background(if (lit) accent.primary else TrackBg)
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .clip(CircleShape)
-                    .background(SurfaceIcon)
-                    .border(1.dp, BorderSubtle, CircleShape)
-                    .premiumClickable(pressScale = 0.96f, onClick = onCancel)
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isRecording) "Discard" else "Close",
-                    fontFamily = InterFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = TextSecondary
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .clip(CircleShape)
-                    .background(accent.primary)
-                    .premiumClickable(pressScale = 0.96f, glowOnAccent = true) {
-                        if (isRecording) onStopAndSave() else onStartRecord()
-                    }
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isRecording) AppVectors.Stop else AppVectors.Mic,
-                        contentDescription = null,
-                        tint = BgMain,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = if (isRecording) "Stop & Save" else "Record",
-                        fontFamily = InterFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
                         color = BgMain
                     )
                 }
@@ -2415,24 +2293,42 @@ fun NumericDspInputDialog(
 @Composable
 fun FloatingToastBanner(
     message: String,
+    isError: Boolean = false,
+    onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Box(
+    val bgColor = if (isError) ErrorToastBg else SurfaceToast
+    val borderColor = if (isError) ErrorToastBorder else ToastBorder
+    val textColor = if (isError) ErrorToastText else TextPrimary
+    Row(
         modifier = modifier
             .statusBarsPadding()
-            .padding(top = 60.dp)
+            .padding(top = 60.dp, start = 16.dp, end = 16.dp)
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
-            .background(SurfaceToast)
-            .border(1.dp, ToastBorder, CircleShape)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .background(bgColor)
+            .border(1.dp, borderColor, CircleShape)
+            .testTag(if (isError) "error_banner" else "toast_banner")
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (isError) {
+            Icon(
+                imageVector = AppVectors.Info,
+                contentDescription = "Error",
+                tint = textColor,
+                modifier = Modifier.size(16.dp)
+            )
+        }
         Text(
             text = message,
             fontFamily = InterFont,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            color = TextPrimary,
-            maxLines = 1,
+            fontSize = 12.5.sp,
+            color = textColor,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }
