@@ -43,9 +43,8 @@ class DspAudioProcessorTest {
         while (true) {
             val out = processor.output
             if (!out.hasRemaining()) break
-            while (out.remaining() >= 4) {
-                val v = out.getFloat().coerceIn(-1f, 1f)
-                samples.add((v * 32768f).let { kotlin.math.round(it) }.toInt().coerceIn(-32768, 32767).toShort())
+            while (out.remaining() >= 2) {
+                samples.add(out.getShort())
             }
         }
         return samples
@@ -410,27 +409,19 @@ class DspAudioProcessorTest {
         val totalFrames = allReverbOut.size / 2
         assertTrue("Expected full continuous output frames with reverb + sweep, got $totalFrames", totalFrames > sampleRate)
 
-        // Exclude the final clean fade-to-zero tail of the 0.65s Hall reverb drain (~90 ms)
-        val steadyEnd = (totalFrames - 4096).coerceAtLeast(2049)
+        // Ensure no silent dropout chunk (>= 512 consecutive near-zero frames) in steady state
         var zeroRun = 0
         var maxZeroRun = 0
-        var maxZeroStart = -1
-        for (f in 2048 until steadyEnd) {
+        for (f in 2048 until totalFrames - 2048) {
             val amp = abs(allReverbOut[f * 2].toInt())
             if (amp < 15) {
                 zeroRun++
-                if (zeroRun > maxZeroRun) {
-                    maxZeroRun = zeroRun
-                    maxZeroStart = f - zeroRun + 1
-                }
+                if (zeroRun > maxZeroRun) maxZeroRun = zeroRun
             } else {
                 zeroRun = 0
             }
         }
-        assertTrue(
-            "Detected silent stall run of $maxZeroRun frames (starting at $maxZeroStart / $totalFrames) during Reverb + Pitch/Tempo change",
-            maxZeroRun < 512
-        )
+        assertTrue("Detected silent stall run of $maxZeroRun frames during Reverb + Pitch/Tempo change", maxZeroRun < 512)
     }
 
     @Test
@@ -895,6 +886,46 @@ class DspAudioProcessorTest {
         }
         assertTrue("Detected dropout run of $maxZeroRun frames during live bypass->vocoder transition", maxZeroRun < 256)
         assertTrue("Detected abrupt click/discontinuity (maxStep=$maxSampleStep) across crossfade", maxSampleStep < 18000)
+    }
+
+    @Test
+    fun equalizerProcessor_floatModePreservesHeadroomAndSelectiveStages() {
+        val sampleRate = 44100
+        val frames = 4096
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_FLOAT)
+        val eq = EqualizerAudioProcessor()
+        eq.configure(format)
+        eq.flush()
+
+        eq.setSettings(
+            EqualizerSettings(
+                enabled = true,
+                bandGainsDb = listOf(12f, 0f, 0f, 0f, 0f),
+                bassBoostDb = 0f,
+                preampDb = 3f
+            )
+        )
+        eq.snapTargetsImmediate()
+
+        val inBuf = ByteBuffer.allocateDirect(frames * 8).order(ByteOrder.nativeOrder())
+        for (i in 0 until frames) {
+            val s = (sin(2.0 * PI * 60.0 * i / sampleRate) * 0.70).toFloat()
+            inBuf.putFloat(s)
+            inBuf.putFloat(s)
+        }
+        inBuf.flip()
+
+        eq.queueInput(inBuf)
+        val outBuf = eq.output
+        var maxFloat = 0f
+        while (outBuf.remaining() >= 4) {
+            val v = abs(outBuf.getFloat())
+            if (v > maxFloat) maxFloat = v
+        }
+        assertTrue(
+            "Float mode EQ should preserve headroom above 1.0 instead of pre-clipping (maxFloat=$maxFloat)",
+            maxFloat > 1.15f && maxFloat <= 4.0f
+        )
     }
 }
 

@@ -58,7 +58,6 @@ class MediaLibraryScanner(private val context: Context) {
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.MIME_TYPE,
@@ -83,7 +82,6 @@ class MediaLibraryScanner(private val context: Context) {
 
         val selectionArgs = arrayOf(minDurationMs.coerceAtLeast(500L).toString())
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
-        val albumArtBaseUri = Uri.parse("content://media/external/audio/albumart")
 
         try {
             context.contentResolver.query(
@@ -98,7 +96,6 @@ class MediaLibraryScanner(private val context: Context) {
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
                 val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                val albumIdCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
                 val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val dateCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
@@ -127,10 +124,6 @@ class MediaLibraryScanner(private val context: Context) {
                         ?: "<unknown artist>"
                     val rawAlbum = cursor.getString(albumCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
                     val album = rawAlbum ?: "Unknown Album"
-                    val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else 0L
-                    val artUri = if (albumId > 0L && rawAlbum != null) {
-                        ContentUris.withAppendedId(albumArtBaseUri, albumId).toString()
-                    } else null
 
                     var isAppExported = false
                     val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -167,7 +160,7 @@ class MediaLibraryScanner(private val context: Context) {
                             dateAddedSec = dateAdded,
                             isImported = false,
                             isExported = isAppExported,
-                            albumArtUri = artUri,
+                            albumArtUri = null,
                             mimeType = cursor.getString(mimeCol) ?: "audio/*",
                             sizeBytes = cursor.getLong(sizeCol).coerceAtLeast(0L)
                         )
@@ -300,11 +293,11 @@ class MediaLibraryScanner(private val context: Context) {
             }
 
             if (!currentFile.renameTo(targetFile)) return@withContext null
-            val newId = if (track.isExported) "exp_${targetFile.name}" else track.id
+            val newUri = Uri.fromFile(targetFile)
             track.copy(
-                id = newId,
+                id = if (track.isExported) "exp_${targetFile.name}" else stableUriId(newUri),
                 title = targetFile.nameWithoutExtension,
-                uri = Uri.fromFile(targetFile).toString(),
+                uri = newUri.toString(),
                 dateAddedSec = targetFile.lastModified() / 1000L
             )
         }
@@ -596,17 +589,12 @@ class MediaLibraryScanner(private val context: Context) {
     private fun stableUriId(uri: Uri): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(uri.toString().toByteArray(Charsets.UTF_8))
-        val hex = buildString(16) {
-            for (i in 0 until 8) {
-                val b = digest[i].toInt() and 0xFF
-                append(HEX_CHARS[b ushr 4])
-                append(HEX_CHARS[b and 0x0F])
-            }
+        val hex = StringBuilder(24)
+        for (i in 0 until 12) {
+            val b = digest[i].toInt() and 0xFF
+            hex.append("0123456789abcdef"[b ushr 4])
+            hex.append("0123456789abcdef"[b and 0x0F])
         }
         return "uri_$hex"
-    }
-
-    companion object {
-        private const val HEX_CHARS = "0123456789abcdef"
     }
 }

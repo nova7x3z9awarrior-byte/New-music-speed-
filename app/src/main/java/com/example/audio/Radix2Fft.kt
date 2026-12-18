@@ -166,10 +166,21 @@ internal class Radix2Fft(val size: Int) {
             }
         }
 
+        // Stage 1 fast pass (half = 1, pure +/- butterfly, twiddle = 1 + 0j)
+        var i0 = 0
+        while (i0 < n) {
+            val j0 = i0 + 1
+            val r1 = re[i0]; val im1 = im[i0]
+            val r2 = re[j0]; val im2 = im[j0]
+            re[i0] = r1 + r2; im[i0] = im1 + im2
+            re[j0] = r1 - r2; im[j0] = im1 - im2
+            i0 += 2
+        }
+
         val cTab = cosTable
         val sTab = sinTable
-        var half = 1
-        var twiddleStep = halfSize
+        var half = 2
+        var twiddleStep = halfSize ushr 1
         val sinSign = if (inverse) 1f else -1f
 
         while (half < n) {
@@ -177,9 +188,10 @@ internal class Radix2Fft(val size: Int) {
             var i = 0
             while (i < n) {
                 var twIdx = 0
-                for (j in 0 until half) {
-                    val idx1 = i + j
-                    val idx2 = idx1 + half
+                var idx1 = i
+                var idx2 = i + half
+                val end = i + half
+                while (idx1 < end) {
                     val wr = cTab[twIdx]
                     val wi = sinSign * sTab[twIdx]
 
@@ -195,6 +207,8 @@ internal class Radix2Fft(val size: Int) {
                     re[idx1] = r1 + tr
                     im[idx1] = i1 + ti
 
+                    idx1++
+                    idx2++
                     twIdx += twiddleStep
                 }
                 i += len

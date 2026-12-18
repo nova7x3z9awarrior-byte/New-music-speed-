@@ -10,23 +10,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,26 +35,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BackdropColor
 import com.example.ui.theme.DragHandleColor
-import com.example.ui.theme.InterFont
-import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.SurfaceSheet
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 import kotlin.math.min
 
@@ -270,41 +255,5 @@ internal fun BottomSheetContainer(
             Spacer(modifier = Modifier.height(14.dp))
             content()
         }
-    }
-}
-
-@Composable
-internal fun SheetActionRow(
-    label: String,
-    icon: ImageVector,
-    accent: Boolean = false,
-    testTagName: String? = null,
-    onClick: () -> Unit
-) {
-    val accentColors = LocalAppAccent.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
-            .premiumClickable(pressScale = 0.97f, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (accent) accentColors.primary else TextSecondary,
-            modifier = Modifier.size(19.dp)
-        )
-        Text(
-            text = label,
-            fontFamily = InterFont,
-            fontWeight = if (accent) FontWeight.Bold else FontWeight.Medium,
-            fontSize = 14.sp,
-            color = if (accent) accentColors.primary else TextPrimary
-        )
     }
 }

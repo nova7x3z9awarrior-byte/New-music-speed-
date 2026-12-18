@@ -25,7 +25,7 @@ import kotlin.math.sin
  *   on 4 FDN channels to eliminate modal flutter on sustained vocals and synths.
  * - Fix for rapid preset switching: pre-delay crossfade updates cleanly even mid-transition.
  * - Unity-calibrated gain staging so high wet mixes & deep bass never duck or pump the dry signal.
- * - Zero-CPU bypass when disabled + 155 Hz wet HPF + 7.8 kHz warmth LPF in full 32-bit float headroom.
+ * - Zero-CPU bit-exact bypass when disabled + 155 Hz wet HPF + 7.8 kHz warmth LPF + TPDF dither.
  */
 @OptIn(UnstableApi::class)
 class FreeverbAudioProcessor : BaseAudioProcessor() {
@@ -47,11 +47,8 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
     private var sampleRate = 44100
     private var channels = 2
-    private var inputIsFloat = false
-    private var inBytesPerFrame = 4
-    private var outBytesPerFrame = 8
-
-    private var nativeHandle: Long = 0L
+    private var isFloatEncoding = false
+    private var bytesPerFrame = 4
 
     private var currentWet = 0f
     private var currentDry = 1f
@@ -69,11 +66,11 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     private var crossfadePreDelayFrom = 308
     private var crossfadeRemaining = 0
 
-    // Dual incommensurate LFO phases to smooth FDN modal resonances
-    private var lfoPhaseA = 0.0
-    private var lfoPhaseB = 1.7
-    private var lfoIncA = 0.00006
-    private var lfoIncB = 0.00010
+    // Dual incommensurate LFO phases (indexed into LFO_TABLE_SIZE) to smooth FDN modal resonances
+    private var lfoPhaseA = 0f
+    private var lfoPhaseB = LFO_TABLE_SIZE * 0.27f
+    private var lfoIncA = 0.01f
+    private var lfoIncB = 0.016f
 
     // 155 Hz wet input high-pass filter state
     private var hpCoeff = 0.978f
@@ -94,6 +91,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
     private var scratchShorts = ShortArray(0)
     private var scratchFloats = FloatArray(0)
+    private var ditherSeed: Int = 0x3C6E_F35F
 
     fun setReverb(enabled: Boolean, preset: ReverbPreset) {
         setReverb(
@@ -130,20 +128,6 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         activePreDelaySamples = preDelayForPreset(p)
         crossfadePreDelayFrom = activePreDelaySamples
         crossfadeRemaining = 0
-        val h = nativeHandle
-        if (h != 0L) {
-            NativeDspEffects.nativeReverbSetParams(
-                handle = h,
-                enabled = reverbEnabled,
-                presetId = presetIdFor(p),
-                wetMix = customWetMix,
-                dryMix = customDryMix,
-                roomSize = customRoomSize,
-                damping = p.damping,
-                width = p.width
-            )
-            NativeDspEffects.nativeReverbSnap(h)
-        }
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -162,58 +146,50 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
         sampleRate = inputAudioFormat.sampleRate
         channels = inputAudioFormat.channelCount
-        inputIsFloat = encoding == C.ENCODING_PCM_FLOAT
-        inBytesPerFrame = channels * if (inputIsFloat) 4 else 2
-        outBytesPerFrame = channels * 4
-
-        destroyNative()
-        if (NativeDspEffects.isAvailable && sampleRate in 8000..192000 && channels in 1..8) {
-            nativeHandle = NativeDspEffects.nativeReverbCreate(sampleRate, channels)
-        }
+        isFloatEncoding = encoding == C.ENCODING_PCM_FLOAT
+        bytesPerFrame = channels * if (isFloatEncoding) 4 else 2
 
         val scale = sampleRate / 44100.0
         val maxPreDelaySamples = (sampleRate * 0.050f).roundToInt().coerceAtLeast(112)
+        preDelayL = FloatArray(maxPreDelaySamples)
+        preDelayR = FloatArray(maxPreDelaySamples)
         preDelayLen = maxPreDelaySamples
 
         hpCoeff = exp(-2.0 * PI * 155.0 / sampleRate).toFloat().coerceIn(0.80f, 0.995f)
         wetWarmCoeff = exp(-2.0 * PI * 7800.0 / sampleRate).toFloat().coerceIn(0.05f, 0.92f)
-        lfoIncA = (2.0 * PI * 0.43) / sampleRate.toDouble()
-        lfoIncB = (2.0 * PI * 0.71) / sampleRate.toDouble()
+        lfoIncA = ((0.43 * LFO_TABLE_SIZE) / sampleRate.toDouble()).toFloat()
+        lfoIncB = ((0.71 * LFO_TABLE_SIZE) / sampleRate.toDouble()).toFloat()
 
-        if (nativeHandle == 0L) {
-            preDelayL = FloatArray(maxPreDelaySamples)
-            preDelayR = FloatArray(maxPreDelaySamples)
-            for (i in FDN_PRIME_TUNINGS.indices) {
-                val len = (FDN_PRIME_TUNINGS[i] * scale).roundToInt().coerceAtLeast(32)
-                fdnLines[i] = FloatArray(len)
-            }
-        } else {
-            preDelayL = FloatArray(0)
-            preDelayR = FloatArray(0)
-            for (i in FDN_PRIME_TUNINGS.indices) {
-                fdnLines[i] = FloatArray(0)
-            }
+        for (i in FDN_PRIME_TUNINGS.indices) {
+            val len = (FDN_PRIME_TUNINGS[i] * scale).roundToInt().coerceAtLeast(32)
+            fdnLines[i] = FloatArray(len)
         }
 
         val initialSamples = 8192 * channels
-        scratchFloats = FloatArray(initialSamples)
-        scratchShorts = if (inputIsFloat) ShortArray(0) else ShortArray(initialSamples)
+        if (isFloatEncoding) {
+            scratchFloats = FloatArray(initialSamples)
+            scratchShorts = ShortArray(0)
+        } else {
+            scratchShorts = ShortArray(initialSamples)
+            scratchFloats = FloatArray(0)
+        }
 
         clearDelayLines()
         snapTargetsImmediate()
-        return AudioProcessor.AudioFormat(sampleRate, channels, C.ENCODING_PCM_FLOAT)
+        return inputAudioFormat
+    }
+
+    override fun isActive(): Boolean {
+        return inputAudioFormat != AudioProcessor.AudioFormat.NOT_SET
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
 
-        val frames = remaining / inBytesPerFrame
+        val frames = remaining / bytesPerFrame
         if (frames <= 0) return
-        val usableInBytes = frames * inBytesPerFrame
-        val chCount = channels
-        val totalSamples = frames * chCount
-        val outBytes = frames * outBytesPerFrame
+        val usableBytes = frames * bytesPerFrame
 
         val enabled = reverbEnabled
         val p = preset
@@ -224,38 +200,28 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             if (hasDirtyLines) {
                 clearDelayLines()
             }
-            val outBuffer = replaceOutputBuffer(outBytes)
-            if (inputIsFloat) {
-                val oldLimit = inputBuffer.limit()
-                inputBuffer.limit(inputBuffer.position() + usableInBytes)
-                outBuffer.put(inputBuffer)
-                inputBuffer.limit(oldLimit)
-                outBuffer.flip()
-            } else {
-                ensureShortScratch(totalSamples)
-                ensureFloatScratch(totalSamples)
-                inputBuffer.asShortBuffer().get(scratchShorts, 0, totalSamples)
-                inputBuffer.position(inputBuffer.position() + usableInBytes)
-                val invShort = 1f / 32768f
-                for (i in 0 until totalSamples) scratchFloats[i] = scratchShorts[i] * invShort
-                outBuffer.asFloatBuffer().put(scratchFloats, 0, totalSamples)
-                outBuffer.position(0)
-                outBuffer.limit(outBytes)
-            }
+            val outBuffer = replaceOutputBuffer(usableBytes)
+            val oldLimit = inputBuffer.limit()
+            inputBuffer.limit(inputBuffer.position() + usableBytes)
+            outBuffer.put(inputBuffer)
+            inputBuffer.limit(oldLimit)
+            outBuffer.flip()
             return
         }
 
         hasDirtyLines = true
-        ensureFloatScratch(totalSamples)
-        if (inputIsFloat) {
+        val chCount = channels
+        val totalSamples = frames * chCount
+        val invShort = 1f / 32768f
+
+        if (isFloatEncoding) {
+            ensureFloatScratch(totalSamples)
             inputBuffer.asFloatBuffer().get(scratchFloats, 0, totalSamples)
-            inputBuffer.position(inputBuffer.position() + usableInBytes)
+            inputBuffer.position(inputBuffer.position() + usableBytes)
         } else {
             ensureShortScratch(totalSamples)
             inputBuffer.asShortBuffer().get(scratchShorts, 0, totalSamples)
-            inputBuffer.position(inputBuffer.position() + usableInBytes)
-            val invShort = 1f / 32768f
-            for (i in 0 until totalSamples) scratchFloats[i] = scratchShorts[i] * invShort
+            inputBuffer.position(inputBuffer.position() + usableBytes)
         }
 
         val targetWet = if (enabled) customWetMix * WET_SCALE else 0f
@@ -270,40 +236,27 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             crossfadeRemaining = 512
         }
 
-        val outBuffer = replaceOutputBuffer(outBytes)
-        val h = nativeHandle
-        if (h != 0L) {
-            NativeDspEffects.nativeReverbSetParams(
-                handle = h,
-                enabled = enabled,
-                presetId = presetIdFor(p),
-                wetMix = customWetMix,
-                dryMix = customDryMix,
-                roomSize = customRoomSize,
-                damping = p.damping,
-                width = p.width
-            )
-            NativeDspEffects.nativeReverbProcess(h, scratchFloats, frames, isTailDrain = false)
-            val decay = Math.pow(0.996, frames.toDouble()).toFloat()
-            currentWet = targetWet + (currentWet - targetWet) * decay
-            currentDry = targetDry + (currentDry - targetDry) * decay
-        } else {
-            processScratchFrames(
-                frames = frames,
-                chCount = chCount,
-                targetWet = targetWet,
-                targetDry = targetDry,
-                targetFeedback = targetFeedback,
-                targetDamp1 = targetDamp1,
-                targetWidth = targetWidth,
-                preDelaySamples = activePreDelaySamples,
-                isTailDrain = false
-            )
-        }
+        val outBuffer = replaceOutputBuffer(usableBytes)
+        processScratchFrames(
+            frames = frames,
+            chCount = chCount,
+            invShort = invShort,
+            targetWet = targetWet,
+            targetDry = targetDry,
+            targetFeedback = targetFeedback,
+            targetDamp1 = targetDamp1,
+            targetWidth = targetWidth,
+            preDelaySamples = activePreDelaySamples,
+            isTailDrain = false
+        )
 
-        outBuffer.asFloatBuffer().put(scratchFloats, 0, totalSamples)
+        if (isFloatEncoding) {
+            outBuffer.asFloatBuffer().put(scratchFloats, 0, totalSamples)
+        } else {
+            outBuffer.asShortBuffer().put(scratchShorts, 0, totalSamples)
+        }
         outBuffer.position(0)
-        outBuffer.limit(outBytes)
+        outBuffer.limit(usableBytes)
     }
 
     override fun onQueueEndOfStream() {
@@ -311,47 +264,41 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         val chCount = channels
         val tailFrames = min(sampleRate, (sampleRate * 0.65f).roundToInt()).coerceAtLeast(256)
         val totalSamples = tailFrames * chCount
-        val outBytes = tailFrames * outBytesPerFrame
+        val usableBytes = tailFrames * bytesPerFrame
 
-        ensureFloatScratch(totalSamples)
-        scratchFloats.fill(0f, 0, totalSamples)
+        if (isFloatEncoding) {
+            ensureFloatScratch(totalSamples)
+            scratchFloats.fill(0f, 0, totalSamples)
+        } else {
+            ensureShortScratch(totalSamples)
+            scratchShorts.fill(0, 0, totalSamples)
+        }
 
         val p = preset
         val targetFeedback = 0.56f + customRoomSize * 0.37f
         val targetDamp1 = p.damping * 0.52f
 
-        val outBuffer = replaceOutputBuffer(outBytes)
-        val h = nativeHandle
-        if (h != 0L) {
-            NativeDspEffects.nativeReverbSetParams(
-                handle = h,
-                enabled = false,
-                presetId = presetIdFor(p),
-                wetMix = 0f,
-                dryMix = 0f,
-                roomSize = customRoomSize,
-                damping = p.damping,
-                width = p.width
-            )
-            NativeDspEffects.nativeReverbProcess(h, scratchFloats, tailFrames, isTailDrain = true)
-            NativeDspEffects.nativeReverbReset(h)
-        } else {
-            processScratchFrames(
-                frames = tailFrames,
-                chCount = chCount,
-                targetWet = 0f,
-                targetDry = 0f,
-                targetFeedback = targetFeedback,
-                targetDamp1 = targetDamp1,
-                targetWidth = p.width,
-                preDelaySamples = activePreDelaySamples,
-                isTailDrain = true
-            )
-        }
+        val outBuffer = replaceOutputBuffer(usableBytes)
+        processScratchFrames(
+            frames = tailFrames,
+            chCount = chCount,
+            invShort = 1f / 32768f,
+            targetWet = 0f,
+            targetDry = 0f,
+            targetFeedback = targetFeedback,
+            targetDamp1 = targetDamp1,
+            targetWidth = p.width,
+            preDelaySamples = activePreDelaySamples,
+            isTailDrain = true
+        )
 
-        outBuffer.asFloatBuffer().put(scratchFloats, 0, totalSamples)
+        if (isFloatEncoding) {
+            outBuffer.asFloatBuffer().put(scratchFloats, 0, totalSamples)
+        } else {
+            outBuffer.asShortBuffer().put(scratchShorts, 0, totalSamples)
+        }
         outBuffer.position(0)
-        outBuffer.limit(outBytes)
+        outBuffer.limit(usableBytes)
         clearDelayLines()
     }
 
@@ -368,6 +315,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     private fun processScratchFrames(
         frames: Int,
         chCount: Int,
+        invShort: Float,
         targetWet: Float,
         targetDry: Float,
         targetFeedback: Float,
@@ -418,6 +366,9 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         val fadeStart = (frames * 0.65f).toInt()
         val fadeSpan = max(1, frames - fadeStart)
         val floats = scratchFloats
+        val shorts = scratchShorts
+        val useFloat = isFloatEncoding
+        var seed = ditherSeed
         var lfoA = lfoPhaseA
         var lfoB = lfoPhaseB
         val stepA = lfoIncA
@@ -442,12 +393,17 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                 dryL = 0f
                 dryR = 0f
             } else if (chCount == 1) {
-                val m = floats[f]
+                val m = if (useFloat) floats[f] else shorts[f] * invShort
                 dryL = m
                 dryR = m
             } else {
-                dryL = floats[sIdx]
-                dryR = floats[sIdx + 1]
+                if (useFloat) {
+                    dryL = floats[sIdx]
+                    dryR = floats[sIdx + 1]
+                } else {
+                    dryL = shorts[sIdx] * invShort
+                    dryR = shorts[sIdx + 1] * invShort
+                }
             }
 
             // Pre-delay + early reflection tap with smooth crossfade on preset switch
@@ -480,11 +436,13 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             hpInR = erR
             hpOutR = hpRight
 
-            // Dual LFO read modulation for zero metallic ringing
-            lfoA += stepA; if (lfoA > TWO_PI) lfoA -= TWO_PI
-            lfoB += stepB; if (lfoB > TWO_PI) lfoB -= TWO_PI
-            val modA = ((sin(lfoA) + 1.0) * 1.15).toFloat()
-            val modB = ((sin(lfoB) + 1.0) * 1.15).toFloat()
+            // Dual LFO read modulation via precomputed LUT for zero metallic ringing & low CPU
+            lfoA += stepA; if (lfoA >= LFO_TABLE_SIZE_F) lfoA -= LFO_TABLE_SIZE_F
+            lfoB += stepB; if (lfoB >= LFO_TABLE_SIZE_F) lfoB -= LFO_TABLE_SIZE_F
+            val idxA = lfoA.toInt()
+            val idxB = lfoB.toInt()
+            val modA = LFO_MOD_TABLE[idxA] + (lfoA - idxA) * (LFO_MOD_TABLE[idxA + 1] - LFO_MOD_TABLE[idxA])
+            val modB = LFO_MOD_TABLE[idxB] + (lfoB - idxB) * (LFO_MOD_TABLE[idxB + 1] - LFO_MOD_TABLE[idxB])
             val modIntA = modA.toInt(); val fracA = modA - modIntA
             val modIntB = modB.toInt(); val fracB = modB - modIntB
 
@@ -560,19 +518,38 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
             if (chCount == 1) {
                 val monoWet = (warmL + warmR) * 0.5f
-                val outSample = (dryL * dry + monoWet * wet) * tailGain
-                floats[f] = if (outSample.isFinite()) outSample else 0f
+                val outSample = softProtect((dryL * dry + monoWet * wet) * tailGain)
+                if (useFloat) {
+                    floats[f] = outSample
+                } else {
+                    seed = seed xor (seed shl 13)
+                    seed = seed xor (seed ushr 17)
+                    seed = seed xor (seed shl 5)
+                    val tpdf = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
+                    shorts[f] = (outSample * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
+                }
             } else {
-                val rawL = (dryL * dry + (warmL * wet1 + warmR * wet2) * wet) * tailGain
-                val rawR = (dryR * dry + (warmR * wet1 + warmL * wet2) * wet) * tailGain
-                val finalL = if (rawL.isFinite()) rawL else 0f
-                val finalR = if (rawR.isFinite()) rawR else 0f
+                val finalL = softProtect((dryL * dry + (warmL * wet1 + warmR * wet2) * wet) * tailGain)
+                val finalR = softProtect((dryR * dry + (warmR * wet1 + warmL * wet2) * wet) * tailGain)
 
-                floats[sIdx] = finalL
-                floats[sIdx + 1] = finalR
-                if (chCount > 2) {
-                    val center = (finalL + finalR) * 0.5f
-                    for (extra in 2 until chCount) floats[sIdx + extra] = center
+                if (useFloat) {
+                    floats[sIdx] = finalL
+                    floats[sIdx + 1] = finalR
+                    if (chCount > 2) {
+                        val center = (finalL + finalR) * 0.5f
+                        for (extra in 2 until chCount) floats[sIdx + extra] = center
+                    }
+                } else {
+                    seed = seed xor (seed shl 13)
+                    seed = seed xor (seed ushr 17)
+                    seed = seed xor (seed shl 5)
+                    val tpdf = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
+                    shorts[sIdx] = (finalL * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
+                    shorts[sIdx + 1] = (finalR * 32767f - tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
+                    if (chCount > 2) {
+                        val centerS = (((finalL + finalR) * 0.5f) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+                        for (extra in 2 until chCount) shorts[sIdx + extra] = centerS
+                    }
                 }
                 sIdx += chCount
             }
@@ -594,6 +571,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         hpPrevOutR = hpOutR
         wetWarmStateL = warmL
         wetWarmStateR = warmR
+        ditherSeed = seed
         currentWet = wet
         currentDry = dry
         currentFeedback = fb
@@ -603,16 +581,11 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
-        val h = nativeHandle
-        if (h != 0L) {
-            NativeDspEffects.nativeReverbReset(h)
-        }
         clearDelayLines()
         snapTargetsImmediate()
     }
 
     override fun onReset() {
-        destroyNative()
         for (i in fdnLines.indices) {
             fdnLines[i] = FloatArray(0)
         }
@@ -621,21 +594,6 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         scratchShorts = ShortArray(0)
         scratchFloats = FloatArray(0)
         clearDelayLines()
-    }
-
-    private fun destroyNative() {
-        val h = nativeHandle
-        if (h != 0L) {
-            nativeHandle = 0L
-            NativeDspEffects.nativeReverbDestroy(h)
-        }
-    }
-
-    private fun presetIdFor(p: ReverbPreset): Int = when (p) {
-        ReverbPreset.ROOM -> 0
-        ReverbPreset.PLATE -> 1
-        ReverbPreset.HALL -> 2
-        ReverbPreset.CATHEDRAL -> 3
     }
 
     private fun clearDelayLines() {
@@ -657,6 +615,14 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         hasDirtyLines = false
     }
 
+    private fun softProtect(x: Float): Float {
+        if (abs(x) <= 0.96f) return x
+        return when {
+            x > 0.96f -> 0.96f + 0.04f * ((x - 0.96f) / (1f + abs(x - 0.96f)))
+            else -> -0.96f - 0.04f * ((-x - 0.96f) / (1f + abs(-x - 0.96f)))
+        }.coerceIn(-1f, 1f)
+    }
+
     private fun ensureShortScratch(requiredSamples: Int) {
         if (requiredSamples <= scratchShorts.size) return
         scratchShorts = ShortArray(max(requiredSamples, scratchShorts.size * 2))
@@ -668,10 +634,14 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     }
 
     companion object {
-        private const val TWO_PI = 2.0 * PI
+        private const val LFO_TABLE_SIZE = 1024
+        private const val LFO_TABLE_SIZE_F = 1024f
         private const val HADAMARD_NORM = 0.35355338f // 1 / sqrt(8)
         private const val DENORMAL_GUARD = 1e-18f
         private const val WET_SCALE = 0.92f
         private val FDN_PRIME_TUNINGS = intArrayOf(613, 739, 887, 1061, 1277, 1493, 1741, 2017)
+        private val LFO_MOD_TABLE = FloatArray(LFO_TABLE_SIZE + 1) { i ->
+            ((sin(2.0 * PI * (i and (LFO_TABLE_SIZE - 1)) / LFO_TABLE_SIZE.toDouble()) + 1.0) * 1.15).toFloat()
+        }
     }
 }

@@ -39,7 +39,6 @@ data class TrackDspPreset(
     val reverbDryMix: Float = ReverbPreset.ROOM.dryMix,
     val reverbRoomSize: Float = ReverbPreset.ROOM.roomSize,
     val preserveFormants: Boolean = true,
-    val formantShiftSemitones: Float = 0f,
     val equalizer: EqualizerSettings = EqualizerSettings()
 )
 
@@ -49,28 +48,10 @@ data class PlaybackProgress(
     val durationMs: Long = 0L
 )
 
-enum class ExportFormat(
-    val label: String,
-    val extension: String,
-    val mimeType: String,
-    val bitsPerSample: Int = 16
-) {
-    M4A_AAC("M4A 320k", "m4a", "audio/mp4", 16),
-    FLAC_24("FLAC 24-bit", "flac", "audio/flac", 24),
-    WAV_PCM_24("WAV 24-bit", "wav", "audio/wav", 24),
-    WAV_PCM("WAV 16-bit", "wav", "audio/wav", 16);
-
-    val isWav: Boolean
-        get() = this == WAV_PCM || this == WAV_PCM_24
-
-    val isFlac: Boolean
-        get() = this == FLAC_24
-}
-
-enum class ExportNormalizationMode(val label: String) {
-    OFF("Off"),
-    TRUE_PEAK_MINUS_1("Peak -1 dB"),
-    LUFS_MINUS_14("-14 LUFS")
+enum class ExportFormat(val label: String, val extension: String, val mimeType: String) {
+    M4A_AAC("M4A (AAC Audio)", "m4a", "audio/mp4"),
+    WAV_PCM("WAV (Lossless PCM)", "wav", "audio/wav"),
+    FLAC_LOSSLESS("FLAC (Lossless)", "flac", "audio/flac")
 }
 
 enum class RepeatModeState {
@@ -146,7 +127,6 @@ data class AppPreferences(
     val accentTheme: AppAccentTheme = AppAccentTheme.SOLID_ORANGE,
     val globalTempoPercent: Float = 100f,
     val globalPitchSemitones: Float = 0f,
-    val globalFormantShiftSemitones: Float = 0f,
     val globalReverbEnabled: Boolean = false,
     val globalReverbPreset: ReverbPreset = ReverbPreset.ROOM,
     val globalReverbWetMix: Float = ReverbPreset.ROOM.wetMix,

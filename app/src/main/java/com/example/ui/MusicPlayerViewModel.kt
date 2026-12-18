@@ -34,7 +34,6 @@ import com.example.data.AppSettingsRepository
 import com.example.data.AudioTrackItem
 import com.example.data.DeleteFileResult
 import com.example.data.ExportFormat
-import com.example.data.ExportNormalizationMode
 import com.example.data.LibraryTab
 import com.example.data.MediaLibraryScanner
 import com.example.data.PlaybackProgress
@@ -112,7 +111,6 @@ data class MusicPlayerUiState(
     val reverbRoomSize: Float = ReverbPreset.ROOM.roomSize,
     val equalizer: EqualizerSettings = EqualizerSettings(),
     val preserveFormants: Boolean = true,
-    val formantShiftSemitones: Float = 0f,
     val activeQuickPreset: QuickEffectPreset? = QuickEffectPreset.DEFAULT,
     val repeatMode: RepeatModeState = RepeatModeState.ALL,
     val shuffleEnabled: Boolean = false,
@@ -160,10 +158,6 @@ data class MusicPlayerUiState(
 
 class MusicPlayerViewModel(application: Application) : AndroidViewModel(application) {
 
-    companion object {
-        private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    }
-
     private val repo = AppSettingsRepository.getInstance(application)
     private val scanner = MediaLibraryScanner(application)
     private val audioExporter = AudioExporter(application)
@@ -203,6 +197,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var rebuildJob: Job? = null
     private var mediaObserverDebounceJob: Job? = null
     private var mediaStoreObserver: ContentObserver? = null
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var pendingSeekPositionMs: Long = 0L
     private var pendingSeekTimestampMs: Long = 0L
@@ -331,7 +326,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             DspEngineController.hasInitializedFromPrefs = true
             DspEngineController.updateQualityMode(initial.dspQualityMode)
             DspEngineController.updatePreserveFormants(initial.preserveFormants)
-            DspEngineController.updateFormantShiftSemitones(initial.globalFormantShiftSemitones)
             DspEngineController.updateTempoAndPitch(initial.globalTempoPercent, initial.globalPitchSemitones)
             DspEngineController.updateReverb(
                 enabled = initial.globalReverbEnabled,
@@ -356,7 +350,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbRoomSize = initial.globalReverbRoomSize,
                     equalizer = initial.equalizer,
                     preserveFormants = initial.preserveFormants,
-                    formantShiftSemitones = initial.globalFormantShiftSemitones,
                     activeQuickPreset = resolveMatchingQuickPreset(
                         tempo = initial.globalTempoPercent,
                         pitch = initial.globalPitchSemitones,
@@ -364,8 +357,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                         reverbPreset = initial.globalReverbPreset,
                         wetMix = initial.globalReverbWetMix,
                         dryMix = initial.globalReverbDryMix,
-                        roomSize = initial.globalReverbRoomSize,
-                        formantShift = initial.globalFormantShiftSemitones
+                        roomSize = initial.globalReverbRoomSize
                     ),
                     repeatMode = initial.lastRepeatMode,
                     shuffleEnabled = initial.lastShuffleEnabled,
@@ -437,10 +429,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         reverbPreset: ReverbPreset,
         wetMix: Float,
         dryMix: Float,
-        roomSize: Float,
-        formantShift: Float = 0f
+        roomSize: Float
     ): QuickEffectPreset? {
-        if (abs(formantShift) >= 0.05f) return null
         return QuickEffectPreset.entries.firstOrNull { p ->
             abs(tempo - p.tempoPercent) < 0.5f &&
                 abs(pitch - p.pitchSemitones) < 0.05f &&
@@ -531,7 +521,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                                         folderName = "Music",
                                         uri = uriStr,
                                         durationMs = 0L,
-                                        albumArtUri = meta.artworkUri?.toString()
+                                        albumArtUri = null
                                     )
                                 )
                             }
@@ -562,7 +552,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                             reverbRoomSize = DspEngineController.currentReverbRoomSize,
                             equalizer = DspEngineController.currentEqualizerSettings,
                             preserveFormants = DspEngineController.currentPreserveFormants,
-                            formantShiftSemitones = DspEngineController.currentFormantShiftSemitones,
                             activeQuickPreset = resolveMatchingQuickPreset(
                                 tempo = DspEngineController.currentTempoPercent,
                                 pitch = DspEngineController.currentPitchSemitones,
@@ -570,8 +559,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                                 reverbPreset = DspEngineController.currentReverbPreset,
                                 wetMix = DspEngineController.currentReverbWetMix,
                                 dryMix = DspEngineController.currentReverbDryMix,
-                                roomSize = DspEngineController.currentReverbRoomSize,
-                                formantShift = DspEngineController.currentFormantShiftSemitones
+                                roomSize = DspEngineController.currentReverbRoomSize
                             )
                         )
                     }
@@ -932,7 +920,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 return@launch
             }
             if (track.isExported) {
-                exportedTracksCache = exportedTracksCache.map { if (it.id == track.id || it.uri == track.uri) renamed else it }
+                exportedTracksCache = exportedTracksCache.map { if (it.id == track.id) renamed else it }
             }
             if (track.uri.startsWith("content://") && _uiState.value.hasAudioPermission) {
                 deviceTracksCache = deviceTracksCache.map { if (it.id == track.id) renamed else it }
@@ -1345,7 +1333,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         setLinkTempoAndPitch(!_uiState.value.linkTempoAndPitch)
     }
 
-    fun setTempoPercent(tempo: Float, immediateSync: Boolean = false) {
+    fun setTempoPercent(tempo: Float) {
         val clamped = tempo.coerceIn(25f, 200f).roundToInt().toFloat()
         val linked = _uiState.value.linkTempoAndPitch
         val newPitch = if (linked) {
@@ -1367,8 +1355,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = it.reverbPreset,
                     wetMix = it.reverbWetMix,
                     dryMix = it.reverbDryMix,
-                    roomSize = it.reverbRoomSize,
-                    formantShift = it.formantShiftSemitones
+                    roomSize = it.reverbRoomSize
                 )
             )
         }
@@ -1377,15 +1364,15 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun stepTempo(delta: Float) {
-        setTempoPercent(_uiState.value.tempoPercent + delta, immediateSync = true)
+        setTempoPercent(_uiState.value.tempoPercent + delta)
     }
 
     fun resetTempo() {
-        setTempoPercent(100f, immediateSync = true)
+        setTempoPercent(100f)
         showToast("Tempo reset to 100%")
     }
 
-    fun setPitchSemitones(semitones: Float, immediateSync: Boolean = false) {
+    fun setPitchSemitones(semitones: Float) {
         val roundedPitch = ((semitones.coerceIn(-12f, 12f) * 100f).roundToInt()) / 100f
         val linked = _uiState.value.linkTempoAndPitch
         val newTempo = if (linked) {
@@ -1405,8 +1392,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = it.reverbPreset,
                     wetMix = it.reverbWetMix,
                     dryMix = it.reverbDryMix,
-                    roomSize = it.reverbRoomSize,
-                    formantShift = it.formantShiftSemitones
+                    roomSize = it.reverbRoomSize
                 )
             )
         }
@@ -1434,8 +1420,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = it.reverbPreset,
                     wetMix = it.reverbWetMix,
                     dryMix = it.reverbDryMix,
-                    roomSize = it.reverbRoomSize,
-                    formantShift = it.formantShiftSemitones
+                    roomSize = it.reverbRoomSize
                 )
             )
         }
@@ -1444,56 +1429,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun resetPitch() {
-        setPitchSemitones(0f, immediateSync = true)
+        setPitchSemitones(0f)
         showToast("Pitch reset to 0.00")
-    }
-
-    fun setFormantShiftSemitones(semitones: Float) {
-        val clamped = (((semitones * 100f).roundToInt() / 100f)).coerceIn(-12f, 12f)
-        _uiState.update {
-            it.copy(
-                formantShiftSemitones = clamped,
-                activeQuickPreset = resolveMatchingQuickPreset(
-                    tempo = it.tempoPercent,
-                    pitch = it.pitchSemitones,
-                    reverbEnabled = it.reverbEnabled,
-                    reverbPreset = it.reverbPreset,
-                    wetMix = it.reverbWetMix,
-                    dryMix = it.reverbDryMix,
-                    roomSize = it.reverbRoomSize,
-                    formantShift = clamped
-                )
-            )
-        }
-        DspEngineController.updateFormantShiftSemitones(clamped)
-        schedulePersistDsp()
-    }
-
-    fun stepFormant(sign: Int) {
-        val next = (((_uiState.value.formantShiftSemitones + 0.5f * sign) * 100f).roundToInt() / 100f)
-            .coerceIn(-12f, 12f)
-        _uiState.update {
-            it.copy(
-                formantShiftSemitones = next,
-                activeQuickPreset = resolveMatchingQuickPreset(
-                    tempo = it.tempoPercent,
-                    pitch = it.pitchSemitones,
-                    reverbEnabled = it.reverbEnabled,
-                    reverbPreset = it.reverbPreset,
-                    wetMix = it.reverbWetMix,
-                    dryMix = it.reverbDryMix,
-                    roomSize = it.reverbRoomSize,
-                    formantShift = next
-                )
-            )
-        }
-        DspEngineController.updateFormantShiftSemitones(next)
-        schedulePersistDsp()
-    }
-
-    fun resetFormant() {
-        setFormantShiftSemitones(0f)
-        showToast("Formant reset to 0.00")
     }
 
     fun toggleReverb() {
@@ -1509,8 +1446,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = it.reverbPreset,
                     wetMix = it.reverbWetMix,
                     dryMix = it.reverbDryMix,
-                    roomSize = it.reverbRoomSize,
-                    formantShift = it.formantShiftSemitones
+                    roomSize = it.reverbRoomSize
                 )
             )
         }
@@ -1540,8 +1476,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = preset,
                     wetMix = preset.wetMix,
                     dryMix = preset.dryMix,
-                    roomSize = preset.roomSize,
-                    formantShift = it.formantShiftSemitones
+                    roomSize = preset.roomSize
                 )
             )
         }
@@ -1569,8 +1504,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = it.reverbPreset,
                     wetMix = clamped,
                     dryMix = it.reverbDryMix,
-                    roomSize = it.reverbRoomSize,
-                    formantShift = it.formantShiftSemitones
+                    roomSize = it.reverbRoomSize
                 )
             )
         }
@@ -1597,8 +1531,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = it.reverbPreset,
                     wetMix = it.reverbWetMix,
                     dryMix = clamped,
-                    roomSize = it.reverbRoomSize,
-                    formantShift = it.formantShiftSemitones
+                    roomSize = it.reverbRoomSize
                 )
             )
         }
@@ -1625,8 +1558,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = it.reverbPreset,
                     wetMix = it.reverbWetMix,
                     dryMix = it.reverbDryMix,
-                    roomSize = clamped,
-                    formantShift = it.formantShiftSemitones
+                    roomSize = clamped
                 )
             )
         }
@@ -1656,8 +1588,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = def,
                     wetMix = def.wetMix,
                     dryMix = def.dryMix,
-                    roomSize = def.roomSize,
-                    formantShift = it.formantShiftSemitones
+                    roomSize = def.roomSize
                 )
             )
         }
@@ -1681,7 +1612,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 reverbWetMix = preset.reverbWetMix,
                 reverbDryMix = preset.reverbDryMix,
                 reverbRoomSize = preset.reverbRoomSize,
-                formantShiftSemitones = 0f,
                 activeQuickPreset = preset
             )
         }
@@ -1723,7 +1653,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             it.copy(
                 tempoPercent = 100f,
                 pitchSemitones = 0f,
-                formantShiftSemitones = 0f,
                 reverbEnabled = false,
                 reverbPreset = def,
                 reverbWetMix = def.wetMix,
@@ -1741,7 +1670,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private fun applyDspToPlayer() {
         val s = _uiState.value
         DspEngineController.updatePreserveFormants(s.preserveFormants)
-        DspEngineController.updateFormantShiftSemitones(s.formantShiftSemitones)
         DspEngineController.updateTempoAndPitch(s.tempoPercent, s.pitchSemitones)
         DspEngineController.updateReverb(
             enabled = s.reverbEnabled,
@@ -1768,7 +1696,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbDryMix = s.reverbDryMix,
                     reverbRoomSize = s.reverbRoomSize,
                     preserveFormants = s.preserveFormants,
-                    formantShiftSemitones = s.formantShiftSemitones,
                     equalizer = s.equalizer
                 )
                 repo.saveTrackPresets(latestTrackPresets.toMap())
@@ -1781,8 +1708,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbWetMix = s.reverbWetMix,
                     reverbDryMix = s.reverbDryMix,
                     reverbRoomSize = s.reverbRoomSize,
-                    equalizer = s.equalizer,
-                    formantShiftSemitones = s.formantShiftSemitones
+                    equalizer = s.equalizer
                 )
             }
         }
@@ -1800,7 +1726,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             reverbDryMix = s.reverbDryMix,
             reverbRoomSize = s.reverbRoomSize,
             preserveFormants = s.preserveFormants,
-            formantShiftSemitones = s.formantShiftSemitones,
             equalizer = s.equalizer
         )
         val snapshot = latestTrackPresets.toMap()
@@ -1820,7 +1745,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 reverbDryMix = saved.reverbDryMix,
                 reverbRoomSize = saved.reverbRoomSize,
                 preserveFormants = saved.preserveFormants,
-                formantShiftSemitones = saved.formantShiftSemitones,
                 equalizer = saved.equalizer,
                 activeQuickPreset = resolveMatchingQuickPreset(
                     tempo = saved.tempoPercent,
@@ -1829,8 +1753,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     reverbPreset = saved.reverbPreset,
                     wetMix = saved.reverbWetMix,
                     dryMix = saved.reverbDryMix,
-                    roomSize = saved.reverbRoomSize,
-                    formantShift = saved.formantShiftSemitones
+                    roomSize = saved.reverbRoomSize
                 )
             )
         }
@@ -1851,7 +1774,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 reverbDryMix = s.reverbDryMix,
                 reverbRoomSize = s.reverbRoomSize,
                 preserveFormants = s.preserveFormants,
-                formantShiftSemitones = s.formantShiftSemitones,
                 equalizer = s.equalizer
             )
         }
@@ -1867,17 +1789,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             reverbDryMix = s.reverbDryMix,
             reverbRoomSize = s.reverbRoomSize,
             preserveFormants = s.preserveFormants,
-            formantShiftSemitones = s.formantShiftSemitones,
             equalizer = s.equalizer
         )
     }
 
-    fun startExport(
-        track: AudioTrackItem,
-        format: ExportFormat,
-        normalizePeak: Boolean = false,
-        normalizationMode: ExportNormalizationMode = if (normalizePeak) ExportNormalizationMode.TRUE_PEAK_MINUS_1 else ExportNormalizationMode.OFF
-    ) {
+    fun startExport(track: AudioTrackItem, format: ExportFormat) {
         if (_uiState.value.isExporting) return
         val s = _uiState.value
         val effective = resolveEffectiveDspForTrack(track)
@@ -1893,10 +1809,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             reverbRoomSize = effective.reverbRoomSize,
             equalizer = effective.equalizer,
             preserveFormants = effective.preserveFormants,
-            formantShiftSemitones = effective.formantShiftSemitones,
-            qualityMode = s.dspQualityMode,
-            normalizePeak = normalizationMode == ExportNormalizationMode.TRUE_PEAK_MINUS_1,
-            normalizationMode = normalizationMode
+            qualityMode = s.dspQualityMode
         )
 
         exportJob = viewModelScope.launch {
@@ -2000,10 +1913,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             val updated = latestPrefs.playlists.map { pl ->
                 if (pl.id == playlistId) {
-                    val allTracks = _uiState.value.allTracks
-                    val visibleIds = HashSet<String>(allTracks.size).apply {
-                        for (t in allTracks) add(t.id)
-                    }
+                    val all = _uiState.value.allTracks
+                    val visibleIds = HashSet<String>(all.size * 2)
+                    for (i in all.indices) visibleIds.add(all[i].id)
                     val activeIds = pl.trackIds.filter { it in visibleIds }.toMutableList()
                     if (fromIndex in activeIds.indices && toIndex in activeIds.indices && fromIndex != toIndex) {
                         val moved = activeIds.removeAt(fromIndex)
@@ -2260,11 +2172,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         val repeat = s.repeatMode
         val shuffle = s.shuffleEnabled
         lastPersistedSessionAtMs = System.currentTimeMillis()
-        val targetScope = if (useDetachedScope) {
-            persistScope
-        } else {
-            viewModelScope
-        }
+        val targetScope = if (useDetachedScope) persistScope else viewModelScope
         targetScope.launch {
             try {
                 repo.savePlaybackSession(
@@ -2340,8 +2248,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
-        albumArtUri?.let {
-            metaBuilder.setArtworkUri(Uri.parse(it))
+        if (uri.isNotBlank()) {
+            metaBuilder.setArtworkUri(Uri.parse(uri))
         }
         val builder = MediaItem.Builder()
             .setMediaId(id)

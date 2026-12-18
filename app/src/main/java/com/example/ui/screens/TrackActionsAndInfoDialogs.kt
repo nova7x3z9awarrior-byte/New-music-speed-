@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -33,10 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,16 +50,17 @@ import androidx.compose.ui.window.Dialog
 import com.example.audio.ReverbPreset
 import com.example.data.AudioTrackItem
 import com.example.data.ExportFormat
-import com.example.data.ExportNormalizationMode
 import com.example.ui.components.AppVectors
 import com.example.ui.components.TrackArtworkBox
 import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
+import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.OutfitFont
 import com.example.ui.theme.SurfaceIcon
+import com.example.ui.theme.SurfaceInput
 import com.example.ui.theme.SurfaceSheet
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -63,7 +70,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -93,7 +99,6 @@ fun SongOptionsBottomSheet(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             TrackArtworkBox(
-                albumArtUri = track.albumArtUri,
                 trackUri = track.uri,
                 iconTint = accent.primary,
                 boxSize = 42.dp,
@@ -178,23 +183,57 @@ fun SongOptionsBottomSheet(
 }
 
 @Composable
+private fun SheetActionRow(
+    label: String,
+    icon: ImageVector,
+    accent: Boolean = false,
+    testTagName: String? = null,
+    onClick: () -> Unit
+) {
+    val accentColors = LocalAppAccent.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
+            .premiumClickable(pressScale = 0.97f, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (accent) accentColors.primary else TextSecondary,
+            modifier = Modifier.size(19.dp)
+        )
+        Text(
+            text = label,
+            fontFamily = InterFont,
+            fontWeight = if (accent) FontWeight.Bold else FontWeight.Medium,
+            fontSize = 14.sp,
+            color = if (accent) accentColors.primary else TextPrimary
+        )
+    }
+}
+
+@Composable
 fun ExportAudioDialog(
     track: AudioTrackItem,
     tempoPercent: Float,
     pitchSemitones: Float,
-    formantShiftSemitones: Float = 0f,
     reverbEnabled: Boolean,
     reverbPreset: ReverbPreset,
     equalizerEnabled: Boolean,
     isExporting: Boolean,
     exportProgress: Float,
-    onStartExport: (ExportFormat, ExportNormalizationMode) -> Unit,
+    onStartExport: (ExportFormat) -> Unit,
     onCancelExport: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val accent = LocalAppAccent.current
     var selectedFormat by remember { mutableStateOf(ExportFormat.M4A_AAC) }
-    var normalizationMode by remember { mutableStateOf(ExportNormalizationMode.OFF) }
 
     Dialog(onDismissRequest = { if (!isExporting) onDismiss() }) {
         Column(
@@ -224,9 +263,6 @@ fun ExportAudioDialog(
             )
             val fxSummary = buildString {
                 append("Tempo ${tempoPercent.roundToInt()}% • Pitch ${formatPitch(pitchSemitones)}")
-                if (abs(formantShiftSemitones) >= 0.05f) {
-                    append(" • Fmt ${formatPitch(formantShiftSemitones)}")
-                }
                 if (reverbEnabled) append(" • ${reverbPreset.label}")
                 if (equalizerEnabled) append(" • EQ")
             }
@@ -275,101 +311,47 @@ fun ExportAudioDialog(
                     )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExportFormat.entries.chunked(2).forEach { rowFormats ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowFormats.forEach { fmt ->
-                                val active = fmt == selectedFormat
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (active) accent.primary else SurfaceIcon)
-                                        .testTag("export_format_${fmt.name.lowercase()}")
-                                        .premiumClickable(pressScale = 0.95f) {
-                                            selectedFormat = fmt
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = fmt.label,
-                                        fontFamily = InterFont,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 11.5.sp,
-                                        color = if (active) BgMain else TextSecondary,
-                                        maxLines = 1
-                                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExportFormat.entries.forEach { fmt ->
+                        val active = fmt == selectedFormat
+                        val (shortTitle, subtitle) = when (fmt) {
+                            ExportFormat.M4A_AAC -> "M4A" to "AAC Audio"
+                            ExportFormat.WAV_PCM -> "WAV" to "Lossless"
+                            ExportFormat.FLAC_LOSSLESS -> "FLAC" to "Lossless"
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) accent.primary else SurfaceIcon)
+                                .testTag("export_format_${fmt.extension}")
+                                .premiumClickable(pressScale = 0.95f) {
+                                    selectedFormat = fmt
                                 }
-                            }
-                        }
-                    }
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SurfaceIcon)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Loudness Normalization",
-                            fontFamily = InterFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.5.sp,
-                            color = TextPrimary
-                        )
-                        val normHint = when (normalizationMode) {
-                            ExportNormalizationMode.OFF -> "Original dynamics preserved (no gain change)"
-                            ExportNormalizationMode.TRUE_PEAK_MINUS_1 -> "Peak normalized to -1.0 dBTP (prevents clipping)"
-                            ExportNormalizationMode.LUFS_MINUS_14 -> "ITU-R BS.1770-4 -14 LUFS (capped at -1.0 dBTP)"
-                        }
-                        Text(
-                            text = normHint,
-                            fontFamily = InterFont,
-                            fontSize = 11.sp,
-                            color = TextMuted
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ExportNormalizationMode.entries.forEach { mode ->
-                            val active = mode == normalizationMode
-                            val shortLabel = when (mode) {
-                                ExportNormalizationMode.OFF -> "Off"
-                                ExportNormalizationMode.TRUE_PEAK_MINUS_1 -> "Peak -1 dB"
-                                ExportNormalizationMode.LUFS_MINUS_14 -> "-14 LUFS"
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (active) accent.primary else TrackBg)
-                                    .testTag("export_norm_${mode.name.lowercase()}")
-                                    .premiumClickable(pressScale = 0.95f) {
-                                        normalizationMode = mode
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = shortLabel,
-                                    fontFamily = InterFont,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 11.sp,
-                                    color = if (active) BgMain else TextSecondary,
-                                    maxLines = 1
-                                )
-                            }
+                                .padding(horizontal = 6.dp, vertical = 9.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = shortTitle,
+                                fontFamily = OutfitFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = if (active) BgMain else TextPrimary,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = subtitle,
+                                fontFamily = InterFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 10.5.sp,
+                                color = if (active) BgMain.copy(alpha = 0.85f) else TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }
@@ -401,7 +383,7 @@ fun ExportAudioDialog(
                             .background(accent.primary)
                             .testTag("confirm_export_button")
                             .premiumClickable(pressScale = 0.95f) {
-                                onStartExport(selectedFormat, normalizationMode)
+                                onStartExport(selectedFormat)
                             }
                             .padding(horizontal = 18.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
@@ -414,6 +396,180 @@ fun ExportAudioDialog(
                             color = BgMain
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RenameTrackDialog(
+    title: String = "Rename Audio File",
+    currentTitle: String,
+    onConfirmRename: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = LocalAppAccent.current
+    var nameInput by remember(currentTitle) { mutableStateOf(currentTitle) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(SurfaceSheet)
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = title,
+                fontFamily = OutfitFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                color = TextPrimary
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(SurfaceInput)
+                    .border(1.dp, BorderSubtle, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 11.dp)
+            ) {
+                BasicTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    singleLine = true,
+                    cursorBrush = SolidColor(accent.primary),
+                    textStyle = TextStyle(
+                        fontFamily = InterFont,
+                        fontSize = 14.sp,
+                        color = TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .premiumClickable(pressScale = 0.95f, onClick = onDismiss)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Cancel",
+                        fontFamily = InterFont,
+                        fontSize = 13.5.sp,
+                        color = TextMuted
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(accent.primary)
+                        .premiumClickable(pressScale = 0.95f) {
+                            if (nameInput.isNotBlank()) {
+                                onConfirmRename(nameInput.trim())
+                                onDismiss()
+                            }
+                        }
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Save",
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = BgMain
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DeleteConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String = "Delete",
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = LocalAppAccent.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(SurfaceSheet)
+                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = title,
+                fontFamily = OutfitFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                color = TextPrimary
+            )
+            Text(
+                text = message,
+                fontFamily = InterFont,
+                fontSize = 13.5.sp,
+                color = TextMuted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .premiumClickable(pressScale = 0.95f, onClick = onDismiss)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Cancel",
+                        fontFamily = InterFont,
+                        fontSize = 13.5.sp,
+                        color = TextMuted
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(accent.primary)
+                        .premiumClickable(pressScale = 0.95f) {
+                            onConfirm()
+                            onDismiss()
+                        }
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = confirmLabel,
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = BgMain
+                    )
                 }
             }
         }

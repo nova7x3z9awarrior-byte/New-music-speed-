@@ -44,12 +44,14 @@ internal class PhaseLockedVocoder(
 
     private val binOmega: Float = (2.0 * PI / fftSize).toFloat()
     private val maxFreqDev: Float = 1.65f * binOmega
-    private val subBassEndBin: Int = ((120.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, max(2, (fftSize ushr 1) / 8))
     private val minFluxBin: Int = ((135.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, halfN / 4)
     private val noiseStartBin: Int = ((3400.0 * fftSize) / sampleRate).roundToInt().coerceIn(8, halfN - 4)
     private val minFormantBin: Int = ((70.0 * fftSize) / sampleRate).roundToInt().coerceIn(2, 16)
     private val formantTaperStartBin: Int = (halfN * 0.78).roundToInt().coerceIn(minFormantBin + 4, halfN - 2)
     private val cepstrumOrder: Int = (sampleRate / 950.0).roundToInt().coerceIn(18, 68)
+    private val invFftSize: Float = 1f / fftSize.toFloat()
+    private val cepstrumWindow = FloatArray(cepstrumOrder + 1)
+    private val formantTaperCurve = FloatArray((halfN - formantTaperStartBin).coerceAtLeast(1))
 
     // Interleaved float input ring (padded initially with halfN zeros so window 0 centers on sample 0)
     private var inData = FloatArray(max(32768, fftSize * 12) * channels)
@@ -117,6 +119,14 @@ internal class PhaseLockedVocoder(
         for (i in 0 until fftSize) {
             hannWin[i] = (0.5 * (1.0 - cos(twoPiOverN * i))).toFloat()
             derivWin[i] = (piOverN * sin(twoPiOverN * i)).toFloat()
+        }
+        cepstrumWindow[0] = invFftSize
+        for (q in 1..cepstrumOrder) {
+            cepstrumWindow[q] = (0.5 * (1.0 + cos(PI * q.toDouble() / cepstrumOrder.toDouble()))).toFloat() * invFftSize
+        }
+        val taperSpan = (halfN - formantTaperStartBin).coerceAtLeast(1).toDouble()
+        for (i in 0 until formantTaperCurve.size) {
+            formantTaperCurve[i] = (0.5 * (1.0 + cos(PI * i.toDouble() / taperSpan))).toFloat()
         }
         reset()
     }
@@ -642,7 +652,8 @@ internal class PhaseLockedVocoder(
         val c = channels
         var postPower = 0f
         val lowStart = minFormantBin
-        val taperSpan = max(1, hN - formantTaperStartBin).toFloat()
+        val taperStart = formantTaperStartBin
+        val taperLut = formantTaperCurve
         for (k in 1 until hN) {
             val gain = if (k < lowStart) {
                 1f
@@ -656,11 +667,10 @@ internal class PhaseLockedVocoder(
                     envLog[b0] + alpha * (envLog[b0 + 1] - envLog[b0])
                 }
                 val rawGain = exp((envTarget - envLog[k]).toDouble()).toFloat().coerceIn(0.28f, 2.65f)
-                if (k <= formantTaperStartBin) {
+                if (k <= taperStart) {
                     rawGain
                 } else {
-                    val t = ((k - formantTaperStartBin) / taperSpan).coerceIn(0f, 1f)
-                    val smoothTaper = 0.5f * (1f + cos(PI * t.toDouble()).toFloat())
+                    val smoothTaper = taperLut[(k - taperStart).coerceIn(0, taperLut.size - 1)]
                     1f + (rawGain - 1f) * smoothTaper
                 }
             }
@@ -690,13 +700,13 @@ internal class PhaseLockedVocoder(
 
     private fun cepstrumLifterPass() {
         val n = fftSize
-        val invN = 1f / n.toFloat()
         val order = cepstrumOrder
+        val win = cepstrumWindow
         fft.inverseUnnormalized(cepsRe, cepsIm)
 
-        cepsRe[0] *= invN
+        cepsRe[0] *= win[0]
         for (q in 1..order) {
-            val w = (0.5f * (1f + cos(PI * q.toDouble() / order.toDouble()).toFloat())) * invN
+            val w = win[q]
             cepsRe[q] *= w
             cepsRe[n - q] *= w
         }
@@ -832,7 +842,7 @@ internal class PhaseLockedVocoder(
             val peakTonality = ((prominence - 1.15f) / 3.2f).coerceIn(0f, 1f)
 
             var noiseJitter = 0f
-            if (p > subBassEndBin && p > noiseStartBin && stretchAmount > 0.05f && peakTonality < 0.72f) {
+            if (p > noiseStartBin && stretchAmount > 0.05f && peakTonality < 0.72f) {
                 val noiseWeight = (1f - peakTonality) * stretchAmount * 0.34f
                 noiseJitter = nextRandomSigned() * PI.toFloat() * noiseWeight
             }
@@ -863,21 +873,16 @@ internal class PhaseLockedVocoder(
                     anaPhaseR
                 }
 
-                // True Mid/Side & inter-channel complex coherence:
-                // - Strictly locks sub-bass (<120 Hz) L/R phase for punchy, mono-coherent kicks & bass.
-                // - Anchors vocal/melodic fundamentals while preserving wide L/R breath & ambience.
+                // True Mid/Side & inter-channel complex coherence: locks L/R ITD on correlated elements
+                // while preserving wide independent L/R ambience.
                 val powL = lReP * lReP + lImP * lImP
                 val powR = rReP * rReP + rImP * rImP
                 val minPow = min(powL, powR)
                 val maxPow = max(powL, powR)
                 val newSynthR = if (minPow > 0.03f * pk && maxPow > 1e-24f) {
                     val panRatio = minPow / maxPow
-                    val midAnchorWeight = if (p <= subBassEndBin) {
-                        1.0f
-                    } else {
-                        val baseAnchor = if (p <= noiseStartBin) 0.72f else 0.36f
-                        baseAnchor * (0.45f + 0.55f * peakTonality) * panRatio
-                    }
+                    val midAnchorWeight = (if (p <= noiseStartBin) 0.72f else 0.42f) *
+                        (0.45f + 0.55f * peakTonality) * panRatio
                     val targetDiff = wrapPhase(anaPhaseR - anaPhaseL)
                     val curDiff = wrapPhase(rawSynthR - newSynthL)
                     newSynthL + curDiff + midAnchorWeight * wrapPhase(targetDiff - curDiff)
@@ -996,10 +1001,8 @@ internal class PhaseLockedVocoder(
 
     private fun wrapPhase(angle: Float): Float {
         var a = angle
-        val twoPi = (2.0 * PI).toFloat()
-        val piF = PI.toFloat()
-        while (a > piF) a -= twoPi
-        while (a < -piF) a += twoPi
+        while (a > PI_F) a -= TWO_PI_F
+        while (a < -PI_F) a += TWO_PI_F
         return a
     }
 
@@ -1095,5 +1098,7 @@ internal class PhaseLockedVocoder(
 
     companion object {
         private const val TRUE_ENVELOPE_PASSES = 4
+        private const val PI_F = PI.toFloat()
+        private const val TWO_PI_F = (2.0 * PI).toFloat()
     }
 }

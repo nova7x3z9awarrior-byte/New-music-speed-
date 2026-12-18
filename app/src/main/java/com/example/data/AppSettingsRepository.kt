@@ -45,7 +45,6 @@ class AppSettingsRepository(private val context: Context) {
         val ACCENT_THEME = stringPreferencesKey("accent_theme")
         val GLOBAL_TEMPO = floatPreferencesKey("global_tempo")
         val GLOBAL_PITCH = floatPreferencesKey("global_pitch")
-        val GLOBAL_FORMANT_SHIFT = floatPreferencesKey("global_formant_shift")
         val GLOBAL_REVERB_ENABLED = booleanPreferencesKey("global_reverb_enabled")
         val GLOBAL_REVERB_PRESET = stringPreferencesKey("global_reverb_preset")
         val GLOBAL_REVERB_WET = floatPreferencesKey("global_reverb_wet")
@@ -66,40 +65,54 @@ class AppSettingsRepository(private val context: Context) {
         val LAST_SHUFFLE = booleanPreferencesKey("last_shuffle")
     }
 
+    companion object {
+        @Volatile
+        private var instance: AppSettingsRepository? = null
+
+        fun getInstance(context: Context): AppSettingsRepository {
+            return instance ?: synchronized(this) {
+                instance ?: AppSettingsRepository(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+
     private val importedTracksFile = File(context.filesDir, "imported_tracks.json")
     private val fileWriteMutex = Mutex()
-    private val importedTracksFlow = MutableStateFlow<List<AudioTrackItem>?>(null)
+    private val importedTracksFlow = MutableStateFlow<List<AudioTrackItem>>(emptyList())
+    @Volatile
+    private var importedFileLoaded = false
     @Volatile
     private var legacyMigrationChecked = false
 
     val preferencesFlow: Flow<AppPreferences> = combine(
         context.dataStore.data,
         importedTracksFlow
-    ) { prefs, cachedFileTracks ->
-        val fileTracks = cachedFileTracks ?: withContext(Dispatchers.IO) {
+    ) { prefs, _ ->
+        if (!importedFileLoaded || !legacyMigrationChecked) {
             fileWriteMutex.withLock {
-                importedTracksFlow.value ?: loadImportedTracksFromFile().also {
-                    importedTracksFlow.value = it
-                }
-            }
-        }
-        val legacyJson = prefs[Keys.IMPORTED_TRACKS_JSON]
-        val resolvedImportedTracks = if (!legacyMigrationChecked && !legacyJson.isNullOrBlank() && legacyJson != "[]" && fileTracks.isEmpty()) {
-            val migrated = decodeTracks(legacyJson)
-            legacyMigrationChecked = true
-            if (migrated.isNotEmpty()) {
                 withContext(Dispatchers.IO) {
-                    fileWriteMutex.withLock {
-                        writeImportedTracksFileSync(migrated)
-                        importedTracksFlow.value = migrated
+                    if (!importedFileLoaded) {
+                        importedFileLoaded = true
+                        val loaded = loadImportedTracksFromFile()
+                        if (loaded.isNotEmpty() && importedTracksFlow.value != loaded) {
+                            importedTracksFlow.value = loaded
+                        }
+                    }
+                    if (!legacyMigrationChecked) {
+                        legacyMigrationChecked = true
+                        val legacyJson = prefs[Keys.IMPORTED_TRACKS_JSON]
+                        if (!legacyJson.isNullOrBlank() && legacyJson != "[]" && importedTracksFlow.value.isEmpty()) {
+                            val migrated = decodeTracks(legacyJson)
+                            if (migrated.isNotEmpty()) {
+                                writeImportedTracksFileSync(migrated)
+                                importedTracksFlow.value = migrated
+                            }
+                        }
                     }
                 }
             }
-            migrated
-        } else {
-            legacyMigrationChecked = true
-            fileTracks
         }
+        val resolvedImportedTracks = importedTracksFlow.value
 
         val rawThickness = prefs[Keys.SLIDER_THICKNESS] ?: 6f
         val normalizedThickness = when (rawThickness) {
@@ -126,7 +139,6 @@ class AppSettingsRepository(private val context: Context) {
             accentTheme = AppAccentTheme.fromName(prefs[Keys.ACCENT_THEME] ?: ""),
             globalTempoPercent = prefs[Keys.GLOBAL_TEMPO] ?: 100f,
             globalPitchSemitones = prefs[Keys.GLOBAL_PITCH] ?: 0f,
-            globalFormantShiftSemitones = (prefs[Keys.GLOBAL_FORMANT_SHIFT] ?: 0f).coerceIn(-12f, 12f),
             globalReverbEnabled = prefs[Keys.GLOBAL_REVERB_ENABLED] ?: false,
             globalReverbPreset = reverbPreset,
             globalReverbWetMix = prefs[Keys.GLOBAL_REVERB_WET] ?: reverbPreset.wetMix,
@@ -227,15 +239,11 @@ class AppSettingsRepository(private val context: Context) {
         reverbWetMix: Float = reverbPreset.wetMix,
         reverbDryMix: Float = reverbPreset.dryMix,
         reverbRoomSize: Float = reverbPreset.roomSize,
-        equalizer: EqualizerSettings? = null,
-        formantShiftSemitones: Float? = null
+        equalizer: EqualizerSettings? = null
     ) {
         context.dataStore.edit {
             it[Keys.GLOBAL_TEMPO] = tempoPercent
             it[Keys.GLOBAL_PITCH] = pitchSemitones
-            if (formantShiftSemitones != null) {
-                it[Keys.GLOBAL_FORMANT_SHIFT] = formantShiftSemitones.coerceIn(-12f, 12f)
-            }
             it[Keys.GLOBAL_REVERB_ENABLED] = reverbEnabled
             it[Keys.GLOBAL_REVERB_PRESET] = reverbPreset.label
             it[Keys.GLOBAL_REVERB_WET] = reverbWetMix
@@ -414,7 +422,8 @@ class AppSettingsRepository(private val context: Context) {
             buildList(arr.length()) {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    val art = o.optString("albumArtUri", "").takeIf { it.isNotBlank() }
+                    val art = o.optString("albumArtUri", "")
+                        .takeIf { it.isNotBlank() && !it.startsWith("content://media/external/audio/albumart") }
                     add(
                         AudioTrackItem(
                             id = o.optString("id"),
@@ -479,7 +488,6 @@ class AppSettingsRepository(private val context: Context) {
                 put("dryMix", v.reverbDryMix.toDouble())
                 put("roomSize", v.reverbRoomSize.toDouble())
                 put("formants", v.preserveFormants)
-                put("formantShift", v.formantShiftSemitones.toDouble())
                 put("eq", encodeEqualizer(v.equalizer))
             })
         }
@@ -506,7 +514,6 @@ class AppSettingsRepository(private val context: Context) {
                             reverbDryMix = o.optDouble("dryMix", rp.dryMix.toDouble()).toFloat(),
                             reverbRoomSize = o.optDouble("roomSize", rp.roomSize.toDouble()).toFloat(),
                             preserveFormants = o.optBoolean("formants", true),
-                            formantShiftSemitones = o.optDouble("formantShift", 0.0).toFloat().coerceIn(-12f, 12f),
                             equalizer = decodeEqualizerObject(o.optJSONObject("eq"))
                         )
                     )
@@ -514,19 +521,6 @@ class AppSettingsRepository(private val context: Context) {
             }
         } catch (_: Throwable) {
             emptyMap()
-        }
-    }
-
-    companion object {
-        @Volatile
-        private var INSTANCE: AppSettingsRepository? = null
-
-        fun getInstance(context: Context): AppSettingsRepository {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: AppSettingsRepository(context.applicationContext).also {
-                    INSTANCE = it
-                }
-            }
         }
     }
 }

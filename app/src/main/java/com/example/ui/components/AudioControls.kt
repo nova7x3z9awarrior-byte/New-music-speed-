@@ -541,12 +541,11 @@ fun SharpIconButton(
 }
 
 /**
- * Album artwork thumbnail with per-song embedded artwork extraction (keyed by trackUri),
- * smooth Coil crossfade, and branded MusicNote fallback.
+ * Album artwork thumbnail with strictly per-song embedded artwork extraction (keyed by trackUri),
+ * smooth Coil crossfade, and branded MusicNote fallback when a song has no embedded cover art.
  */
 @Composable
 fun TrackArtworkBox(
-    albumArtUri: String?,
     iconTint: Color,
     boxSize: Dp,
     cornerRadius: Dp = 12.dp,
@@ -559,7 +558,6 @@ fun TrackArtworkBox(
     val context = LocalContext.current
     val customLoader = remember(context) { TrackArtworkLoader.get(context) }
     val hasTrackUri = !trackUri.isNullOrBlank()
-    val hasFallbackArt = !albumArtUri.isNullOrBlank()
 
     Box(
         modifier = modifier
@@ -569,10 +567,10 @@ fun TrackArtworkBox(
         contentAlignment = Alignment.Center
     ) {
         MusicNoteBoxIcon(color = iconTint, size = iconSize)
-        if (hasTrackUri || hasFallbackArt) {
+        if (hasTrackUri) {
             coil.compose.AsyncImage(
                 model = coil.request.ImageRequest.Builder(context)
-                    .data(TrackArtworkRequest(trackUri = trackUri, fallbackAlbumArtUri = albumArtUri))
+                    .data(TrackArtworkRequest(trackUri = trackUri))
                     .crossfade(true)
                     .build(),
                 imageLoader = customLoader,

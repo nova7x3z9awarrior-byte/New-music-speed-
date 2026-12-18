@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.AudioTrackItem
@@ -1116,7 +1117,6 @@ private fun TrackListColumn(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TrackArtworkBox(
-                    albumArtUri = track.albumArtUri,
                     trackUri = track.uri,
                     iconTint = accent.primary,
                     boxSize = 40.dp,
@@ -1268,8 +1268,9 @@ private fun LazyListFastScrollbar(
         .coerceIn(minThumbPx, maxThumbPx)
         .coerceAtMost(trackHeightPx * 0.6f)
     val travelPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
-
-    var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val latestThumbHeightPx by rememberUpdatedState(thumbHeightPx)
+    val latestTravelPx by rememberUpdatedState(travelPx)
+    var scrollJob by remember { mutableStateOf<Job?>(null) }
 
     fun scrollToFraction(f: Float) {
         val clamped = f.coerceIn(0f, 1f)
@@ -1277,8 +1278,8 @@ private fun LazyListFastScrollbar(
         val total = info.totalItemsCount
         val visible = info.visibleItemsInfo
         if (total <= 1 || visible.isEmpty()) return
+        scrollJob?.cancel()
         if (clamped >= 0.995f) {
-            scrollJob?.cancel()
             scrollJob = scope.launch {
                 listState.scrollToItem(total - 1)
             }
@@ -1291,15 +1292,10 @@ private fun LazyListFastScrollbar(
         val targetPos = (clamped * maxScrollIndex).coerceIn(0f, (total - 1).toFloat())
         val index = targetPos.toInt().coerceIn(0, total - 1)
         val offsetPx = ((targetPos - index) * avgItemHeight).roundToInt()
-        scrollJob?.cancel()
         scrollJob = scope.launch {
             listState.scrollToItem(index, offsetPx)
         }
     }
-
-    val currentThumbHeightPx by rememberUpdatedState(thumbHeightPx)
-    val currentTravelPx by rememberUpdatedState(travelPx)
-    val currentScrollToFraction by rememberUpdatedState(::scrollToFraction)
 
     val thumbWidthDp by animateDpAsState(
         targetValue = if (isDragging) 5.5.dp else 4.dp,
@@ -1325,24 +1321,24 @@ private fun LazyListFastScrollbar(
             .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
             .pointerInput(listState) {
                 detectTapGestures { offset ->
-                    val frac = ((offset.y - currentThumbHeightPx * 0.5f) / currentTravelPx).coerceIn(0f, 1f)
+                    val frac = ((offset.y - latestThumbHeightPx * 0.5f) / latestTravelPx).coerceIn(0f, 1f)
                     dragFraction = frac
-                    currentScrollToFraction(frac)
+                    scrollToFraction(frac)
                 }
             }
             .pointerInput(listState) {
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
-                        val frac = ((offset.y - currentThumbHeightPx * 0.5f) / currentTravelPx).coerceIn(0f, 1f)
+                        val frac = ((offset.y - latestThumbHeightPx * 0.5f) / latestTravelPx).coerceIn(0f, 1f)
                         dragFraction = frac
-                        currentScrollToFraction(frac)
+                        scrollToFraction(frac)
                     },
                     onVerticalDrag = { change, _ ->
                         change.consume()
-                        val frac = ((change.position.y - currentThumbHeightPx * 0.5f) / currentTravelPx).coerceIn(0f, 1f)
+                        val frac = ((change.position.y - latestThumbHeightPx * 0.5f) / latestTravelPx).coerceIn(0f, 1f)
                         dragFraction = frac
-                        currentScrollToFraction(frac)
+                        scrollToFraction(frac)
                     },
                     onDragEnd = { isDragging = false },
                     onDragCancel = { isDragging = false }

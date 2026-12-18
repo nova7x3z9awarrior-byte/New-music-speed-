@@ -249,7 +249,7 @@ fun MusicSpeedAppRoot(
     val playerExpansion = remember { Animatable(0f) }
     var isPlayerExpandedState by remember { mutableStateOf(false) }
     val showMiniDock by remember { derivedStateOf { playerExpansion.value < 0.99f } }
-    val showFullPlayer by remember { derivedStateOf { playerExpansion.value > 0.005f } }
+    val showFullPlayer by remember { derivedStateOf { playerExpansion.value > 0.005f || isPlayerExpandedState } }
 
     fun openPlayerAnimated() {
         drawerOpen = false
@@ -425,7 +425,7 @@ fun MusicSpeedAppRoot(
                 }
 
                 // Layer 2: Full Player Screen using GPU graphicsLayer translation & HTML opacity curve
-                if (showFullPlayer || isPlayerExpandedState) {
+                if (showFullPlayer) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -474,11 +474,6 @@ fun MusicSpeedAppRoot(
                             onPitchStep = { sign -> viewModel.stepPitch(sign) },
                             onPitchReset = { viewModel.resetPitch() },
                             onOpenPitchInput = { numericInputMode = NumericDspInputMode.PITCH },
-                            onFormantFractionChange = { frac ->
-                                viewModel.setFormantShiftSemitones(fractionToPitch(frac))
-                            },
-                            onFormantStep = { sign -> viewModel.stepFormant(sign) },
-                            onFormantReset = { viewModel.resetFormant() },
                             onToggleReverb = { viewModel.toggleReverb() },
                             onSelectReverbPreset = { preset -> viewModel.selectReverbPreset(preset) },
                             onReverbWetMixChange = { wet -> viewModel.setReverbWetMix(wet) },
@@ -759,12 +754,12 @@ fun MusicSpeedAppRoot(
                         state.rememberPerTrackEffects,
                         state.tempoPercent,
                         state.pitchSemitones,
-                        state.formantShiftSemitones,
                         state.reverbEnabled,
                         state.reverbPreset,
                         state.reverbWetMix,
                         state.reverbDryMix,
                         state.reverbRoomSize,
+                        state.preserveFormants,
                         state.equalizer
                     ) {
                         viewModel.resolveEffectiveDspForTrack(activeExportTrack)
@@ -773,15 +768,12 @@ fun MusicSpeedAppRoot(
                         track = activeExportTrack,
                         tempoPercent = exportDsp.tempoPercent,
                         pitchSemitones = exportDsp.pitchSemitones,
-                        formantShiftSemitones = exportDsp.formantShiftSemitones,
                         reverbEnabled = exportDsp.reverbEnabled,
                         reverbPreset = exportDsp.reverbPreset,
                         equalizerEnabled = exportDsp.equalizer.enabled,
                         isExporting = state.isExporting,
                         exportProgress = state.exportProgress,
-                        onStartExport = { fmt, normMode ->
-                            viewModel.startExport(activeExportTrack, fmt, normalizationMode = normMode)
-                        },
+                        onStartExport = { fmt -> viewModel.startExport(activeExportTrack, fmt) },
                         onCancelExport = { viewModel.cancelExport() },
                         onDismiss = { exportTargetTrack = null }
                     )
@@ -843,9 +835,9 @@ fun MusicSpeedAppRoot(
                         },
                         onApply = { entered ->
                             if (activeNumericMode == NumericDspInputMode.TEMPO) {
-                                viewModel.setTempoPercent(entered, immediateSync = true)
+                                viewModel.setTempoPercent(entered)
                             } else {
-                                viewModel.setPitchSemitones(entered, immediateSync = true)
+                                viewModel.setPitchSemitones(entered)
                             }
                         },
                         onReset = {

@@ -12,19 +12,18 @@ import coil.fetch.DrawableResult
 import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.key.Keyer
-import coil.request.Options
 import coil.memory.MemoryCache
+import coil.request.Options
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import java.io.File
 
 /**
  * Unique request key per audio track so two tracks in the same folder or with
- * "<unknown>" album metadata never collide on Android MediaStore's album_id URI.
+ * missing/shared album metadata never share or display unrelated artwork.
  */
 data class TrackArtworkRequest(
-    val trackUri: String?,
-    val fallbackAlbumArtUri: String? = null
+    val trackUri: String?
 )
 
 object TrackArtworkLoader {
@@ -58,10 +57,8 @@ object TrackArtworkLoader {
 
 private class TrackArtworkKeyer : Keyer<TrackArtworkRequest> {
     override fun key(data: TrackArtworkRequest, options: Options): String? {
-        val trackKey = data.trackUri?.takeIf { it.isNotBlank() }.orEmpty()
-        val fallbackKey = data.fallbackAlbumArtUri?.takeIf { it.isNotBlank() }.orEmpty()
-        if (trackKey.isEmpty() && fallbackKey.isEmpty()) return null
-        return "track_art:$trackKey|$fallbackKey"
+        val trackKey = data.trackUri?.takeIf { it.isNotBlank() } ?: return null
+        return "track_art:$trackKey"
     }
 }
 
@@ -71,27 +68,13 @@ private class TrackArtworkFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? {
-        val trackUriStr = data.trackUri?.takeIf { it.isNotBlank() }
-        if (trackUriStr != null) {
-            extractEmbeddedBitmap(trackUriStr)?.let { bitmap ->
-                return DrawableResult(
-                    drawable = BitmapDrawable(context.resources, bitmap),
-                    isSampled = true,
-                    dataSource = DataSource.DISK
-                )
-            }
-        }
-        val fallbackStr = data.fallbackAlbumArtUri?.takeIf { it.isNotBlank() }
-        if (fallbackStr != null) {
-            loadFallbackBitmap(fallbackStr)?.let { bitmap ->
-                return DrawableResult(
-                    drawable = BitmapDrawable(context.resources, bitmap),
-                    isSampled = true,
-                    dataSource = DataSource.DISK
-                )
-            }
-        }
-        return null
+        val trackUriStr = data.trackUri?.takeIf { it.isNotBlank() } ?: return null
+        val bitmap = extractEmbeddedBitmap(trackUriStr) ?: return null
+        return DrawableResult(
+            drawable = BitmapDrawable(context.resources, bitmap),
+            isSampled = true,
+            dataSource = DataSource.DISK
+        )
     }
 
     private fun extractEmbeddedBitmap(uriStr: String): Bitmap? {
@@ -115,36 +98,6 @@ private class TrackArtworkFetcher(
                 retriever.release()
             } catch (_: Throwable) {
             }
-        }
-    }
-
-    private fun loadFallbackBitmap(artUriStr: String): Bitmap? {
-        return try {
-            val uri = Uri.parse(artUriStr)
-            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, boundsOpts)
-            } ?: return null
-
-            val rawW = boundsOpts.outWidth
-            val rawH = boundsOpts.outHeight
-            if (rawW <= 0 || rawH <= 0) return null
-
-            var inSampleSize = 1
-            val maxDim = maxOf(rawW, rawH)
-            while (maxDim / (inSampleSize * 2) >= 280) {
-                inSampleSize *= 2
-            }
-
-            val decodeOpts = BitmapFactory.Options().apply {
-                this.inSampleSize = inSampleSize
-                inPreferredConfig = Bitmap.Config.RGB_565
-            }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            }
-        } catch (_: Throwable) {
-            null
         }
     }
 
@@ -174,7 +127,7 @@ private class TrackArtworkFetcher(
             options: Options,
             imageLoader: ImageLoader
         ): Fetcher? {
-            if (data.trackUri.isNullOrBlank() && data.fallbackAlbumArtUri.isNullOrBlank()) return null
+            if (data.trackUri.isNullOrBlank()) return null
             return TrackArtworkFetcher(context, data)
         }
     }

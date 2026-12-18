@@ -107,9 +107,9 @@ fun EqualizerBottomSheet(
                         .clip(CircleShape)
                         .background(if (settings.enabled) accent.primary else SurfaceIcon)
                         .testTag("eq_toggle_button")
-                        .premiumClickable(
-                            pressScale = 0.94f
-                        ) { onUpdateSettings(settings.copy(enabled = !settings.enabled)) }
+                        .premiumClickable(pressScale = 0.94f) {
+                            onUpdateSettings(settings.copy(enabled = !settings.enabled))
+                        }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -135,7 +135,6 @@ fun EqualizerBottomSheet(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Presets Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -152,9 +151,7 @@ fun EqualizerBottomSheet(
                         .clip(CircleShape)
                         .background(if (activePreset) accent.primary else SurfaceIcon)
                         .testTag("eq_preset_${preset.name.lowercase()}")
-                        .premiumClickable(
-                            pressScale = 0.94f
-                        ) { onSelectPreset(preset) }
+                        .premiumClickable(pressScale = 0.94f) { onSelectPreset(preset) }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -225,7 +222,6 @@ fun EqualizerBottomSheet(
             HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Bass Boost Slider (0 .. +9 dB)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -263,7 +259,6 @@ fun EqualizerBottomSheet(
                 )
             }
 
-            // Preamp Slider (-12 .. +6 dB)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -447,7 +442,6 @@ fun QueueBottomSheet(
                             }
                         }
                         TrackArtworkBox(
-                            albumArtUri = track.albumArtUri,
                             trackUri = track.uri,
                             iconTint = accent.primary,
                             boxSize = 34.dp,
