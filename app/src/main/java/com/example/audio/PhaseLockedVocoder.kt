@@ -255,7 +255,8 @@ internal class PhaseLockedVocoder(
                 stretchRatio = stretchRatio,
                 stretchAmount = stretchAmount,
                 pitchFactor = pitchFactor,
-                preserveFormants = preserveFormants
+                preserveFormants = preserveFormants,
+                qualityMode = qualityMode
             )
             nominalPos += hopSynth * stretchRatio
 
@@ -314,9 +315,10 @@ internal class PhaseLockedVocoder(
                 if (i < fadeLen) {
                     val w = weights[i]
                     val cosFade = 0.5f * (1f + cos(PI * i.toDouble() / fadeLen.toDouble()).toFloat())
-                    val alpha = if (w > 0.10f) cosFade * min(1f, w / 0.45f) else 0f
+                    val weightFade = (w / 0.45f).coerceIn(0f, 1f)
+                    val alpha = cosFade * weightFade
                     val invAlpha = 1f - alpha
-                    val invW = if (w > 0.10f) 1f / w else 0f
+                    val invW = if (w > 1e-4f) 1f / w else 0f
                     val olaBase = i * c
                     for (ch in 0 until c) {
                         val vocS = ola[olaBase + ch] * invW
@@ -352,7 +354,8 @@ internal class PhaseLockedVocoder(
         stretchRatio: Double,
         stretchAmount: Float,
         pitchFactor: Float,
-        preserveFormants: Boolean
+        preserveFormants: Boolean,
+        qualityMode: DspQualityMode
     ) {
         val n = fftSize
         val hN = halfN
@@ -453,7 +456,7 @@ internal class PhaseLockedVocoder(
             }
             System.arraycopy(mag, 0, prevMag, 0, hN + 1)
             System.arraycopy(power, 0, prevPower, 0, hN + 1)
-            hasPrevFrame = false
+            // Keep hasPrevFrame and prevSynth* intact across brief near-silence dips to avoid phase-jump clicks
             framesSinceTransient++
             advanceOlaWritePos(hopSynth)
             return
@@ -538,9 +541,14 @@ internal class PhaseLockedVocoder(
             }
         }
 
-        // 4-Pass Real-Cepstrum True-Envelope vocal formant pre-warp before pitch resampling
-        if (preserveFormants && abs(pitchFactor - 1.0f) > 0.015f) {
-            applyTrueEnvelopeFormantPreWarp(pitchFactor, framePower)
+        // Real-Cepstrum True-Envelope vocal formant pre-warp (scaled by quality mode; skipped near unity pitch)
+        if (preserveFormants && abs(pitchFactor - 1.0f) > 0.03f) {
+            val passes = if (qualityMode == DspQualityMode.HIGH_PRECISION) {
+                TRUE_ENVELOPE_PASSES_HIGH
+            } else {
+                TRUE_ENVELOPE_PASSES_BALANCED
+            }
+            applyTrueEnvelopeFormantPreWarp(pitchFactor, passes)
         }
 
         System.arraycopy(outLRe, 0, prevSynthLRe, 0, hN + 1)
@@ -588,8 +596,12 @@ internal class PhaseLockedVocoder(
                 olaData[d0] += l0
                 olaData[d0 + 1] += r0
                 if (c > 2) {
-                    val mid0 = (l0 + r0) * 0.5f
-                    for (ex in 2 until c) olaData[d0 + ex] += mid0
+                    val mid0 = (l0 + r0) * 0.3535f
+                    olaData[d0 + 2] += mid0
+                    // Keep LFE (ch 3) silent in fallback stereo reconstruction; scale surround rear channels gently
+                    if (c > 4) {
+                        for (ex in 4 until c) olaData[d0 + ex] += (if (ex % 2 == 0) l0 else r0) * 0.5f
+                    }
                 }
                 olaWeight[f0] += hw[i] * hw[i]
 
@@ -598,8 +610,11 @@ internal class PhaseLockedVocoder(
                 olaData[d1] += l1
                 olaData[d1 + 1] += r1
                 if (c > 2) {
-                    val mid1 = (l1 + r1) * 0.5f
-                    for (ex in 2 until c) olaData[d1 + ex] += mid1
+                    val mid1 = (l1 + r1) * 0.3535f
+                    olaData[d1 + 2] += mid1
+                    if (c > 4) {
+                        for (ex in 4 until c) olaData[d1 + ex] += (if (ex % 2 == 0) l1 else r1) * 0.5f
+                    }
                 }
                 olaWeight[f1] += hw[hN + i] * hw[hN + i]
             }
@@ -613,7 +628,7 @@ internal class PhaseLockedVocoder(
      * Iteratively tracks the upper vocal harmonic peak hull across +-11 dB dynamic headroom
      * with a smooth high-frequency roll-off taper, preserving natural voice timbre on large shifts.
      */
-    private fun applyTrueEnvelopeFormantPreWarp(pitchFactor: Float, preFramePower: Float) {
+    private fun applyTrueEnvelopeFormantPreWarp(pitchFactor: Float, passes: Int) {
         val n = fftSize
         val hN = halfN
         val eps = 1e-4f
@@ -632,8 +647,8 @@ internal class PhaseLockedVocoder(
         cepsIm.fill(0f)
         cepstrumLifterPass()
 
-        // Passes 2..4: iterative True-Envelope lifting clamps onto harmonic peaks
-        for (pass in 1 until TRUE_ENVELOPE_PASSES) {
+        // Subsequent iterative True-Envelope lifting passes clamp onto harmonic peaks
+        for (pass in 1 until passes) {
             cepsRe[0] = max(logMag[0], cepsRe[0])
             cepsRe[hN] = max(logMag[hN], cepsRe[hN])
             for (k in 1 until hN) {
@@ -650,23 +665,34 @@ internal class PhaseLockedVocoder(
         }
 
         val c = channels
+        var preBandPower = 0f
         var postPower = 0f
         val lowStart = minFormantBin
         val taperStart = formantTaperStartBin
         val taperLut = formantTaperCurve
         for (k in 1 until hN) {
+            val lr = outLRe[k]; val li = outLIm[k]
+            preBandPower += lr * lr + li * li
+            if (c >= 2) {
+                val rr = outRRe[k]; val ri = outRIm[k]
+                preBandPower += rr * rr + ri * ri
+            }
+
             val gain = if (k < lowStart) {
                 1f
             } else {
                 val targetBinF = k * pitchFactor
-                val envTarget = if (targetBinF >= hN) {
-                    envLog[hN]
+                val rawGain = if (targetBinF >= hN) {
+                    // Smoothly relax toward unity gain beyond Nyquist instead of holding envLog[hN] flat
+                    val overshoot = ((targetBinF - hN) / max(1f, hN * 0.15f)).coerceIn(0f, 1f)
+                    val baseGain = exp((envLog[hN] - envLog[k]).toDouble()).toFloat().coerceIn(0.28f, 2.65f)
+                    baseGain + (1f - baseGain) * overshoot
                 } else {
                     val b0 = targetBinF.toInt().coerceIn(0, hN - 1)
                     val alpha = targetBinF - b0
-                    envLog[b0] + alpha * (envLog[b0 + 1] - envLog[b0])
+                    val envTarget = envLog[b0] + alpha * (envLog[b0 + 1] - envLog[b0])
+                    exp((envTarget - envLog[k]).toDouble()).toFloat().coerceIn(0.28f, 2.65f)
                 }
-                val rawGain = exp((envTarget - envLog[k]).toDouble()).toFloat().coerceIn(0.28f, 2.65f)
                 if (k <= taperStart) {
                     rawGain
                 } else {
@@ -674,8 +700,8 @@ internal class PhaseLockedVocoder(
                     1f + (rawGain - 1f) * smoothTaper
                 }
             }
-            outLRe[k] *= gain
-            outLIm[k] *= gain
+            outLRe[k] = lr * gain
+            outLIm[k] = li * gain
             postPower += outLRe[k] * outLRe[k] + outLIm[k] * outLIm[k]
             if (c >= 2) {
                 outRRe[k] *= gain
@@ -684,8 +710,8 @@ internal class PhaseLockedVocoder(
             }
         }
 
-        if (postPower > 1e-12f && preFramePower > 1e-12f) {
-            val rmsScale = sqrt((preFramePower / postPower).coerceIn(0.45f, 1.85f))
+        if (postPower > 1e-12f && preBandPower > 1e-12f) {
+            val rmsScale = sqrt((preBandPower / postPower).coerceIn(0.45f, 1.85f))
             val smoothScale = 1f + 0.80f * (rmsScale - 1f)
             for (k in 1 until hN) {
                 outLRe[k] *= smoothScale
@@ -1097,7 +1123,8 @@ internal class PhaseLockedVocoder(
     }
 
     companion object {
-        private const val TRUE_ENVELOPE_PASSES = 4
+        private const val TRUE_ENVELOPE_PASSES_BALANCED = 2
+        private const val TRUE_ENVELOPE_PASSES_HIGH = 3
         private const val PI_F = PI.toFloat()
         private const val TWO_PI_F = (2.0 * PI).toFloat()
     }

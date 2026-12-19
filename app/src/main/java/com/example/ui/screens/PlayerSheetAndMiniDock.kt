@@ -1392,6 +1392,9 @@ private fun PlayerSeekbarSection(
                 previewSeekMs = null
                 onSeekToMs(targetMs)
             },
+            onSeekCancel = {
+                previewSeekMs = null
+            },
             modifier = Modifier.weight(1f)
         )
 

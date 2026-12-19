@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.LruCache
 import coil.ImageLoader
 import coil.decode.DataSource
 import coil.fetch.DrawableResult
@@ -29,6 +30,23 @@ data class TrackArtworkRequest(
 object TrackArtworkLoader {
     @Volatile
     private var cachedLoader: ImageLoader? = null
+    private val missingArtworkCache = LruCache<String, Boolean>(192)
+
+    internal fun isKnownMissing(uriKey: String): Boolean = synchronized(missingArtworkCache) {
+        missingArtworkCache.get(uriKey) == true
+    }
+
+    internal fun markMissing(uriKey: String) {
+        synchronized(missingArtworkCache) {
+            missingArtworkCache.put(uriKey, true)
+        }
+    }
+
+    internal fun clearMissing(uriKey: String) {
+        synchronized(missingArtworkCache) {
+            missingArtworkCache.remove(uriKey)
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun get(context: Context): ImageLoader {
@@ -69,7 +87,12 @@ private class TrackArtworkFetcher(
 
     override suspend fun fetch(): FetchResult? {
         val trackUriStr = data.trackUri?.takeIf { it.isNotBlank() } ?: return null
-        val bitmap = extractEmbeddedBitmap(trackUriStr) ?: return null
+        if (TrackArtworkLoader.isKnownMissing(trackUriStr)) return null
+        val bitmap = extractEmbeddedBitmap(trackUriStr) ?: run {
+            TrackArtworkLoader.markMissing(trackUriStr)
+            return null
+        }
+        TrackArtworkLoader.clearMissing(trackUriStr)
         return DrawableResult(
             drawable = BitmapDrawable(context.resources, bitmap),
             isSampled = true,
@@ -116,7 +139,7 @@ private class TrackArtworkFetcher(
 
         val decodeOpts = BitmapFactory.Options().apply {
             this.inSampleSize = inSampleSize
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }

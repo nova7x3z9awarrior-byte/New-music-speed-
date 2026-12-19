@@ -1,5 +1,6 @@
 package com.example.audio
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -7,8 +8,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.LruCache
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaMetadata
@@ -24,10 +29,14 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.MainActivity
 import com.example.data.AppSettingsRepository
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
@@ -38,10 +47,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Shared real-time DSP and playback-policy bridge so slider updates, EQ, Reverb mix,
@@ -125,7 +137,9 @@ object DspEngineController {
         tp.setPitchSemitones(currentPitchSemitones)
         tp.setQualityMode(currentQualityMode)
         tp.setPreserveFormants(currentPreserveFormants)
+        tp.snapTargetsImmediate()
         eq.setSettings(currentEqualizerSettings)
+        eq.snapTargetsImmediate()
         rv.setReverb(
             enabled = currentReverbEnabled,
             preset = currentReverbPreset,
@@ -133,6 +147,7 @@ object DspEngineController {
             dryMix = currentReverbDryMix,
             roomSize = currentReverbRoomSize
         )
+        rv.snapTargetsImmediate()
         service.applyHeadsetUnplugPolicy(pauseOnHeadsetUnplug)
     }
 
@@ -197,6 +212,12 @@ object DspEngineController {
         serviceInstance?.applyHeadsetUnplugPolicy(enabled)
     }
 
+    internal fun snapAllTargetsImmediate() {
+        timePitchProcessor?.snapTargetsImmediate()
+        equalizerProcessor?.snapTargetsImmediate()
+        reverbProcessor?.snapTargetsImmediate()
+    }
+
     fun stopAndShutdownIfActive() {
         val service = serviceInstance ?: return
         service.shutdownGracefully()
@@ -214,8 +235,8 @@ internal class EmbeddedTrackBitmapLoader(context: Context) : BitmapLoader {
     private val appContext = context.applicationContext
     private val executor: ListeningExecutorService =
         MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
-    private val bitmapCache = LruCache<String, Bitmap>(8)
-    private val missingArtworkCache = LruCache<String, Boolean>(64)
+    private val bitmapCache = LruCache<String, Bitmap>(12)
+    private val missingArtworkCache = LruCache<String, Boolean>(128)
 
     override fun supportsMimeType(mimeType: String): Boolean {
         return mimeType.startsWith("image/", ignoreCase = true) ||
@@ -252,20 +273,58 @@ internal class EmbeddedTrackBitmapLoader(context: Context) : BitmapLoader {
     }
 
     override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap>? {
+        // Strictly ignore metadata.artworkUri here: raw audio content URIs can trigger
+        // MediaStore album_id thumbnail collisions across unrelated tracks.
         val embedded = metadata.artworkData
         if (embedded != null && embedded.isNotEmpty()) {
             return decodeBitmap(embedded)
         }
-        val uri = metadata.artworkUri ?: return null
+        return null
+    }
+
+    fun getCachedBitmap(uri: Uri): Bitmap? {
+        val key = uri.toString()
+        if (key.isBlank()) return null
+        return synchronized(bitmapCache) { bitmapCache.get(key) }
+    }
+
+    fun isKnownMissing(uri: Uri): Boolean {
+        val key = uri.toString()
+        if (key.isBlank()) return true
+        return synchronized(bitmapCache) { missingArtworkCache.get(key) == true }
+    }
+
+    fun loadEmbeddedBitmapAsync(uri: Uri, onLoaded: (Bitmap?) -> Unit) {
         val key = uri.toString()
         if (key.isBlank() || key.startsWith("content://media/external/audio/albumart")) {
-            return null
+            onLoaded(null)
+            return
         }
         synchronized(bitmapCache) {
-            bitmapCache.get(key)?.let { return Futures.immediateFuture(it) }
-            if (missingArtworkCache.get(key) == true) return null
+            bitmapCache.get(key)?.let {
+                onLoaded(it)
+                return
+            }
+            if (missingArtworkCache.get(key) == true) {
+                onLoaded(null)
+                return
+            }
         }
-        return loadBitmap(uri)
+        try {
+            executor.execute {
+                val bitmap = extractEmbeddedBitmap(uri)
+                synchronized(bitmapCache) {
+                    if (bitmap != null) {
+                        bitmapCache.put(key, bitmap)
+                    } else {
+                        missingArtworkCache.put(key, true)
+                    }
+                }
+                onLoaded(bitmap)
+            }
+        } catch (_: Throwable) {
+            onLoaded(null)
+        }
     }
 
     fun shutdown() {
@@ -320,6 +379,129 @@ internal class EmbeddedTrackBitmapLoader(context: Context) : BitmapLoader {
     }
 }
 
+/**
+ * Custom MediaNotification.Provider that guarantees every notification uses strictly
+ * the active track's own embedded picture (explicitly clearing the large icon to null
+ * when a track has no cover art, and discarding stale async loads on rapid track skips).
+ */
+@OptIn(UnstableApi::class)
+internal class EmbeddedArtworkNotificationProvider(
+    context: Context,
+    private val embeddedLoader: EmbeddedTrackBitmapLoader
+) : MediaNotification.Provider {
+
+    private val appContext = context.applicationContext
+    private val delegate = DefaultMediaNotificationProvider(appContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val artworkGeneration = AtomicLong(0L)
+    @Volatile
+    private var lastTrackKey: String? = null
+    @Volatile
+    private var latestNotification: Notification? = null
+    @Volatile
+    private var latestNotificationId: Int = 0
+
+    override fun createNotification(
+        mediaSession: MediaSession,
+        customLayout: ImmutableList<CommandButton>,
+        actionFactory: MediaNotification.ActionFactory,
+        onNotificationChangedCallback: MediaNotification.Provider.Callback
+    ): MediaNotification {
+        val base = delegate.createNotification(
+            mediaSession,
+            customLayout,
+            actionFactory,
+            onNotificationChangedCallback
+        )
+        val currentItem = mediaSession.player.currentMediaItem
+        val trackUri = currentItem?.localConfiguration?.uri
+        val trackKey = trackUri?.toString()
+        val generation = if (trackKey != lastTrackKey) {
+            lastTrackKey = trackKey
+            artworkGeneration.incrementAndGet()
+        } else {
+            artworkGeneration.get()
+        }
+
+        if (trackUri == null || trackKey.isNullOrBlank()) {
+            val cleared = cloneWithLargeIcon(base.notification, null)
+            latestNotification = cleared
+            latestNotificationId = base.notificationId
+            return MediaNotification(base.notificationId, cleared)
+        }
+
+        val cached = embeddedLoader.getCachedBitmap(trackUri)
+        if (cached != null) {
+            val withArtwork = cloneWithLargeIcon(base.notification, cached)
+            latestNotification = withArtwork
+            latestNotificationId = base.notificationId
+            return MediaNotification(base.notificationId, withArtwork)
+        }
+
+        // Explicitly clear any stale largeIcon from the previous track immediately.
+        val clearedNotification = cloneWithLargeIcon(base.notification, null)
+        latestNotification = clearedNotification
+        latestNotificationId = base.notificationId
+
+        if (!embeddedLoader.isKnownMissing(trackUri)) {
+            embeddedLoader.loadEmbeddedBitmapAsync(trackUri) { loadedBitmap ->
+                if (loadedBitmap != null) {
+                    mainHandler.post {
+                        if (artworkGeneration.get() == generation && lastTrackKey == trackKey) {
+                            val currentNotif = latestNotification ?: base.notification
+                            val currentId = if (latestNotificationId != 0) latestNotificationId else base.notificationId
+                            val updated = cloneWithLargeIcon(currentNotif, loadedBitmap)
+                            latestNotification = updated
+                            onNotificationChangedCallback.onNotificationChanged(
+                                MediaNotification(currentId, updated)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        return MediaNotification(base.notificationId, clearedNotification)
+    }
+
+    override fun handleCustomCommand(
+        session: MediaSession,
+        action: String,
+        extras: Bundle
+    ): Boolean {
+        return delegate.handleCustomCommand(session, action, extras)
+    }
+
+    private fun cloneWithLargeIcon(source: Notification, bitmap: Bitmap?): Notification {
+        return try {
+            Notification.Builder.recoverBuilder(appContext, source)
+                .setLargeIcon(bitmap)
+                .build()
+        } catch (_: Throwable) {
+            if (bitmap == null) {
+                source.setLargeIconNullSafe()
+            } else {
+                @Suppress("DEPRECATION")
+                source.largeIcon = bitmap
+            }
+            source
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun Notification.setLargeIconNullSafe() {
+        try {
+            largeIcon = null
+        } catch (_: Throwable) {
+        }
+        try {
+            extras.remove(NotificationCompat.EXTRA_LARGE_ICON)
+            extras.remove(NotificationCompat.EXTRA_LARGE_ICON_BIG)
+        } catch (_: Throwable) {
+        }
+    }
+}
+
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
@@ -334,9 +516,30 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        timePitchProcessor = NaturalTimePitchAudioProcessor()
-        equalizerProcessor = EqualizerAudioProcessor()
-        reverbProcessor = FreeverbAudioProcessor()
+        timePitchProcessor = NaturalTimePitchAudioProcessor().apply {
+            // Downstream processor chain runs in float when supported; avoid triple stacked dither
+            setDitherEnabled(false)
+        }
+        equalizerProcessor = EqualizerAudioProcessor().apply {
+            setDitherEnabled(false)
+        }
+        reverbProcessor = FreeverbAudioProcessor().apply {
+            setDitherEnabled(true)
+        }
+
+        // Load persisted DSP settings quickly before attaching audio processors to avoid cold-start dry-to-wet jump.
+        if (!DspEngineController.hasInitializedFromPrefs) {
+            val initialPrefs = runBlocking(Dispatchers.IO) {
+                withTimeoutOrNull(450L) {
+                    val repo = AppSettingsRepository.getInstance(applicationContext)
+                    repo.ensureCleanDspDefaultsOnce()
+                    repo.preferencesFlow.first()
+                }
+            }
+            if (initialPrefs != null) {
+                applyLoadedPrefsOnce(initialPrefs)
+            }
+        }
 
         @Suppress("DEPRECATION")
         val audioProcessorChain = object : DefaultAudioSink.AudioProcessorChain {
@@ -362,9 +565,10 @@ class PlaybackService : MediaSessionService() {
             override fun getSkippedOutputFrameCount(): Long = 0L
         }
 
+        // Balanced 140–220 ms PCM buffer prevents underruns/crackling in HIGH_PRECISION mode on mid/budget phones.
         val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
-            .setMinPcmBufferDurationUs(90_000)
-            .setMaxPcmBufferDurationUs(140_000)
+            .setMinPcmBufferDurationUs(140_000)
+            .setMaxPcmBufferDurationUs(220_000)
             .build()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -376,7 +580,8 @@ class PlaybackService : MediaSessionService() {
                 return DefaultAudioSink.Builder(context)
                     .setAudioProcessorChain(audioProcessorChain)
                     .setAudioTrackBufferSizeProvider(bufferSizeProvider)
-                    .setEnableFloatOutput(enableFloatOutput)
+                    // Keep full 32-bit float headroom through timePitch -> EQ -> reverb on API 24+.
+                    .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(false)
                     .build()
             }
@@ -413,29 +618,7 @@ class PlaybackService : MediaSessionService() {
                     repo.ensureCleanDspDefaultsOnce()
                     repo.preferencesFlow.first()
                 }
-                val shouldApply = synchronized(DspEngineController) {
-                    if (DspEngineController.hasInitializedFromPrefs) {
-                        false
-                    } else {
-                        DspEngineController.hasInitializedFromPrefs = true
-                        true
-                    }
-                }
-                if (shouldApply) {
-                    DspEngineController.updateQualityMode(prefs.dspQualityMode)
-                    DspEngineController.updatePreserveFormants(prefs.preserveFormants)
-                    DspEngineController.updateTempoAndPitch(prefs.globalTempoPercent, prefs.globalPitchSemitones)
-                    DspEngineController.updateReverb(
-                        enabled = prefs.globalReverbEnabled,
-                        preset = prefs.globalReverbPreset,
-                        wetMix = prefs.globalReverbWetMix,
-                        dryMix = prefs.globalReverbDryMix,
-                        roomSize = prefs.globalReverbRoomSize
-                    )
-                    DspEngineController.updateEqualizer(prefs.equalizer)
-                    DspEngineController.updateBackgroundPlaybackEnabled(prefs.backgroundPlaybackEnabled)
-                    DspEngineController.updatePauseOnHeadsetUnplug(prefs.pauseOnHeadsetUnplug)
-                }
+                applyLoadedPrefsOnce(prefs)
             }
         }
 
@@ -452,10 +635,41 @@ class PlaybackService : MediaSessionService() {
         val embeddedBitmapLoader = EmbeddedTrackBitmapLoader(applicationContext)
         bitmapLoader = embeddedBitmapLoader
 
+        setMediaNotificationProvider(
+            EmbeddedArtworkNotificationProvider(applicationContext, embeddedBitmapLoader)
+        )
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivity)
             .setBitmapLoader(embeddedBitmapLoader)
             .build()
+    }
+
+    private fun applyLoadedPrefsOnce(prefs: com.example.data.AppPreferences) {
+        val shouldApply = synchronized(DspEngineController) {
+            if (DspEngineController.hasInitializedFromPrefs) {
+                false
+            } else {
+                DspEngineController.hasInitializedFromPrefs = true
+                true
+            }
+        }
+        if (shouldApply) {
+            DspEngineController.updateQualityMode(prefs.dspQualityMode)
+            DspEngineController.updatePreserveFormants(prefs.preserveFormants)
+            DspEngineController.updateTempoAndPitch(prefs.globalTempoPercent, prefs.globalPitchSemitones)
+            DspEngineController.updateReverb(
+                enabled = prefs.globalReverbEnabled,
+                preset = prefs.globalReverbPreset,
+                wetMix = prefs.globalReverbWetMix,
+                dryMix = prefs.globalReverbDryMix,
+                roomSize = prefs.globalReverbRoomSize
+            )
+            DspEngineController.updateEqualizer(prefs.equalizer)
+            DspEngineController.updateBackgroundPlaybackEnabled(prefs.backgroundPlaybackEnabled)
+            DspEngineController.updatePauseOnHeadsetUnplug(prefs.pauseOnHeadsetUnplug)
+            DspEngineController.snapAllTargetsImmediate()
+        }
     }
 
     internal fun applyHeadsetUnplugPolicy(enabled: Boolean) {

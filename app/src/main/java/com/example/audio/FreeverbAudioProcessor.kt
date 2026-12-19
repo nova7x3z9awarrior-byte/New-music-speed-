@@ -64,13 +64,18 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     private var preDelayLen = 1
     private var activePreDelaySamples = 308
     private var crossfadePreDelayFrom = 308
+    private var crossfadeTotalSamples = 512
     private var crossfadeRemaining = 0
 
-    // Dual incommensurate LFO phases (indexed into LFO_TABLE_SIZE) to smooth FDN modal resonances
+    // 4 incommensurate LFO phases (indexed into LFO_TABLE_SIZE) to smooth FDN modal resonances
     private var lfoPhaseA = 0f
     private var lfoPhaseB = LFO_TABLE_SIZE * 0.27f
+    private var lfoPhaseC = LFO_TABLE_SIZE * 0.53f
+    private var lfoPhaseD = LFO_TABLE_SIZE * 0.79f
     private var lfoIncA = 0.01f
     private var lfoIncB = 0.016f
+    private var lfoIncC = 0.013f
+    private var lfoIncD = 0.020f
 
     // 155 Hz wet input high-pass filter state
     private var hpCoeff = 0.978f
@@ -89,9 +94,17 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     private var fdnIdx = IntArray(8)
     private var fdnDampStore = FloatArray(8)
 
+    @Volatile
+    private var ditherEnabled = true
+
     private var scratchShorts = ShortArray(0)
     private var scratchFloats = FloatArray(0)
-    private var ditherSeed: Int = 0x3C6E_F35F
+    private var ditherSeedL: Int = 0x3C6E_F35F
+    private var ditherSeedR: Int = 0x9E37_79B9.toInt()
+
+    fun setDitherEnabled(enabled: Boolean) {
+        ditherEnabled = enabled
+    }
 
     fun setReverb(enabled: Boolean, preset: ReverbPreset) {
         setReverb(
@@ -154,11 +167,14 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         preDelayL = FloatArray(maxPreDelaySamples)
         preDelayR = FloatArray(maxPreDelaySamples)
         preDelayLen = maxPreDelaySamples
+        crossfadeTotalSamples = (sampleRate * 0.011f).roundToInt().coerceIn(256, 2048)
 
         hpCoeff = exp(-2.0 * PI * 155.0 / sampleRate).toFloat().coerceIn(0.80f, 0.995f)
         wetWarmCoeff = exp(-2.0 * PI * 7800.0 / sampleRate).toFloat().coerceIn(0.05f, 0.92f)
         lfoIncA = ((0.43 * LFO_TABLE_SIZE) / sampleRate.toDouble()).toFloat()
         lfoIncB = ((0.71 * LFO_TABLE_SIZE) / sampleRate.toDouble()).toFloat()
+        lfoIncC = ((0.57 * LFO_TABLE_SIZE) / sampleRate.toDouble()).toFloat()
+        lfoIncD = ((0.89 * LFO_TABLE_SIZE) / sampleRate.toDouble()).toFloat()
 
         for (i in FDN_PRIME_TUNINGS.indices) {
             val len = (FDN_PRIME_TUNINGS[i] * scale).roundToInt().coerceAtLeast(32)
@@ -231,9 +247,16 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         val targetWidth = p.width
         val targetPreDelay = preDelayForPreset(p)
         if (targetPreDelay != activePreDelaySamples) {
-            crossfadePreDelayFrom = activePreDelaySamples
+            if (crossfadeRemaining > 0 && crossfadeTotalSamples > 0) {
+                val mix = crossfadeRemaining.toFloat() / crossfadeTotalSamples.toFloat()
+                crossfadePreDelayFrom = (activePreDelaySamples * (1f - mix) + crossfadePreDelayFrom * mix)
+                    .roundToInt()
+                    .coerceIn(1, (preDelayLen * 3) / 5)
+            } else {
+                crossfadePreDelayFrom = activePreDelaySamples
+            }
             activePreDelaySamples = targetPreDelay
-            crossfadeRemaining = 512
+            crossfadeRemaining = crossfadeTotalSamples
         }
 
         val outBuffer = replaceOutputBuffer(usableBytes)
@@ -368,11 +391,18 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         val floats = scratchFloats
         val shorts = scratchShorts
         val useFloat = isFloatEncoding
-        var seed = ditherSeed
+        val applyDither = ditherEnabled
+        var seedL = ditherSeedL
+        var seedR = ditherSeedR
+        val cfTotalF = crossfadeTotalSamples.coerceAtLeast(1).toFloat()
         var lfoA = lfoPhaseA
         var lfoB = lfoPhaseB
+        var lfoC = lfoPhaseC
+        var lfoD = lfoPhaseD
         val stepA = lfoIncA
         val stepB = lfoIncB
+        val stepC = lfoIncC
+        val stepD = lfoIncD
 
         var sIdx = 0
         for (f in 0 until frames) {
@@ -418,7 +448,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
                 var o2 = pdWrite - oldEarly; if (o2 < 0) o2 += pdCap
                 val oldErL = pdL[o1] * 0.76f + pdR[o2] * 0.24f
                 val oldErR = pdR[o1] * 0.76f + pdL[o2] * 0.24f
-                val mix = cfRem / 512f
+                val mix = cfRem / cfTotalF
                 erL = erL * (1f - mix) + oldErL * mix
                 erR = erR * (1f - mix) + oldErR * mix
                 cfRem--
@@ -436,15 +466,23 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             hpInR = erR
             hpOutR = hpRight
 
-            // Dual LFO read modulation via precomputed LUT for zero metallic ringing & low CPU
+            // 4 incommensurate LFO read modulators via precomputed LUT for zero metallic ringing & low CPU
             lfoA += stepA; if (lfoA >= LFO_TABLE_SIZE_F) lfoA -= LFO_TABLE_SIZE_F
             lfoB += stepB; if (lfoB >= LFO_TABLE_SIZE_F) lfoB -= LFO_TABLE_SIZE_F
+            lfoC += stepC; if (lfoC >= LFO_TABLE_SIZE_F) lfoC -= LFO_TABLE_SIZE_F
+            lfoD += stepD; if (lfoD >= LFO_TABLE_SIZE_F) lfoD -= LFO_TABLE_SIZE_F
             val idxA = lfoA.toInt()
             val idxB = lfoB.toInt()
+            val idxC = lfoC.toInt()
+            val idxD = lfoD.toInt()
             val modA = LFO_MOD_TABLE[idxA] + (lfoA - idxA) * (LFO_MOD_TABLE[idxA + 1] - LFO_MOD_TABLE[idxA])
             val modB = LFO_MOD_TABLE[idxB] + (lfoB - idxB) * (LFO_MOD_TABLE[idxB + 1] - LFO_MOD_TABLE[idxB])
+            val modC = LFO_MOD_TABLE[idxC] + (lfoC - idxC) * (LFO_MOD_TABLE[idxC + 1] - LFO_MOD_TABLE[idxC])
+            val modD = LFO_MOD_TABLE[idxD] + (lfoD - idxD) * (LFO_MOD_TABLE[idxD + 1] - LFO_MOD_TABLE[idxD])
             val modIntA = modA.toInt(); val fracA = modA - modIntA
             val modIntB = modB.toInt(); val fracB = modB - modIntB
+            val modIntC = modC.toInt(); val fracC = modC - modIntC
+            val modIntD = modD.toInt(); val fracD = modD - modIntD
 
             var m0A = i0 - modIntA; if (m0A < 0) m0A += len0
             var m0B = m0A - 1; if (m0B < 0) m0B += len0
@@ -454,8 +492,14 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             var m1B = m1A - 1; if (m1B < 0) m1B += len1
             val tap1 = d1Buf[m1A] + fracB * (d1Buf[m1B] - d1Buf[m1A])
 
-            val tap2 = d2Buf[i2]
-            val tap3 = d3Buf[i3]
+            var m2A = i2 - modIntC; if (m2A < 0) m2A += len2
+            var m2B = m2A - 1; if (m2B < 0) m2B += len2
+            val tap2 = d2Buf[m2A] + fracC * (d2Buf[m2B] - d2Buf[m2A])
+
+            var m3A = i3 - modIntD; if (m3A < 0) m3A += len3
+            var m3B = m3A - 1; if (m3B < 0) m3B += len3
+            val tap3 = d3Buf[m3A] + fracD * (d3Buf[m3B] - d3Buf[m3A])
+
             val tap4 = d4[i4]
             val tap5 = d5[i5]
             val tap6 = d6[i6]
@@ -518,37 +562,52 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
             if (chCount == 1) {
                 val monoWet = (warmL + warmR) * 0.5f
-                val outSample = softProtect((dryL * dry + monoWet * wet) * tailGain)
+                val outSample = (dryL * dry + monoWet * wet) * tailGain
                 if (useFloat) {
-                    floats[f] = outSample
+                    floats[f] = softProtect(outSample)
+                } else if (applyDither) {
+                    seedL = seedL xor (seedL shl 13)
+                    seedL = seedL xor (seedL ushr 17)
+                    seedL = seedL xor (seedL shl 5)
+                    val tpdf = ((seedL and 0xFFFF) - ((seedL ushr 16) and 0xFFFF)) * (1f / 65536f)
+                    shorts[f] = (softProtect(outSample) * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
                 } else {
-                    seed = seed xor (seed shl 13)
-                    seed = seed xor (seed ushr 17)
-                    seed = seed xor (seed shl 5)
-                    val tpdf = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
-                    shorts[f] = (outSample * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
+                    shorts[f] = (softProtect(outSample) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
                 }
             } else {
-                val finalL = softProtect((dryL * dry + (warmL * wet1 + warmR * wet2) * wet) * tailGain)
-                val finalR = softProtect((dryR * dry + (warmR * wet1 + warmL * wet2) * wet) * tailGain)
+                val rawL = (dryL * dry + (warmL * wet1 + warmR * wet2) * wet) * tailGain
+                val rawR = (dryR * dry + (warmR * wet1 + warmL * wet2) * wet) * tailGain
 
                 if (useFloat) {
-                    floats[sIdx] = finalL
-                    floats[sIdx + 1] = finalR
-                    if (chCount > 2) {
-                        val center = (finalL + finalR) * 0.5f
-                        for (extra in 2 until chCount) floats[sIdx + extra] = center
+                    floats[sIdx] = softProtect(rawL)
+                    floats[sIdx + 1] = softProtect(rawR)
+                    // Preserve surround channels 2..N-1 untouched (scaled only on tail drain)
+                    if (isTailDrain && chCount > 2) {
+                        for (extra in 2 until chCount) floats[sIdx + extra] = 0f
+                    }
+                } else if (applyDither) {
+                    val finalL = softProtect(rawL)
+                    val finalR = softProtect(rawR)
+                    seedL = seedL xor (seedL shl 13)
+                    seedL = seedL xor (seedL ushr 17)
+                    seedL = seedL xor (seedL shl 5)
+                    val tpdfL = ((seedL and 0xFFFF) - ((seedL ushr 16) and 0xFFFF)) * (1f / 65536f)
+
+                    seedR = seedR xor (seedR shl 13)
+                    seedR = seedR xor (seedR ushr 17)
+                    seedR = seedR xor (seedR shl 5)
+                    val tpdfR = ((seedR and 0xFFFF) - ((seedR ushr 16) and 0xFFFF)) * (1f / 65536f)
+
+                    shorts[sIdx] = (finalL * 32767f + tpdfL).roundToInt().coerceIn(-32768, 32767).toShort()
+                    shorts[sIdx + 1] = (finalR * 32767f + tpdfR).roundToInt().coerceIn(-32768, 32767).toShort()
+                    if (isTailDrain && chCount > 2) {
+                        for (extra in 2 until chCount) shorts[sIdx + extra] = 0
                     }
                 } else {
-                    seed = seed xor (seed shl 13)
-                    seed = seed xor (seed ushr 17)
-                    seed = seed xor (seed shl 5)
-                    val tpdf = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
-                    shorts[sIdx] = (finalL * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
-                    shorts[sIdx + 1] = (finalR * 32767f - tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
-                    if (chCount > 2) {
-                        val centerS = (((finalL + finalR) * 0.5f) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
-                        for (extra in 2 until chCount) shorts[sIdx + extra] = centerS
+                    shorts[sIdx] = (softProtect(rawL) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+                    shorts[sIdx + 1] = (softProtect(rawR) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+                    if (isTailDrain && chCount > 2) {
+                        for (extra in 2 until chCount) shorts[sIdx + extra] = 0
                     }
                 }
                 sIdx += chCount
@@ -565,13 +624,16 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         crossfadeRemaining = cfRem
         lfoPhaseA = lfoA
         lfoPhaseB = lfoB
+        lfoPhaseC = lfoC
+        lfoPhaseD = lfoD
         hpPrevInL = hpInL
         hpPrevOutL = hpOutL
         hpPrevInR = hpInR
         hpPrevOutR = hpOutR
         wetWarmStateL = warmL
         wetWarmStateR = warmR
-        ditherSeed = seed
+        ditherSeedL = seedL
+        ditherSeedR = seedR
         currentWet = wet
         currentDry = dry
         currentFeedback = fb

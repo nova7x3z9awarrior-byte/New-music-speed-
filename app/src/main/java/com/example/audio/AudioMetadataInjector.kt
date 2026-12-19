@@ -96,7 +96,8 @@ internal object AudioMetadataInjector {
                 }
             }
             val rawNewMoovPayload = moovPayloadWithoutUdta.toByteArray() + udtaBox
-            val moovSizeDelta = (rawNewMoovPayload.size.toLong() + 8L) - (moovBox.end - moovBox.start)
+            val newMoovHeaderSize = if (rawNewMoovPayload.size.toLong() + 8L > 0xFFFF_FFFFL) 16L else 8L
+            val moovSizeDelta = (rawNewMoovPayload.size.toLong() + newMoovHeaderSize) - (moovBox.end - moovBox.start)
 
             val finalMoovPayload = if (mdatSpan != null && moovBox.start < mdatSpan.start && moovSizeDelta != 0L) {
                 shiftChunkOffsetsInMoov(rawNewMoovPayload, moovSizeDelta) ?: return false
@@ -185,7 +186,7 @@ internal object AudioMetadataInjector {
                 raf.write(listHeader.array())
                 raf.write(listPayload)
 
-                val totalRiffLen = (raf.length() - 8L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val totalRiffLen = (raf.length() - 8L).coerceIn(0L, 0xFFFF_FFFFL).toInt()
                 val sizeBuf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
                 sizeBuf.putInt(totalRiffLen)
                 raf.seek(4L)

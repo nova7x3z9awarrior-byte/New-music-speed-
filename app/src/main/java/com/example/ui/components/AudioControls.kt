@@ -274,12 +274,14 @@ fun AudioSeekbar(
     progress: Float,
     onSeekPreview: (Float) -> Unit,
     onSeekCommit: (Float) -> Unit,
+    onSeekCancel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(progress) }
     val currentOnPreview by rememberUpdatedState(onSeekPreview)
     val currentOnCommit by rememberUpdatedState(onSeekCommit)
+    val currentOnCancel by rememberUpdatedState(onSeekCancel)
 
     val displayed = if (isDragging) dragFraction else progress.coerceIn(0f, 1f)
     val thumbScale by animateFloatAsState(
@@ -321,7 +323,10 @@ fun AudioSeekbar(
                         isDragging = false
                         currentOnCommit(dragFraction)
                     },
-                    onDragCancel = { isDragging = false }
+                    onDragCancel = {
+                        isDragging = false
+                        currentOnCancel()
+                    }
                 )
             }
     ) {

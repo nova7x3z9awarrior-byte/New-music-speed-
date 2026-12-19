@@ -117,9 +117,11 @@ class AudioExporter(private val context: Context) {
                 setPreserveFormants(config.preserveFormants)
                 setTempo(config.tempoPercent / 100f)
                 setPitchSemitones(config.pitchSemitones)
+                setDitherEnabled(false)
             }
             val equalizer = EqualizerAudioProcessor().apply {
                 setSettings(config.equalizer)
+                setDitherEnabled(false)
             }
             val reverb = FreeverbAudioProcessor().apply {
                 setReverb(
@@ -129,6 +131,7 @@ class AudioExporter(private val context: Context) {
                     dryMix = config.reverbDryMix,
                     roomSize = config.reverbRoomSize
                 )
+                setDitherEnabled(true)
             }
 
             var dspConfigured = false

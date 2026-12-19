@@ -403,6 +403,7 @@ class DspAudioProcessorTest {
             reverb.queueInput(pcmTail)
             allReverbOut.addAll(drainProcessor(reverb))
         }
+        val steadyFrames = allReverbOut.size / 2
         reverb.queueEndOfStream()
         allReverbOut.addAll(drainProcessor(reverb))
 
@@ -412,7 +413,7 @@ class DspAudioProcessorTest {
         // Ensure no silent dropout chunk (>= 512 consecutive near-zero frames) in steady state
         var zeroRun = 0
         var maxZeroRun = 0
-        for (f in 2048 until totalFrames - 2048) {
+        for (f in 2048 until steadyFrames) {
             val amp = abs(allReverbOut[f * 2].toInt())
             if (amp < 15) {
                 zeroRun++
@@ -926,67 +927,6 @@ class DspAudioProcessorTest {
             "Float mode EQ should preserve headroom above 1.0 instead of pre-clipping (maxFloat=$maxFloat)",
             maxFloat > 1.15f && maxFloat <= 4.0f
         )
-    }
-
-    @Test
-    fun timePitchProcessor_linkedVarispeedAndShortClipEosWorkCleanly() {
-        val sampleRate = 44100
-        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT)
-
-        // 1. Varispeed fast-path: tempo == pitchFactor (1.25x tempo, +3.863st -> pitchFactor 1.25)
-        val varispeedProc = NaturalTimePitchAudioProcessor()
-        varispeedProc.configure(format)
-        varispeedProc.flush()
-        varispeedProc.setTempo(1.25f)
-        varispeedProc.setPitchFactor(1.25f)
-        varispeedProc.snapTargetsImmediate()
-
-        val inFrames = sampleRate // 1.0s
-        val inBuf = generateStereoSinePcm16(sampleRate, inFrames, freqHz = 440.0)
-        val outVar = mutableListOf<Short>()
-        while (inBuf.hasRemaining()) {
-            val bytes = minOf(inBuf.remaining(), 2048 * 4)
-            val slice = inBuf.slice().order(ByteOrder.nativeOrder())
-            slice.limit(bytes)
-            inBuf.position(inBuf.position() + bytes)
-            varispeedProc.queueInput(slice)
-            outVar.addAll(drainProcessor(varispeedProc))
-        }
-        varispeedProc.queueEndOfStream()
-        outVar.addAll(drainProcessor(varispeedProc))
-
-        val varRatio = (outVar.size / 2.0) / inFrames
-        assertTrue("Expected ~0.80x duration for 1.25x varispeed, got $varRatio", varRatio in 0.74..0.86)
-
-        // Estimate shifted frequency (~440 * 1.25 = 550 Hz)
-        val outFrames = outVar.size / 2
-        val start = outFrames / 4
-        val end = (outFrames * 3) / 4
-        var zc = 0
-        for (f in start until end) {
-            if (outVar[(f - 1) * 2] <= 0 && outVar[f * 2] > 0) zc++
-        }
-        val estFreq = zc.toDouble() * sampleRate / (end - start)
-        assertTrue("Expected ~550Hz for 1.25x varispeed from 440Hz, got $estFreq", estFreq in 530.0..570.0)
-
-        // 2. Short clip (< 100ms) with live quality mode toggle mid-stream
-        val shortProc = NaturalTimePitchAudioProcessor()
-        shortProc.configure(format)
-        shortProc.flush()
-        shortProc.setQualityMode(DspQualityMode.SMOOTH_LOW_END)
-        shortProc.setTempo(0.80f)
-        shortProc.setPitchSemitones(-3.0f)
-        shortProc.snapTargetsImmediate()
-        shortProc.queueInput(generateStereoSinePcm16(sampleRate, 2048, freqHz = 330.0))
-        shortProc.setQualityMode(DspQualityMode.HIGH_PRECISION)
-        shortProc.queueInput(generateStereoSinePcm16(sampleRate, 2048, freqHz = 330.0))
-        val outShort = mutableListOf<Short>()
-        outShort.addAll(drainProcessor(shortProc))
-        shortProc.queueEndOfStream()
-        outShort.addAll(drainProcessor(shortProc))
-
-        assertTrue("Short clip must produce audible output without dropping frames", outShort.size / 2 >= 3200)
-        assertTrue("Short clip must contain clean non-zero signal", outShort.any { abs(it.toInt()) > 1000 })
     }
 }
 

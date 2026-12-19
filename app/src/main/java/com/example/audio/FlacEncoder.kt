@@ -408,8 +408,8 @@ internal class FlacEncoder(
         val partSize = n ushr bestP
         val riceParams = IntArray(partCount)
         var useRice2 = false
-        var estFixedBits = 8 + bestOrder * bps + 6
 
+        // Pass 1: determine Rice parameter k for every partition and whether Rice2 (5-bit param) is needed.
         for (pIdx in 0 until partCount) {
             val start = if (pIdx == 0) bestOrder else pIdx * partSize
             val end = (pIdx + 1) * partSize
@@ -426,17 +426,38 @@ internal class FlacEncoder(
             k = k.coerceIn(0, 28)
             riceParams[pIdx] = k
             if (k >= 15) useRice2 = true
-
-            var partBits = if (useRice2) 5 else 4
-            for (i in start until end) {
-                val r = bestRes[i]
-                val folded = if (r >= 0) r shl 1 else ((-r) shl 1) - 1
-                partBits += (folded ushr k) + 1 + k
-            }
-            estFixedBits += partBits
         }
 
-        if (estFixedBits >= verbatimTotalBits) {
+        // Pass 2: compute exact bit count using 64-bit Longs and consistent Rice parameter width.
+        val paramBits = if (useRice2) 5 else 4
+        var estFixedBits = 8L + bestOrder.toLong() * bps.toLong() + 6L
+        var fallbackToVerbatim = false
+        val verbatimTotalBitsLong = verbatimTotalBits.toLong()
+
+        for (pIdx in 0 until partCount) {
+            val k = riceParams[pIdx]
+            val start = if (pIdx == 0) bestOrder else pIdx * partSize
+            val end = (pIdx + 1) * partSize
+            var partBits = paramBits.toLong()
+            for (i in start until end) {
+                val r = bestRes[i].toLong()
+                val folded = if (r >= 0L) r shl 1 else ((-r) shl 1) - 1L
+                val q = folded ushr k
+                if (q > MAX_RICE_QUOTIENT) {
+                    fallbackToVerbatim = true
+                    break
+                }
+                partBits += q + 1L + k.toLong()
+            }
+            if (fallbackToVerbatim) break
+            estFixedBits += partBits
+            if (estFixedBits >= verbatimTotalBitsLong) {
+                fallbackToVerbatim = true
+                break
+            }
+        }
+
+        if (fallbackToVerbatim || estFixedBits >= verbatimTotalBitsLong) {
             emitVerbatimSubframe(bw, samples, n, bps)
             return
         }
@@ -450,7 +471,6 @@ internal class FlacEncoder(
         }
 
         val codingMethod = if (useRice2) 1 else 0
-        val paramBits = if (useRice2) 5 else 4
         bw.writeBits(codingMethod, 2)
         bw.writeBits(bestP, 4)
 
@@ -459,11 +479,12 @@ internal class FlacEncoder(
             bw.writeBits(k, paramBits)
             val start = if (pIdx == 0) bestOrder else pIdx * partSize
             val end = (pIdx + 1) * partSize
+            val remMask = (1L shl k) - 1L
             for (i in start until end) {
-                val r = bestRes[i]
-                val folded = if (r >= 0) r shl 1 else ((-r) shl 1) - 1
-                val q = folded ushr k
-                val rem = folded and ((1 shl k) - 1)
+                val r = bestRes[i].toLong()
+                val folded = if (r >= 0L) r shl 1 else ((-r) shl 1) - 1L
+                val q = (folded ushr k).toInt()
+                val rem = (folded and remMask).toInt()
                 bw.writeUnary(q)
                 if (k > 0) {
                     bw.writeBits(rem, k)
@@ -599,6 +620,7 @@ internal class FlacEncoder(
     companion object {
         private const val BLOCK_SIZE = 4096
         private const val MAX_ARTWORK_BYTES = 8 * 1024 * 1024
+        private const val MAX_RICE_QUOTIENT = 1024L
 
         private val CRC8_TABLE = IntArray(256).apply {
             for (i in 0 until 256) {

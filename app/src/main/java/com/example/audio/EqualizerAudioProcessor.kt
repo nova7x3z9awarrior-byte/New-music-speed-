@@ -36,27 +36,43 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
     private var isFloatEncoding = false
     private var bytesPerFrame = 4
 
-    // 6 filter stages: 5 EQ bands + 1 Bass Boost shelf
+    // 6 filter stages: 5 EQ bands + 1 Bass Boost shelf (active + target for zipper-free smoothing)
     private val b0 = FloatArray(6)
     private val b1 = FloatArray(6)
     private val b2 = FloatArray(6)
     private val a1 = FloatArray(6)
     private val a2 = FloatArray(6)
 
+    private val tb0 = FloatArray(6)
+    private val tb1 = FloatArray(6)
+    private val tb2 = FloatArray(6)
+    private val ta1 = FloatArray(6)
+    private val ta2 = FloatArray(6)
+
     private var x1 = Array(6) { FloatArray(0) }
     private var x2 = Array(6) { FloatArray(0) }
     private var y1 = Array(6) { FloatArray(0) }
     private var y2 = Array(6) { FloatArray(0) }
 
+    private val stageWanted = BooleanArray(6)
     private val activeStages = IntArray(6)
     private var activeStageCount = 0
 
     private var targetGain = 1.0f
     private var activeGain = 1.0f
+    private var wasBypassed = true
+    private var coeffsNeedSmoothing = false
+
+    @Volatile
+    private var ditherEnabled = true
 
     private var scratchShorts = ShortArray(0)
     private var scratchFloats = FloatArray(0)
     private var ditherSeed: Int = 0x4F1B_BCDA
+
+    fun setDitherEnabled(enabled: Boolean) {
+        ditherEnabled = enabled
+    }
 
     fun setSettings(newSettings: EqualizerSettings) {
         val normalized = newSettings.copy(
@@ -71,7 +87,7 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
     }
 
     fun snapTargetsImmediate() {
-        updateCoefficientsIfNeeded(force = true)
+        updateCoefficientsIfNeeded(force = true, snap = true)
         activeGain = targetGain
     }
 
@@ -111,8 +127,9 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         }
 
         clearFilterHistory()
-        updateCoefficientsIfNeeded(force = true)
+        updateCoefficientsIfNeeded(force = true, snap = true)
         activeGain = targetGain
+        wasBypassed = true
         return inputAudioFormat
     }
 
@@ -144,6 +161,10 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
             )
 
         if (isFlat) {
+            if (!wasBypassed) {
+                clearFilterHistory()
+                wasBypassed = true
+            }
             activeGain = 1.0f
             val outBuffer = replaceOutputBuffer(usableBytes)
             val oldLimit = inputBuffer.limit()
@@ -154,7 +175,9 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
             return
         }
 
-        updateCoefficientsIfNeeded(force = false)
+        val snapOnEnable = wasBypassed
+        wasBypassed = false
+        updateCoefficientsIfNeeded(force = snapOnEnable, snap = snapOnEnable)
 
         val chCount = channels
         val totalSamples = frames * chCount
@@ -173,15 +196,28 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         val floats = scratchFloats
         val shorts = scratchShorts
         val useFloat = isFloatEncoding
+        val applyDither = ditherEnabled
         val tgtGain = targetGain
         var curGain = activeGain
         var seed = ditherSeed
         val stages = activeStages
         val stCount = activeStageCount
+        val smoothing = coeffsNeedSmoothing
+        val coeffStep = 0.015f
 
         var sIdx = 0
         for (f in 0 until frames) {
             curGain += (tgtGain - curGain) * 0.008f
+            if (smoothing) {
+                for (aIdx in 0 until stCount) {
+                    val st = stages[aIdx]
+                    b0[st] += (tb0[st] - b0[st]) * coeffStep
+                    b1[st] += (tb1[st] - b1[st]) * coeffStep
+                    b2[st] += (tb2[st] - b2[st]) * coeffStep
+                    a1[st] += (ta1[st] - a1[st]) * coeffStep
+                    a2[st] += (ta2[st] - a2[st]) * coeffStep
+                }
+            }
             for (ch in 0 until chCount) {
                 var v = if (useFloat) floats[sIdx + ch] else shorts[sIdx + ch] * invShort
                 v *= curGain
@@ -208,16 +244,44 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
                 if (useFloat) {
                     // Preserve float headroom for downstream FreeverbAudioProcessor; clamp only NaN/extreme peaks
                     floats[sIdx + ch] = v.coerceIn(-4f, 4f)
-                } else {
+                } else if (applyDither) {
                     val safe = softClip(v)
                     seed = seed xor (seed shl 13)
                     seed = seed xor (seed ushr 17)
                     seed = seed xor (seed shl 5)
                     val tpdf = ((seed and 0xFFFF) - ((seed ushr 16) and 0xFFFF)) * (1f / 65536f)
                     shorts[sIdx + ch] = (safe * 32767f + tpdf).roundToInt().coerceIn(-32768, 32767).toShort()
+                } else {
+                    shorts[sIdx + ch] = (v.coerceIn(-1f, 1f) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
                 }
             }
             sIdx += chCount
+        }
+        if (smoothing) {
+            var stillMoving = false
+            var needsRebuild = false
+            for (aIdx in 0 until stCount) {
+                val st = stages[aIdx]
+                if (abs(tb0[st] - b0[st]) > 1e-5f ||
+                    abs(tb1[st] - b1[st]) > 1e-5f ||
+                    abs(tb2[st] - b2[st]) > 1e-5f ||
+                    abs(ta1[st] - a1[st]) > 1e-5f ||
+                    abs(ta2[st] - a2[st]) > 1e-5f
+                ) {
+                    stillMoving = true
+                } else {
+                    b0[st] = tb0[st]; b1[st] = tb1[st]; b2[st] = tb2[st]
+                    a1[st] = ta1[st]; a2[st] = ta2[st]
+                    if (!stageWanted[st]) {
+                        clearStageHistory(st)
+                        needsRebuild = true
+                    }
+                }
+            }
+            if (needsRebuild) {
+                rebuildActiveStages(includeSmoothingToUnity = true)
+            }
+            coeffsNeedSmoothing = stillMoving
         }
         activeGain = curGain
         ditherSeed = seed
@@ -234,7 +298,7 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
 
     override fun onFlush() {
         clearFilterHistory()
-        updateCoefficientsIfNeeded(force = true)
+        updateCoefficientsIfNeeded(force = true, snap = true)
         activeGain = targetGain
     }
 
@@ -246,19 +310,52 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
 
     private fun clearFilterHistory() {
         for (stage in 0 until 6) {
-            x1[stage].fill(0f)
-            x2[stage].fill(0f)
-            y1[stage].fill(0f)
-            y2[stage].fill(0f)
+            clearStageHistory(stage)
         }
     }
 
-    private fun updateCoefficientsIfNeeded(force: Boolean) {
+    private fun clearStageHistory(stage: Int) {
+        x1[stage].fill(0f)
+        x2[stage].fill(0f)
+        y1[stage].fill(0f)
+        y2[stage].fill(0f)
+    }
+
+    private fun isCoeffUnity(stage: Int): Boolean {
+        return abs(b0[stage] - 1f) <= 1e-5f &&
+            abs(b1[stage]) <= 1e-5f &&
+            abs(b2[stage]) <= 1e-5f &&
+            abs(a1[stage]) <= 1e-5f &&
+            abs(a2[stage]) <= 1e-5f
+    }
+
+    private fun rebuildActiveStages(includeSmoothingToUnity: Boolean) {
+        var count = 0
+        for (st in 0 until 6) {
+            if (stageWanted[st] || (includeSmoothingToUnity && !isCoeffUnity(st))) {
+                activeStages[count++] = st
+            }
+        }
+        activeStageCount = count
+    }
+
+    private fun updateCoefficientsIfNeeded(force: Boolean, snap: Boolean) {
         if (!force && !coeffsDirty) return
         coeffsDirty = false
         val s = settings
         val bands = s.normalizedBands()
         val fs = sampleRate.toDouble().coerceAtLeast(8000.0)
+
+        // Prevent excessive low-shelf stacking when both 60Hz EQ and 95Hz Bass Boost are boosted strongly.
+        val band0Gain = bands[0].toDouble()
+        var bassBoostGain = s.bassBoostDb.toDouble()
+        if (band0Gain > 0.0 && bassBoostGain > 0.0) {
+            val combined = band0Gain + bassBoostGain
+            if (combined > 14.0) {
+                val excess = combined - 14.0
+                bassBoostGain = (bassBoostGain - excess).coerceAtLeast(0.0)
+            }
+        }
 
         targetGain = if (s.enabled) {
             10.0.pow(s.preampDb.toDouble() / 20.0).toFloat()
@@ -267,7 +364,7 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         }
 
         // Band 0: 60 Hz Low-Shelf
-        configureLowShelf(stage = 0, freqHz = 60.0, gainDb = bands[0].toDouble(), fs = fs)
+        configureLowShelf(stage = 0, freqHz = 60.0, gainDb = band0Gain, fs = fs)
         // Band 1: 230 Hz Peaking
         configurePeaking(stage = 1, freqHz = 230.0, q = 1.1, gainDb = bands[1].toDouble(), fs = fs)
         // Band 2: 910 Hz Peaking
@@ -277,16 +374,29 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         // Band 4: 14000 Hz High-Shelf (clamped below Nyquist)
         configureHighShelf(stage = 4, freqHz = minOf(14000.0, fs * 0.42), gainDb = bands[4].toDouble(), fs = fs)
         // Stage 5: 95 Hz Bass Boost Shelf
-        configureLowShelf(stage = 5, freqHz = 95.0, gainDb = s.bassBoostDb.toDouble(), fs = fs)
+        configureLowShelf(stage = 5, freqHz = 95.0, gainDb = bassBoostGain, fs = fs)
 
-        var count = 0
-        if (abs(bands[0]) >= 0.05f) activeStages[count++] = 0
-        if (abs(bands[1]) >= 0.05f) activeStages[count++] = 1
-        if (abs(bands[2]) >= 0.05f) activeStages[count++] = 2
-        if (abs(bands[3]) >= 0.05f) activeStages[count++] = 3
-        if (abs(bands[4]) >= 0.05f) activeStages[count++] = 4
-        if (s.bassBoostDb >= 0.05f) activeStages[count++] = 5
-        activeStageCount = count
+        stageWanted[0] = abs(bands[0]) >= 0.05f
+        stageWanted[1] = abs(bands[1]) >= 0.05f
+        stageWanted[2] = abs(bands[2]) >= 0.05f
+        stageWanted[3] = abs(bands[3]) >= 0.05f
+        stageWanted[4] = abs(bands[4]) >= 0.05f
+        stageWanted[5] = bassBoostGain >= 0.05
+
+        if (snap) {
+            for (st in 0 until 6) {
+                b0[st] = tb0[st]; b1[st] = tb1[st]; b2[st] = tb2[st]
+                a1[st] = ta1[st]; a2[st] = ta2[st]
+                if (!stageWanted[st]) {
+                    clearStageHistory(st)
+                }
+            }
+            coeffsNeedSmoothing = false
+            rebuildActiveStages(includeSmoothingToUnity = false)
+        } else {
+            coeffsNeedSmoothing = true
+            rebuildActiveStages(includeSmoothingToUnity = true)
+        }
     }
 
     private fun configurePeaking(stage: Int, freqHz: Double, q: Double, gainDb: Double, fs: Double) {
@@ -300,11 +410,11 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         val alpha = sin(w0) / (2.0 * q)
 
         val rawA0 = 1.0 + alpha / a
-        b0[stage] = ((1.0 + alpha * a) / rawA0).toFloat()
-        b1[stage] = ((-2.0 * cosW0) / rawA0).toFloat()
-        b2[stage] = ((1.0 - alpha * a) / rawA0).toFloat()
-        a1[stage] = ((-2.0 * cosW0) / rawA0).toFloat()
-        a2[stage] = ((1.0 - alpha / a) / rawA0).toFloat()
+        tb0[stage] = ((1.0 + alpha * a) / rawA0).toFloat()
+        tb1[stage] = ((-2.0 * cosW0) / rawA0).toFloat()
+        tb2[stage] = ((1.0 - alpha * a) / rawA0).toFloat()
+        ta1[stage] = ((-2.0 * cosW0) / rawA0).toFloat()
+        ta2[stage] = ((1.0 - alpha / a) / rawA0).toFloat()
     }
 
     private fun configureLowShelf(stage: Int, freqHz: Double, gainDb: Double, fs: Double) {
@@ -319,11 +429,11 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         val twoSqrtAAlpha = 2.0 * kotlin.math.sqrt(a) * alpha
 
         val rawA0 = (a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha
-        b0[stage] = ((a * ((a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha)) / rawA0).toFloat()
-        b1[stage] = ((2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0)) / rawA0).toFloat()
-        b2[stage] = ((a * ((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha)) / rawA0).toFloat()
-        a1[stage] = ((-2.0 * ((a - 1.0) + (a + 1.0) * cosW0)) / rawA0).toFloat()
-        a2[stage] = (((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha) / rawA0).toFloat()
+        tb0[stage] = ((a * ((a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha)) / rawA0).toFloat()
+        tb1[stage] = ((2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0)) / rawA0).toFloat()
+        tb2[stage] = ((a * ((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha)) / rawA0).toFloat()
+        ta1[stage] = ((-2.0 * ((a - 1.0) + (a + 1.0) * cosW0)) / rawA0).toFloat()
+        ta2[stage] = (((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha) / rawA0).toFloat()
     }
 
     private fun configureHighShelf(stage: Int, freqHz: Double, gainDb: Double, fs: Double) {
@@ -338,19 +448,19 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         val twoSqrtAAlpha = 2.0 * kotlin.math.sqrt(a) * alpha
 
         val rawA0 = (a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha
-        b0[stage] = ((a * ((a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha)) / rawA0).toFloat()
-        b1[stage] = ((-2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0)) / rawA0).toFloat()
-        b2[stage] = ((a * ((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha)) / rawA0).toFloat()
-        a1[stage] = ((2.0 * ((a - 1.0) - (a + 1.0) * cosW0)) / rawA0).toFloat()
-        a2[stage] = (((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha) / rawA0).toFloat()
+        tb0[stage] = ((a * ((a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha)) / rawA0).toFloat()
+        tb1[stage] = ((-2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0)) / rawA0).toFloat()
+        tb2[stage] = ((a * ((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha)) / rawA0).toFloat()
+        ta1[stage] = ((2.0 * ((a - 1.0) - (a + 1.0) * cosW0)) / rawA0).toFloat()
+        ta2[stage] = (((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha) / rawA0).toFloat()
     }
 
     private fun setUnity(stage: Int) {
-        b0[stage] = 1f
-        b1[stage] = 0f
-        b2[stage] = 0f
-        a1[stage] = 0f
-        a2[stage] = 0f
+        tb0[stage] = 1f
+        tb1[stage] = 0f
+        tb2[stage] = 0f
+        ta1[stage] = 0f
+        ta2[stage] = 0f
     }
 
     private fun softClip(x: Float): Float {

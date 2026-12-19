@@ -13,6 +13,8 @@ import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Log
+import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -22,7 +24,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 
 sealed class DeleteFileResult {
     data object Deleted : DeleteFileResult()
@@ -39,7 +40,17 @@ class MediaLibraryScanner(private val context: Context) {
         val durationMs: Long
     )
 
-    private val localFileMetaCache = ConcurrentHashMap<String, ExtractedMeta>()
+    private val localFileMetaCache = LruCache<String, ExtractedMeta>(512)
+
+    private fun getCachedMeta(key: String): ExtractedMeta? = synchronized(localFileMetaCache) {
+        localFileMetaCache.get(key)
+    }
+
+    private fun putCachedMeta(key: String, meta: ExtractedMeta) {
+        synchronized(localFileMetaCache) {
+            localFileMetaCache.put(key, meta)
+        }
+    }
 
     suspend fun scanDeviceMediaStore(
         minDurationMs: Long = 1000L,
@@ -201,10 +212,10 @@ class MediaLibraryScanner(private val context: Context) {
         return files.map { file ->
             val uri = Uri.fromFile(file)
             val cacheKey = "${file.absolutePath}_${file.lastModified()}_${file.length()}"
-            val meta = localFileMetaCache[cacheKey]?.takeIf { it.durationMs > 0L }
+            val meta = getCachedMeta(cacheKey)?.takeIf { it.durationMs > 0L }
                 ?: extractMetadata(uri).also { extracted ->
                     if (extracted.durationMs > 0L) {
-                        localFileMetaCache[cacheKey] = extracted
+                        putCachedMeta(cacheKey, extracted)
                     }
                 }
             val ext = file.extension.lowercase()
@@ -275,6 +286,9 @@ class MediaLibraryScanner(private val context: Context) {
                     if (updatedRows > 0) {
                         track.copy(title = sanitized)
                     } else null
+                } catch (sec: SecurityException) {
+                    Log.w("MediaLibraryScanner", "Rename denied by scoped storage for ${track.uri}", sec)
+                    null
                 } catch (_: Throwable) {
                     null
                 }

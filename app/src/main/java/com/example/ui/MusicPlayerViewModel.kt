@@ -195,6 +195,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var saveDspJob: Job? = null
     private var exportJob: Job? = null
     private var rebuildJob: Job? = null
+    private var refreshJob: Job? = null
     private var mediaObserverDebounceJob: Job? = null
     private var mediaStoreObserver: ContentObserver? = null
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -202,7 +203,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var pendingSeekPositionMs: Long = 0L
     private var pendingSeekTimestampMs: Long = 0L
     private var isCustomQueue: Boolean = false
-    private var pendingQueueAndIndex: Pair<List<AudioTrackItem>, Int>? = null
+    private var pendingQueueAndIndex: Triple<List<AudioTrackItem>, Int, Long>? = null
     private var pendingDeleteTrack: AudioTrackItem? = null
     private var deviceTracksCache: List<AudioTrackItem> = emptyList()
     private var exportedTracksCache: List<AudioTrackItem> = emptyList()
@@ -231,9 +232,16 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         if (durationMs <= 0L) return
         val active = _uiState.value.currentTrack ?: return
         if (active.durationMs > 0L) return
+        val trackId = active.id
+        deviceTracksCache = deviceTracksCache.map {
+            if (it.id == trackId && it.durationMs <= 0L) it.copy(durationMs = durationMs) else it
+        }
+        exportedTracksCache = exportedTracksCache.map {
+            if (it.id == trackId && it.durationMs <= 0L) it.copy(durationMs = durationMs) else it
+        }
         _uiState.update { state ->
             val curr = state.currentTrack
-            if (curr == null || curr.id != active.id || curr.durationMs > 0L) state
+            if (curr == null || curr.id != trackId || curr.durationMs > 0L) state
             else {
                 val updated = curr.copy(durationMs = durationMs)
                 state.copy(
@@ -582,7 +590,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     controller.shuffleModeEnabled = _uiState.value.shuffleEnabled
                     applyDspToPlayer()
                     if (pending != null) {
-                        setQueueAndPlay(pending.first, pending.second)
+                        setQueueAndPlay(pending.first, pending.second, pending.third)
                     } else {
                         val s = _uiState.value
                         if (s.queue.isNotEmpty() && s.currentTrack != null && s.currentQueueIndex in s.queue.indices) {
@@ -665,18 +673,19 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         showScanBar: Boolean = true,
         announceCount: Boolean = false
     ) {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             if (showScanBar) {
                 _uiState.update { it.copy(isScanning = true) }
             }
-            if (hasPermission) {
+            val newDeviceTracks = if (hasPermission) {
                 val minMs = (latestPrefs.minTrackDurationSec.coerceAtLeast(1)) * 1000L
-                deviceTracksCache = scanner.scanDeviceMediaStore(
+                scanner.scanDeviceMediaStore(
                     minDurationMs = minMs,
                     musicFilesOnly = latestPrefs.musicFilesOnly
                 )
             } else {
-                deviceTracksCache = emptyList()
+                emptyList()
             }
             if (!hasPrunedDeadImports && latestPrefs.importedTracks.isNotEmpty()) {
                 hasPrunedDeadImports = true
@@ -687,7 +696,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             } else {
                 hasPrunedDeadImports = true
             }
-            exportedTracksCache = scanner.scanAppExports()
+            val newExportedTracks = scanner.scanAppExports()
+            deviceTracksCache = newDeviceTracks
+            exportedTracksCache = newExportedTracks
             rebuildAllTracksListSuspend()
             _uiState.update { it.copy(isScanning = false) }
             if (announceCount) {
@@ -738,8 +749,20 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         var restoredQueue: List<AudioTrackItem> = emptyList()
         var restoredIdx = -1
         var restoredPosMs = 0L
+        var markSessionRestored = false
+        var restoredProgress: PlaybackProgress? = null
+        var fallbackDurationMs: Long? = null
 
         _uiState.update { state ->
+            // Reset per-attempt locals in case StateFlow.update retries on contention
+            newlyRestoredTrack = null
+            restoredQueue = emptyList()
+            restoredIdx = -1
+            restoredPosMs = 0L
+            markSessionRestored = false
+            restoredProgress = null
+            fallbackDurationMs = null
+
             val hasLoadedControllerItems = (mediaController?.mediaItemCount ?: 0) > 0
             val updatedQueue = when {
                 state.queue.isEmpty() && prefsSnapshot.lastCustomQueue && prefsSnapshot.lastQueueIds.isNotEmpty() -> {
@@ -772,7 +795,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
             val current: AudioTrackItem? = when {
                 matchedSaved != null -> {
-                    hasRestoredInitialSession = true
+                    markSessionRestored = true
                     newlyRestoredTrack = matchedSaved
                     matchedSaved
                 }
@@ -780,7 +803,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     // Wait until device scan finishes before giving up on finding lastTrackId
                     val waitingOnDevice = state.hasAudioPermission && deviceSnapshot.isEmpty()
                     if (!waitingOnDevice && sortedVisible.isNotEmpty()) {
-                        hasRestoredInitialSession = true
+                        markSessionRestored = true
                     }
                     updatedQueue.firstOrNull()
                 }
@@ -803,9 +826,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 restoredQueue = finalQueue
                 restoredIdx = idx
                 restoredPosMs = pos
-                _progressState.value = PlaybackProgress(positionMs = pos, durationMs = dur)
-            } else if (_progressState.value.durationMs <= 0L && current != null && current.durationMs > 0L) {
-                _progressState.value = _progressState.value.copy(durationMs = current.durationMs)
+                restoredProgress = PlaybackProgress(positionMs = pos, durationMs = dur)
+            } else if (current != null && current.durationMs > 0L) {
+                fallbackDurationMs = current.durationMs
             }
 
             state.copy(
@@ -815,6 +838,16 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 currentTrack = current,
                 currentQueueIndex = idx
             )
+        }
+
+        if (markSessionRestored) {
+            hasRestoredInitialSession = true
+        }
+        val prog = restoredProgress
+        if (prog != null) {
+            _progressState.value = prog
+        } else if (fallbackDurationMs != null && _progressState.value.durationMs <= 0L) {
+            _progressState.value = _progressState.value.copy(durationMs = fallbackDurationMs!!)
         }
 
         val restored = newlyRestoredTrack
@@ -1067,6 +1100,10 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         userInitiatedPlaybackOrSelection = true
         hasRestoredInitialSession = true
 
+        if (_uiState.value.rememberPerTrackEffects) {
+            saveDspJob?.cancel()
+            saveDspJob = null
+        }
         persistCurrentTrackPresetIfNeeded()
         restoreTrackPresetIfNeeded(targetTrack)
 
@@ -1089,7 +1126,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             controller.prepare()
             controller.play()
         } else {
-            pendingQueueAndIndex = queueList to startIndex
+            pendingQueueAndIndex = Triple(queueList, startIndex, safePos)
         }
         persistCurrentSessionNow()
     }
@@ -1218,12 +1255,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         mutable.removeAt(index)
 
         val controller = mediaController
-        if (controller != null && index < controller.mediaItemCount) {
-            controller.removeMediaItem(index)
-        }
 
         if (mutable.isEmpty()) {
-            stopPlaybackCompletely()
             _uiState.update {
                 it.copy(
                     queue = emptyList(),
@@ -1232,21 +1265,44 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
             _progressState.value = PlaybackProgress()
+            if (controller != null && index < controller.mediaItemCount) {
+                controller.removeMediaItem(index)
+            }
+            stopPlaybackCompletely()
             return
         }
 
+        val removingCurrent = index == state.currentQueueIndex
         val newIdx = when {
             index < state.currentQueueIndex -> state.currentQueueIndex - 1
             index == state.currentQueueIndex -> index.coerceAtMost(mutable.lastIndex)
             else -> state.currentQueueIndex
         }.coerceIn(0, mutable.lastIndex)
+        val newTrack = mutable.getOrNull(newIdx)
+
+        if (removingCurrent && newTrack != null && state.currentTrack?.id != newTrack.id) {
+            if (state.rememberPerTrackEffects) {
+                saveDspJob?.cancel()
+                saveDspJob = null
+            }
+            persistCurrentTrackPresetIfNeeded()
+            restoreTrackPresetIfNeeded(newTrack)
+            applyDspToPlayer()
+        }
 
         _uiState.update {
             it.copy(
                 queue = mutable,
                 currentQueueIndex = newIdx,
-                currentTrack = mutable.getOrNull(newIdx)
+                currentTrack = newTrack
             )
+        }
+
+        if (controller != null && index < controller.mediaItemCount) {
+            controller.removeMediaItem(index)
+        }
+        if (removingCurrent) {
+            persistCurrentSessionNow()
         }
     }
 
@@ -2199,6 +2255,10 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             val skipPresetSwap = suppressNextTransitionPresetSync
             suppressNextTransitionPresetSync = false
             if (!skipPresetSwap && prev != null && prev.id != track.id) {
+                if (_uiState.value.rememberPerTrackEffects) {
+                    saveDspJob?.cancel()
+                    saveDspJob = null
+                }
                 persistCurrentTrackPresetIfNeeded()
                 restoreTrackPresetIfNeeded(track)
             }
@@ -2244,13 +2304,13 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun AudioTrackItem.toMediaItem(): MediaItem {
+        // Do NOT set artworkUri to the raw audio URI: Android SystemUI resolves audio URIs via
+        // MediaStore's shared album_id cache, which leaks unrelated cover art into notifications.
+        // PlaybackService extracts strictly each track's own embedded picture tags instead.
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
-        if (uri.isNotBlank()) {
-            metaBuilder.setArtworkUri(Uri.parse(uri))
-        }
         val builder = MediaItem.Builder()
             .setMediaId(id)
             .setUri(Uri.parse(uri))
@@ -2268,6 +2328,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         sleepTimerJob?.cancel()
         exportJob?.cancel()
         rebuildJob?.cancel()
+        refreshJob?.cancel()
         mediaObserverDebounceJob?.cancel()
         mediaStoreObserver?.let {
             try {
