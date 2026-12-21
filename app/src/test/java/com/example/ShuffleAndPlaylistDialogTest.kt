@@ -9,6 +9,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import com.example.audio.PlaybackService
 import com.example.audio.QueueShuffleOrder
 import com.example.audio.ShuffleHistoryTracker
 import com.example.audio.ShuffleOrderManager
@@ -20,10 +22,13 @@ import com.example.ui.MusicPlayerUiState
 import com.example.ui.PlaylistSummary
 import com.example.ui.screens.CreateOrPickPlaylistDialog
 import com.example.ui.theme.MusicSpeedTheme
+import android.os.Looper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -301,6 +306,78 @@ class ShuffleAndPlaylistDialogTest {
         composeRule.onNodeWithTag("sleep_timer_end_of_track").assertIsDisplayed().performClick()
         assertEquals(com.example.audio.DspEngineController.SLEEP_TIMER_END_OF_TRACK, selected)
         assertTrue(dismissed)
+    }
+
+    @Test
+    fun `clearShuffleOrder with loaded ExoPlayer queue does not throw IllegalArgumentException`() {
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        try {
+            val service = controller.get()
+            val playerField = PlaybackService::class.java.getDeclaredField("exoPlayer").apply {
+                isAccessible = true
+            }
+            val exoPlayer = playerField.get(service) as androidx.media3.exoplayer.ExoPlayer
+            val items = listOf(
+                MediaItem.Builder().setMediaId("s1").setUri("content://media/external/audio/media/1").build(),
+                MediaItem.Builder().setMediaId("s2").setUri("content://media/external/audio/media/2").build(),
+                MediaItem.Builder().setMediaId("s3").setUri("content://media/external/audio/media/3").build()
+            )
+
+            // Song 1 loaded, then clearShuffleOrder (matches switching to Song 2 with shuffle OFF)
+            exoPlayer.setMediaItems(items, 0, 0L)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(3, exoPlayer.mediaItemCount)
+
+            service.clearShuffleOrder()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            // Switch to Song 2 with same list & clearShuffleOrder again
+            exoPlayer.setMediaItems(items, 1, 0L)
+            service.clearShuffleOrder()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, exoPlayer.currentMediaItemIndex)
+            assertTrue(com.example.audio.DspEngineController.shuffleOrderIndices.value.isEmpty())
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun `deferred and mismatched rebuildShuffleOrder applies cleanly once ExoPlayer timeline updates`() {
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        try {
+            val service = controller.get()
+            val playerField = PlaybackService::class.java.getDeclaredField("exoPlayer").apply {
+                isAccessible = true
+            }
+            val exoPlayer = playerField.get(service) as androidx.media3.exoplayer.ExoPlayer
+            val initialItems = (1..3).map {
+                MediaItem.Builder().setMediaId("a$it").setUri("content://media/external/audio/media/$it").build()
+            }
+            val newItems = (1..5).map {
+                MediaItem.Builder().setMediaId("b$it").setUri("content://media/external/audio/media/$it").build()
+            }
+
+            exoPlayer.shuffleModeEnabled = true
+            exoPlayer.setMediaItems(initialItems, 0, 0L)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            // Request shuffle order for new 5-item queue before ExoPlayer has replaced the 3-item queue
+            service.rebuildShuffleOrder(itemCount = 5, currentIndex = 2, deferUntilPlaylistChange = true)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            // Now apply the 5-item queue and verify no crash and valid published permutation starting at index 2
+            exoPlayer.setMediaItems(newItems, 2, 0L)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val published = com.example.audio.DspEngineController.shuffleOrderIndices.value
+            assertEquals(5, published.size)
+            assertEquals(2, published.first())
+            assertEquals(setOf(0, 1, 2, 3, 4), published.toSet())
+            assertEquals(5, exoPlayer.mediaItemCount)
+        } finally {
+            controller.destroy()
+        }
     }
 }
 

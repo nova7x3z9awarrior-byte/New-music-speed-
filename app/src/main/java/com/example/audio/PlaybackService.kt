@@ -296,21 +296,30 @@ object DspEngineController {
         setSleepTimerMinutes(0)
     }
 
-    fun restoreShuffleOrder(savedOrder: List<Int>, itemCount: Int, currentIndex: Int) {
+    fun restoreShuffleOrder(
+        savedOrder: List<Int>,
+        itemCount: Int,
+        currentIndex: Int,
+        deferUntilPlaylistChange: Boolean = false
+    ) {
         val service = serviceInstance
         if (service != null) {
             pendingShuffleRestore = null
-            service.restoreShuffleOrder(savedOrder, itemCount, currentIndex)
+            service.restoreShuffleOrder(savedOrder, itemCount, currentIndex, deferUntilPlaylistChange)
         } else {
             pendingShuffleRestore = Triple(savedOrder, itemCount, currentIndex)
             publishShuffleOrder(savedOrder)
         }
     }
 
-    fun rebuildShuffleOrder(itemCount: Int, currentIndex: Int) {
+    fun rebuildShuffleOrder(
+        itemCount: Int,
+        currentIndex: Int,
+        deferUntilPlaylistChange: Boolean = false
+    ) {
         pendingShuffleRestore = null
         val service = serviceInstance ?: return
-        service.rebuildShuffleOrder(itemCount, currentIndex)
+        service.rebuildShuffleOrder(itemCount, currentIndex, deferUntilPlaylistChange)
     }
 
     fun ensureShuffleOrderSize(itemCount: Int, currentIndex: Int) {
@@ -1026,6 +1035,7 @@ class PlaybackService : MediaSessionService() {
     private var sleepTimerEndOfTrackActive = false
     private val historyTracker = ShuffleHistoryTracker()
     private val shuffleOrderManager = ShuffleOrderManager()
+    private var pendingShuffleOrder: IntArray? = null
     private lateinit var timePitchProcessor: NaturalTimePitchAudioProcessor
     private lateinit var equalizerProcessor: EqualizerAudioProcessor
     private lateinit var reverbProcessor: FreeverbAudioProcessor
@@ -1175,9 +1185,18 @@ class PlaybackService : MediaSessionService() {
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 if (timeline.isEmpty) {
+                    pendingShuffleOrder = null
                     historyTracker.clear()
                     shuffleOrderManager.clear()
                     DspEngineController.publishShuffleOrder(emptyList())
+                    return
+                }
+                val pending = pendingShuffleOrder
+                if (pending != null && pending.size == timeline.windowCount &&
+                    player.mediaItemCount == pending.size
+                ) {
+                    pendingShuffleOrder = null
+                    player.setShuffleOrder(QueueShuffleOrder(pending))
                 }
             }
         })
@@ -1263,19 +1282,61 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun applyShuffleOrderArray(arr: IntArray) {
-        exoPlayer?.setShuffleOrder(QueueShuffleOrder(arr))
-        DspEngineController.publishShuffleOrder(arr.toList())
+    private fun runOnPlayerThread(block: (ExoPlayer) -> Unit) {
+        val player = exoPlayer ?: return
+        val looper = player.applicationLooper
+        if (Looper.myLooper() == looper) {
+            block(player)
+        } else {
+            Handler(looper).post {
+                val active = exoPlayer ?: return@post
+                block(active)
+            }
+        }
     }
 
-    internal fun restoreShuffleOrder(savedOrder: List<Int>, itemCount: Int, currentIndex: Int) {
+    private fun applyShuffleOrderArray(arr: IntArray, deferUntilPlaylistChange: Boolean = false) {
+        val snapshot = arr.copyOf()
+        DspEngineController.publishShuffleOrder(snapshot.toList())
+        if (exoPlayer == null) {
+            pendingShuffleOrder = snapshot.takeIf { it.isNotEmpty() }
+            return
+        }
+        runOnPlayerThread { player ->
+            if (snapshot.isEmpty()) {
+                pendingShuffleOrder = null
+                val count = player.mediaItemCount
+                if (count == 0) {
+                    player.setShuffleOrder(QueueShuffleOrder(IntArray(0)))
+                }
+                return@runOnPlayerThread
+            }
+            if (deferUntilPlaylistChange || player.mediaItemCount != snapshot.size) {
+                pendingShuffleOrder = snapshot
+            } else {
+                pendingShuffleOrder = null
+                player.setShuffleOrder(QueueShuffleOrder(snapshot))
+            }
+        }
+    }
+
+    internal fun restoreShuffleOrder(
+        savedOrder: List<Int>,
+        itemCount: Int,
+        currentIndex: Int,
+        deferUntilPlaylistChange: Boolean = false
+    ) {
         val arr = shuffleOrderManager.restore(savedOrder, itemCount, currentIndex)
-        applyShuffleOrderArray(arr)
+        applyShuffleOrderArray(arr, deferUntilPlaylistChange)
     }
 
-    internal fun rebuildShuffleOrder(itemCount: Int, currentIndex: Int) {
+    internal fun rebuildShuffleOrder(
+        itemCount: Int,
+        currentIndex: Int,
+        deferUntilPlaylistChange: Boolean = false
+    ) {
         val arr = shuffleOrderManager.rebuild(itemCount, currentIndex)
-        applyShuffleOrderArray(arr)
+        applyShuffleOrderArray(arr, deferUntilPlaylistChange)
     }
 
     internal fun ensureShuffleOrderSize(itemCount: Int, currentIndex: Int) {
@@ -1310,8 +1371,14 @@ class PlaybackService : MediaSessionService() {
 
     internal fun clearShuffleOrder() {
         shuffleOrderManager.clear()
-        exoPlayer?.setShuffleOrder(QueueShuffleOrder(IntArray(0)))
+        pendingShuffleOrder = null
         DspEngineController.publishShuffleOrder(emptyList())
+        // Never pass a zero-length ShuffleOrder to ExoPlayer while mediaItemCount > 0,
+        // because ExoPlayerImpl.setShuffleOrder asserts length == mediaSourceHolderSnapshots.size.
+        runOnPlayerThread { player ->
+            val count = player.mediaItemCount
+            player.setShuffleOrder(QueueShuffleOrder(IntArray(count) { it }))
+        }
     }
 
     internal fun removeFromShuffleHistory(mediaId: String) {

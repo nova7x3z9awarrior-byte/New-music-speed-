@@ -685,9 +685,18 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 savedOrderIds = savedShuffleOrderIds
             )
             if (restoredOrder != null) {
-                DspEngineController.restoreShuffleOrder(restoredOrder, queueList.size, startIndex)
+                DspEngineController.restoreShuffleOrder(
+                    restoredOrder,
+                    queueList.size,
+                    startIndex,
+                    deferUntilPlaylistChange = true
+                )
             } else {
-                DspEngineController.rebuildShuffleOrder(queueList.size, startIndex)
+                DspEngineController.rebuildShuffleOrder(
+                    queueList.size,
+                    startIndex,
+                    deferUntilPlaylistChange = true
+                )
             }
         }
         controller.prepare()
@@ -1235,7 +1244,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             DspEngineController.clearShuffleHistory()
             controller.setMediaItems(mediaItems, startIndex, safePos)
             if (controller.shuffleModeEnabled || _uiState.value.shuffleEnabled) {
-                DspEngineController.rebuildShuffleOrder(queueList.size, startIndex)
+                DspEngineController.rebuildShuffleOrder(
+                    queueList.size,
+                    startIndex,
+                    deferUntilPlaylistChange = true
+                )
             } else {
                 DspEngineController.clearShuffleOrder()
             }
