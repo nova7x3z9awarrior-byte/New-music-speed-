@@ -16,8 +16,12 @@ import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
@@ -28,6 +32,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -43,9 +48,15 @@ import com.google.common.util.concurrent.ListeningExecutorService
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -123,6 +134,26 @@ object DspEngineController {
     var pauseOnHeadsetUnplug: Boolean = true
         private set
 
+    const val SLEEP_TIMER_END_OF_TRACK = -1
+
+    private val _sleepTimerRemainingSec = MutableStateFlow(0)
+    val sleepTimerRemainingSec: StateFlow<Int> = _sleepTimerRemainingSec.asStateFlow()
+
+    private val _sleepTimerSelectedMinutes = MutableStateFlow(0)
+    val sleepTimerSelectedMinutes: StateFlow<Int> = _sleepTimerSelectedMinutes.asStateFlow()
+
+    private val _shuffleOrderIndices = MutableStateFlow<List<Int>>(emptyList())
+    val shuffleOrderIndices: StateFlow<List<Int>> = _shuffleOrderIndices.asStateFlow()
+
+    private val _sleepTimerFinishedEvent = MutableStateFlow(0L)
+    val sleepTimerFinishedEvent: StateFlow<Long> = _sleepTimerFinishedEvent.asStateFlow()
+
+    @Volatile
+    private var pendingSleepTimerMinutes: Int? = null
+
+    @Volatile
+    private var pendingShuffleRestore: Triple<List<Int>, Int, Int>? = null
+
     internal fun attachService(
         service: PlaybackService,
         tp: NaturalTimePitchAudioProcessor,
@@ -149,6 +180,17 @@ object DspEngineController {
         )
         rv.snapTargetsImmediate()
         service.applyHeadsetUnplugPolicy(pauseOnHeadsetUnplug)
+
+        val pendingTimer = pendingSleepTimerMinutes
+        pendingSleepTimerMinutes = null
+        if (pendingTimer != null) {
+            service.setSleepTimerMinutes(pendingTimer)
+        }
+        val pendingShuffle = pendingShuffleRestore
+        pendingShuffleRestore = null
+        if (pendingShuffle != null) {
+            service.restoreShuffleOrder(pendingShuffle.first, pendingShuffle.second, pendingShuffle.third)
+        }
     }
 
     internal fun detachService() {
@@ -210,6 +252,108 @@ object DspEngineController {
     fun updatePauseOnHeadsetUnplug(enabled: Boolean) {
         pauseOnHeadsetUnplug = enabled
         serviceInstance?.applyHeadsetUnplugPolicy(enabled)
+    }
+
+    internal fun publishSleepTimer(remainingSec: Int, selectedMinutes: Int) {
+        _sleepTimerRemainingSec.value = remainingSec.coerceAtLeast(0)
+        _sleepTimerSelectedMinutes.value = if (selectedMinutes == SLEEP_TIMER_END_OF_TRACK) {
+            SLEEP_TIMER_END_OF_TRACK
+        } else {
+            selectedMinutes.coerceAtLeast(0)
+        }
+    }
+
+    internal fun notifySleepTimerFinished() {
+        _sleepTimerFinishedEvent.value = System.currentTimeMillis()
+    }
+
+    internal fun publishShuffleOrder(indices: List<Int>) {
+        _shuffleOrderIndices.value = indices
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        val service = serviceInstance
+        if (service != null) {
+            pendingSleepTimerMinutes = null
+            service.setSleepTimerMinutes(minutes)
+        } else if (minutes == SLEEP_TIMER_END_OF_TRACK) {
+            pendingSleepTimerMinutes = SLEEP_TIMER_END_OF_TRACK
+            publishSleepTimer(0, SLEEP_TIMER_END_OF_TRACK)
+        } else if (minutes <= 0) {
+            pendingSleepTimerMinutes = null
+            publishSleepTimer(0, 0)
+        } else {
+            pendingSleepTimerMinutes = minutes
+            publishSleepTimer(minutes * 60, minutes)
+        }
+    }
+
+    fun clearPendingSleepTimer() {
+        pendingSleepTimerMinutes = null
+    }
+
+    fun cancelSleepTimer() {
+        setSleepTimerMinutes(0)
+    }
+
+    fun restoreShuffleOrder(savedOrder: List<Int>, itemCount: Int, currentIndex: Int) {
+        val service = serviceInstance
+        if (service != null) {
+            pendingShuffleRestore = null
+            service.restoreShuffleOrder(savedOrder, itemCount, currentIndex)
+        } else {
+            pendingShuffleRestore = Triple(savedOrder, itemCount, currentIndex)
+            publishShuffleOrder(savedOrder)
+        }
+    }
+
+    fun rebuildShuffleOrder(itemCount: Int, currentIndex: Int) {
+        pendingShuffleRestore = null
+        val service = serviceInstance ?: return
+        service.rebuildShuffleOrder(itemCount, currentIndex)
+    }
+
+    fun ensureShuffleOrderSize(itemCount: Int, currentIndex: Int) {
+        val service = serviceInstance ?: return
+        service.ensureShuffleOrderSize(itemCount, currentIndex)
+    }
+
+    fun placeIndexNextInShuffle(targetIndex: Int, currentIndex: Int, itemCount: Int) {
+        val service = serviceInstance ?: return
+        service.placeIndexNextInShuffle(targetIndex, currentIndex, itemCount)
+    }
+
+    fun moveShuffleOrderDisplayItem(fromDisplayIdx: Int, toDisplayIdx: Int) {
+        val service = serviceInstance ?: return
+        service.moveShuffleOrderDisplayItem(fromDisplayIdx, toDisplayIdx)
+    }
+
+    fun syncShuffleOrderOnAdd(insertAt: Int, currentIndex: Int, newCount: Int) {
+        val service = serviceInstance ?: return
+        service.syncShuffleOrderOnAdd(insertAt, currentIndex, newCount)
+    }
+
+    fun syncShuffleOrderOnRemove(removedIndex: Int, newCount: Int) {
+        val service = serviceInstance ?: return
+        service.syncShuffleOrderOnRemove(removedIndex, newCount)
+    }
+
+    fun syncShuffleOrderOnMove(fromIndex: Int, toIndex: Int) {
+        val service = serviceInstance ?: return
+        service.syncShuffleOrderOnMove(fromIndex, toIndex)
+    }
+
+    fun clearShuffleOrder() {
+        val service = serviceInstance ?: return
+        service.clearShuffleOrder()
+    }
+
+    fun removeFromShuffleHistory(mediaId: String) {
+        serviceInstance?.removeFromShuffleHistory(mediaId)
+    }
+
+    fun clearShuffleHistory() {
+        serviceInstance?.clearShuffleHistory()
     }
 
     internal fun snapAllTargetsImmediate() {
@@ -502,6 +646,374 @@ internal class EmbeddedArtworkNotificationProvider(
     }
 }
 
+/**
+ * Tracks the sequence of actually-played media IDs so Previous in shuffle mode
+ * steps back through real playback history while Next remains shuffled.
+ */
+internal class ShuffleHistoryTracker(private val maxEntries: Int = 200) {
+    private val history = ArrayDeque<String>()
+    private var lastObservedMediaId: String? = null
+    private var pendingBackTargetId: String? = null
+
+    fun onMediaItemTransition(newMediaId: String?) {
+        val normalizedNew = newMediaId?.takeIf { it.isNotBlank() }
+        val prev = lastObservedMediaId
+        lastObservedMediaId = normalizedNew
+
+        if (normalizedNew == null) {
+            pendingBackTargetId = null
+            return
+        }
+        val backTarget = pendingBackTargetId
+        if (backTarget != null) {
+            pendingBackTargetId = null
+            if (normalizedNew == backTarget) {
+                return
+            }
+        }
+        if (prev != null && prev != normalizedNew) {
+            if (history.lastOrNull() != prev) {
+                history.addLast(prev)
+                while (history.size > maxEntries) {
+                    history.removeFirst()
+                }
+            }
+        }
+    }
+
+    fun hasPrevious(
+        currentMediaId: String?,
+        itemCount: Int,
+        mediaIdAt: (Int) -> String
+    ): Boolean {
+        if (itemCount <= 0 || history.isEmpty()) return false
+        val presentIds = HashSet<String>(itemCount * 2)
+        for (i in 0 until itemCount) {
+            val id = mediaIdAt(i)
+            if (id.isNotBlank()) presentIds.add(id)
+        }
+        for (idx in history.indices.reversed()) {
+            val candidate = history[idx]
+            if (candidate != currentMediaId && candidate in presentIds) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun popPreviousIndex(
+        currentMediaId: String?,
+        itemCount: Int,
+        mediaIdAt: (Int) -> String
+    ): Pair<Int, String>? {
+        if (itemCount <= 0) return null
+        val indexById = HashMap<String, Int>(itemCount * 2)
+        for (i in 0 until itemCount) {
+            val id = mediaIdAt(i)
+            if (id.isNotBlank() && !indexById.containsKey(id)) {
+                indexById[id] = i
+            }
+        }
+        while (history.isNotEmpty()) {
+            val candidate = history.removeLast()
+            if (candidate == currentMediaId) continue
+            val mapped = indexById[candidate]
+            if (mapped != null) {
+                pendingBackTargetId = candidate
+                return mapped to candidate
+            }
+        }
+        return null
+    }
+
+    fun removeMediaId(mediaId: String) {
+        if (mediaId.isBlank()) return
+        history.removeAll { it == mediaId }
+        if (lastObservedMediaId == mediaId) {
+            lastObservedMediaId = null
+        }
+        if (pendingBackTargetId == mediaId) {
+            pendingBackTargetId = null
+        }
+    }
+
+    fun clear() {
+        history.clear()
+        lastObservedMediaId = null
+        pendingBackTargetId = null
+    }
+}
+
+/**
+ * Deterministic ShuffleOrder backed by an explicit permutation array so ExoPlayer's
+ * auto-advance, Next button, Play Next priority insertion, and Up Next Queue UI all
+ * share the exact same single source of truth.
+ */
+@OptIn(UnstableApi::class)
+internal class QueueShuffleOrder(order: IntArray) : ShuffleOrder {
+    private val shuffled: IntArray = order.copyOf()
+    private val indexInShuffled: IntArray = IntArray(shuffled.size).also { inv ->
+        for (pos in shuffled.indices) {
+            val itemIdx = shuffled[pos]
+            if (itemIdx in inv.indices) {
+                inv[itemIdx] = pos
+            }
+        }
+    }
+
+    fun toIntArray(): IntArray = shuffled.copyOf()
+
+    override fun getLength(): Int = shuffled.size
+
+    override fun getNextIndex(index: Int): Int {
+        if (index !in indexInShuffled.indices) return C.INDEX_UNSET
+        val pos = indexInShuffled[index] + 1
+        return if (pos < shuffled.size) shuffled[pos] else C.INDEX_UNSET
+    }
+
+    override fun getPreviousIndex(index: Int): Int {
+        if (index !in indexInShuffled.indices) return C.INDEX_UNSET
+        val pos = indexInShuffled[index] - 1
+        return if (pos >= 0) shuffled[pos] else C.INDEX_UNSET
+    }
+
+    override fun getLastIndex(): Int = if (shuffled.isEmpty()) C.INDEX_UNSET else shuffled.last()
+
+    override fun getFirstIndex(): Int = if (shuffled.isEmpty()) C.INDEX_UNSET else shuffled.first()
+
+    override fun cloneAndInsert(insertionIndex: Int, insertionCount: Int): ShuffleOrder {
+        if (insertionCount <= 0) return QueueShuffleOrder(shuffled)
+        val result = IntArray(shuffled.size + insertionCount)
+        var writePos = 0
+        for (value in shuffled) {
+            result[writePos++] = if (value >= insertionIndex) value + insertionCount else value
+        }
+        for (offset in 0 until insertionCount) {
+            result[writePos++] = insertionIndex + offset
+        }
+        return QueueShuffleOrder(result)
+    }
+
+    override fun cloneAndRemove(indexFrom: Int, indexToExclusive: Int): ShuffleOrder {
+        val count = (indexToExclusive - indexFrom).coerceAtLeast(0)
+        if (count == 0) return QueueShuffleOrder(shuffled)
+        val kept = ArrayList<Int>(maxOf(0, shuffled.size - count))
+        for (value in shuffled) {
+            when {
+                value < indexFrom -> kept.add(value)
+                value >= indexToExclusive -> kept.add(value - count)
+            }
+        }
+        return QueueShuffleOrder(kept.toIntArray())
+    }
+
+    override fun cloneAndClear(): ShuffleOrder = QueueShuffleOrder(IntArray(0))
+}
+
+/**
+ * Manages the active shuffle permutation for both ExoPlayer and the UI.
+ */
+internal class ShuffleOrderManager(
+    private val random: kotlin.random.Random = kotlin.random.Random.Default
+) {
+    private val order = ArrayList<Int>()
+
+    fun snapshot(): List<Int> = order.toList()
+
+    fun toIntArray(): IntArray = order.toIntArray()
+
+    fun size(): Int = order.size
+
+    fun rebuild(itemCount: Int, currentIndex: Int): IntArray {
+        order.clear()
+        if (itemCount <= 0) return IntArray(0)
+        val safeCurrent = currentIndex.coerceIn(0, itemCount - 1)
+        val others = ArrayList<Int>(itemCount - 1)
+        for (i in 0 until itemCount) {
+            if (i != safeCurrent) others.add(i)
+        }
+        others.shuffle(random)
+        order.add(safeCurrent)
+        order.addAll(others)
+        return order.toIntArray()
+    }
+
+    fun restore(savedOrder: List<Int>, itemCount: Int, currentIndex: Int): IntArray {
+        if (itemCount <= 0) {
+            order.clear()
+            return IntArray(0)
+        }
+        val valid = savedOrder.size == itemCount &&
+            savedOrder.all { it in 0 until itemCount } &&
+            savedOrder.toSet().size == itemCount
+        return if (valid) {
+            order.clear()
+            order.addAll(savedOrder)
+            order.toIntArray()
+        } else {
+            rebuild(itemCount, currentIndex)
+        }
+    }
+
+    fun ensureSize(itemCount: Int, currentIndex: Int): IntArray {
+        if (itemCount <= 0) {
+            order.clear()
+            return IntArray(0)
+        }
+        val valid = order.size == itemCount &&
+            order.all { it in 0 until itemCount } &&
+            order.toSet().size == itemCount
+        return if (valid) order.toIntArray() else rebuild(itemCount, currentIndex)
+    }
+
+    fun insertAndPlaceNext(insertIndex: Int, currentIndex: Int, newItemCount: Int): IntArray {
+        val safeInsert = insertIndex.coerceIn(0, (newItemCount - 1).coerceAtLeast(0))
+        if (order.size != newItemCount - 1) {
+            rebuild(newItemCount, currentIndex)
+            return placeNext(safeInsert, currentIndex, newItemCount)
+        }
+        for (i in order.indices) {
+            if (order[i] >= safeInsert) {
+                order[i] = order[i] + 1
+            }
+        }
+        val adjustedCurrent = if (currentIndex >= safeInsert) currentIndex + 1 else currentIndex
+        val currentPos = order.indexOf(adjustedCurrent)
+        val targetPos = if (currentPos >= 0) (currentPos + 1).coerceAtMost(order.size) else order.size
+        order.add(targetPos, safeInsert)
+        return order.toIntArray()
+    }
+
+    fun insertAtEnd(insertIndex: Int, newItemCount: Int): IntArray {
+        val safeInsert = insertIndex.coerceIn(0, (newItemCount - 1).coerceAtLeast(0))
+        if (order.size != newItemCount - 1) {
+            return rebuild(newItemCount, safeInsert)
+        }
+        for (i in order.indices) {
+            if (order[i] >= safeInsert) {
+                order[i] = order[i] + 1
+            }
+        }
+        order.add(safeInsert)
+        return order.toIntArray()
+    }
+
+    fun placeNext(targetIndex: Int, currentIndex: Int, itemCount: Int): IntArray {
+        ensureSize(itemCount, currentIndex)
+        if (targetIndex == currentIndex || targetIndex !in 0 until itemCount) {
+            return order.toIntArray()
+        }
+        val existingPos = order.indexOf(targetIndex)
+        if (existingPos >= 0) order.removeAt(existingPos)
+        val currentPos = order.indexOf(currentIndex)
+        val insertPos = if (currentPos >= 0) (currentPos + 1).coerceAtMost(order.size) else 0
+        order.add(insertPos, targetIndex)
+        return order.toIntArray()
+    }
+
+    fun moveDisplayItem(fromDisplayIdx: Int, toDisplayIdx: Int): IntArray {
+        if (fromDisplayIdx !in order.indices || toDisplayIdx !in order.indices || fromDisplayIdx == toDisplayIdx) {
+            return order.toIntArray()
+        }
+        val item = order.removeAt(fromDisplayIdx)
+        order.add(toDisplayIdx, item)
+        return order.toIntArray()
+    }
+
+    fun removeItem(removedIndex: Int, newItemCount: Int): IntArray {
+        if (newItemCount <= 0) {
+            order.clear()
+            return IntArray(0)
+        }
+        order.removeAll { it == removedIndex }
+        for (i in order.indices) {
+            if (order[i] > removedIndex) {
+                order[i] = order[i] - 1
+            }
+        }
+        return ensureSize(newItemCount, 0)
+    }
+
+    fun remapOnMove(fromIndex: Int, toIndex: Int): IntArray {
+        if (fromIndex == toIndex || order.isEmpty()) return order.toIntArray()
+        for (i in order.indices) {
+            val v = order[i]
+            order[i] = when {
+                v == fromIndex -> toIndex
+                fromIndex < toIndex && v in (fromIndex + 1)..toIndex -> v - 1
+                fromIndex > toIndex && v in toIndex until fromIndex -> v + 1
+                else -> v
+            }
+        }
+        return order.toIntArray()
+    }
+
+    fun clear() {
+        order.clear()
+    }
+}
+
+@OptIn(UnstableApi::class)
+internal class ShuffleHistoryPlayer(
+    player: Player,
+    private val historyTracker: ShuffleHistoryTracker
+) : ForwardingPlayer(player) {
+
+    override fun getAvailableCommands(): Player.Commands {
+        val base = super.getAvailableCommands()
+        if (shuffleModeEnabled && mediaItemCount > 0) {
+            return base.buildUpon()
+                .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .build()
+        }
+        return base
+    }
+
+    override fun isCommandAvailable(command: Int): Boolean {
+        if (shuffleModeEnabled && mediaItemCount > 0 &&
+            (command == Player.COMMAND_SEEK_TO_PREVIOUS || command == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+        ) {
+            return true
+        }
+        return super.isCommandAvailable(command)
+    }
+
+    override fun hasPreviousMediaItem(): Boolean {
+        if (shuffleModeEnabled) {
+            val curId = currentMediaItem?.mediaId
+            return historyTracker.hasPrevious(curId, mediaItemCount) { getMediaItemAt(it).mediaId }
+        }
+        return super.hasPreviousMediaItem()
+    }
+
+    override fun seekToPreviousMediaItem() {
+        if (shuffleModeEnabled) {
+            val curId = currentMediaItem?.mediaId
+            val target = historyTracker.popPreviousIndex(curId, mediaItemCount) { getMediaItemAt(it).mediaId }
+            if (target != null) {
+                super.seekToDefaultPosition(target.first)
+            } else {
+                super.seekTo(0L)
+            }
+            return
+        }
+        super.seekToPreviousMediaItem()
+    }
+
+    override fun seekToPrevious() {
+        if (shuffleModeEnabled) {
+            if (currentPosition > 3500L) {
+                super.seekTo(0L)
+            } else {
+                seekToPreviousMediaItem()
+            }
+            return
+        }
+        super.seekToPrevious()
+    }
+}
+
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
@@ -509,6 +1021,11 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     private var bitmapLoader: EmbeddedTrackBitmapLoader? = null
+    private var sleepTimerJob: Job? = null
+    @Volatile
+    private var sleepTimerEndOfTrackActive = false
+    private val historyTracker = ShuffleHistoryTracker()
+    private val shuffleOrderManager = ShuffleOrderManager()
     private lateinit var timePitchProcessor: NaturalTimePitchAudioProcessor
     private lateinit var equalizerProcessor: EqualizerAudioProcessor
     private lateinit var reverbProcessor: FreeverbAudioProcessor
@@ -639,7 +1156,34 @@ class PlaybackService : MediaSessionService() {
             EmbeddedArtworkNotificationProvider(applicationContext, embeddedBitmapLoader)
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                historyTracker.onMediaItemTransition(mediaItem?.mediaId)
+                if (sleepTimerEndOfTrackActive &&
+                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+                ) {
+                    triggerEndOfTrackSleepTimer(player)
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (sleepTimerEndOfTrackActive && playbackState == Player.STATE_ENDED) {
+                    triggerEndOfTrackSleepTimer(player)
+                }
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (timeline.isEmpty) {
+                    historyTracker.clear()
+                    shuffleOrderManager.clear()
+                    DspEngineController.publishShuffleOrder(emptyList())
+                }
+            }
+        })
+        val sessionPlayer = ShuffleHistoryPlayer(player, historyTracker)
+
+        mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionActivity)
             .setBitmapLoader(embeddedBitmapLoader)
             .build()
@@ -676,11 +1220,118 @@ class PlaybackService : MediaSessionService() {
         exoPlayer?.setHandleAudioBecomingNoisy(enabled)
     }
 
+    private fun triggerEndOfTrackSleepTimer(player: Player) {
+        sleepTimerEndOfTrackActive = false
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        player.pause()
+        DspEngineController.publishSleepTimer(0, 0)
+        DspEngineController.notifySleepTimerFinished()
+    }
+
+    internal fun setSleepTimerMinutes(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes == DspEngineController.SLEEP_TIMER_END_OF_TRACK) {
+            sleepTimerEndOfTrackActive = true
+            DspEngineController.publishSleepTimer(0, DspEngineController.SLEEP_TIMER_END_OF_TRACK)
+            return
+        }
+        sleepTimerEndOfTrackActive = false
+        if (minutes <= 0) {
+            DspEngineController.publishSleepTimer(0, 0)
+            return
+        }
+        val totalSec = minutes * 60
+        DspEngineController.publishSleepTimer(totalSec, minutes)
+        sleepTimerJob = serviceScope.launch {
+            var rem = totalSec
+            while (rem > 0 && isActive) {
+                delay(1000L)
+                val player = mediaSession?.player ?: exoPlayer
+                if (player?.isPlaying == true) {
+                    rem--
+                    DspEngineController.publishSleepTimer(rem, minutes)
+                }
+            }
+            if (isActive) {
+                val player = mediaSession?.player ?: exoPlayer
+                player?.pause()
+                DspEngineController.publishSleepTimer(0, 0)
+                DspEngineController.notifySleepTimerFinished()
+            }
+        }
+    }
+
+    private fun applyShuffleOrderArray(arr: IntArray) {
+        exoPlayer?.setShuffleOrder(QueueShuffleOrder(arr))
+        DspEngineController.publishShuffleOrder(arr.toList())
+    }
+
+    internal fun restoreShuffleOrder(savedOrder: List<Int>, itemCount: Int, currentIndex: Int) {
+        val arr = shuffleOrderManager.restore(savedOrder, itemCount, currentIndex)
+        applyShuffleOrderArray(arr)
+    }
+
+    internal fun rebuildShuffleOrder(itemCount: Int, currentIndex: Int) {
+        val arr = shuffleOrderManager.rebuild(itemCount, currentIndex)
+        applyShuffleOrderArray(arr)
+    }
+
+    internal fun ensureShuffleOrderSize(itemCount: Int, currentIndex: Int) {
+        val arr = shuffleOrderManager.ensureSize(itemCount, currentIndex)
+        applyShuffleOrderArray(arr)
+    }
+
+    internal fun placeIndexNextInShuffle(targetIndex: Int, currentIndex: Int, itemCount: Int) {
+        val arr = shuffleOrderManager.insertAndPlaceNext(targetIndex, currentIndex, itemCount)
+        applyShuffleOrderArray(arr)
+    }
+
+    internal fun moveShuffleOrderDisplayItem(fromDisplayIdx: Int, toDisplayIdx: Int) {
+        val arr = shuffleOrderManager.moveDisplayItem(fromDisplayIdx, toDisplayIdx)
+        applyShuffleOrderArray(arr)
+    }
+
+    internal fun syncShuffleOrderOnAdd(insertAt: Int, currentIndex: Int, newCount: Int) {
+        val arr = shuffleOrderManager.insertAtEnd(insertAt, newCount)
+        applyShuffleOrderArray(arr)
+    }
+
+    internal fun syncShuffleOrderOnRemove(removedIndex: Int, newCount: Int) {
+        val arr = shuffleOrderManager.removeItem(removedIndex, newCount)
+        applyShuffleOrderArray(arr)
+    }
+
+    internal fun syncShuffleOrderOnMove(fromIndex: Int, toIndex: Int) {
+        val arr = shuffleOrderManager.remapOnMove(fromIndex, toIndex)
+        applyShuffleOrderArray(arr)
+    }
+
+    internal fun clearShuffleOrder() {
+        shuffleOrderManager.clear()
+        exoPlayer?.setShuffleOrder(QueueShuffleOrder(IntArray(0)))
+        DspEngineController.publishShuffleOrder(emptyList())
+    }
+
+    internal fun removeFromShuffleHistory(mediaId: String) {
+        historyTracker.removeMediaId(mediaId)
+    }
+
+    internal fun clearShuffleHistory() {
+        historyTracker.clear()
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
 
     internal fun shutdownGracefully() {
+        sleepTimerEndOfTrackActive = false
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        DspEngineController.clearPendingSleepTimer()
+        DspEngineController.publishSleepTimer(0, 0)
         val player = mediaSession?.player ?: exoPlayer
         player?.pause()
         player?.stop()
@@ -697,6 +1348,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        sleepTimerEndOfTrackActive = false
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        DspEngineController.clearPendingSleepTimer()
+        DspEngineController.publishSleepTimer(0, 0)
         serviceScope.cancel()
         DspEngineController.detachService()
         mediaSession?.run {

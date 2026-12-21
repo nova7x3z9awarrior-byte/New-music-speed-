@@ -3,7 +3,8 @@ package com.example.ui.screens
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
-import android.net.Uri
+import android.os.Build
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +84,8 @@ fun SongOptionsBottomSheet(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
     onExportTrack: () -> Unit,
     onShareTrack: () -> Unit,
     onShowInfo: () -> Unit,
@@ -144,6 +147,15 @@ fun SongOptionsBottomSheet(
             SheetActionRow(label = "Play Next", icon = AppVectors.PlaylistPlay, onClick = onPlayNext)
             SheetActionRow(label = "Add to Queue", icon = AppVectors.QueueMusic, onClick = onAddToQueue)
             SheetActionRow(label = "Add to Playlist", icon = AppVectors.PlaylistAdd, onClick = onAddToPlaylist)
+            if (onToggleFavorite != null) {
+                SheetActionRow(
+                    label = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
+                    icon = if (isFavorite) AppVectors.Favorite else AppVectors.FavoriteBorder,
+                    accent = isFavorite,
+                    testTagName = "song_option_favorite",
+                    onClick = onToggleFavorite
+                )
+            }
             SheetActionRow(label = "Share Audio", icon = AppVectors.Share, testTagName = "song_option_share", onClick = onShareTrack)
             SheetActionRow(label = "Export with Effects", icon = AppVectors.FileDownload, onClick = onExportTrack)
             SheetActionRow(label = "Track Info", icon = AppVectors.Info, onClick = onShowInfo)
@@ -406,6 +418,7 @@ fun ExportAudioDialog(
 fun RenameTrackDialog(
     title: String = "Rename Audio File",
     currentTitle: String,
+    placeholder: String = "",
     onConfirmRename: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -437,6 +450,14 @@ fun RenameTrackDialog(
                     .border(1.dp, BorderSubtle, CircleShape)
                     .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
+                if (nameInput.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontFamily = InterFont,
+                        fontSize = 14.sp,
+                        color = TextMuted
+                    )
+                }
                 BasicTextField(
                     value = nameInput,
                     onValueChange = { nameInput = it },
@@ -599,7 +620,7 @@ fun TrackInfoDialog(
 
             val extractor = MediaExtractor()
             try {
-                val uri = Uri.parse(track.uri)
+                val uri = track.uri.toUri()
                 if (uri.scheme == "file" && uri.path != null) {
                     extractor.setDataSource(uri.path!!)
                 } else {
@@ -632,7 +653,7 @@ fun TrackInfoDialog(
             if (bitrateBps == null || sampleRate == null) {
                 val retriever = MediaMetadataRetriever()
                 try {
-                    val uri = Uri.parse(track.uri)
+                    val uri = track.uri.toUri()
                     if (uri.scheme == "file" && uri.path != null) {
                         retriever.setDataSource(uri.path!!)
                     } else {
@@ -642,7 +663,7 @@ fun TrackInfoDialog(
                         bitrateBps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
                             ?.toIntOrNull()
                     }
-                    if (sampleRate == null) {
+                    if (sampleRate == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         sampleRate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
                             ?.toIntOrNull()
                     }
@@ -704,7 +725,7 @@ fun TrackInfoDialog(
                 InfoLine("Size", String.format(Locale.US, "%.2f MB", mb))
             }
             val locationDisplay = remember(track.uri) {
-                val parsed = Uri.parse(track.uri)
+                val parsed = track.uri.toUri()
                 when (parsed.scheme) {
                     "file" -> parsed.path?.let { File(it).parent ?: it } ?: track.uri
                     else -> parsed.lastPathSegment ?: track.folderName

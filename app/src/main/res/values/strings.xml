@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Music Speed</string>
     <string name="library_title">Library</string>
-    <string name="search_tracks_hint">Search tracks...</string>
+    <string name="search_tracks_hint">Search tracks…</string>
     <string name="clear_action">Clear</string>
     <string name="no_tracks_title">No audio tracks loaded</string>
     <string name="no_tracks_subtitle">Scan your device music library, pick audio files, or add a music folder.</string>

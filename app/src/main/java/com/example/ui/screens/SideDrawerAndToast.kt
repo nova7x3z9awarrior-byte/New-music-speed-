@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,6 +128,7 @@ fun SideDrawerContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
+            val appName = stringResource(R.string.app_name)
             Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -136,14 +138,14 @@ fun SideDrawerContent(
             ) {
                 Image(
                     painter = painterResource(R.drawable.ic_launcher_foreground),
-                    contentDescription = "Music Speed Logo",
+                    contentDescription = "$appName Logo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Music Speed",
+                    text = appName,
                     fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.5.sp,

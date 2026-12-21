@@ -80,6 +80,7 @@ data class PlaylistSummary(
 data class LibraryDisplayState(
     val searchedTracks: List<AudioTrackItem> = emptyList(),
     val playlistSummaries: List<PlaylistSummary> = emptyList(),
+    val allPlaylistSummaries: List<PlaylistSummary> = emptyList(),
     val activePlaylistTracks: List<AudioTrackItem> = emptyList(),
     val albums: Map<String, List<AudioTrackItem>> = emptyMap(),
     val artists: Map<String, List<AudioTrackItem>> = emptyMap(),
@@ -112,14 +113,16 @@ data class MusicPlayerUiState(
     val equalizer: EqualizerSettings = EqualizerSettings(),
     val preserveFormants: Boolean = true,
     val activeQuickPreset: QuickEffectPreset? = QuickEffectPreset.DEFAULT,
-    val repeatMode: RepeatModeState = RepeatModeState.ALL,
+    val repeatMode: RepeatModeState = RepeatModeState.OFF,
     val shuffleEnabled: Boolean = false,
+    val shuffleOrderIndices: List<Int> = emptyList(),
     val activeTab: LibraryTab = LibraryTab.SONGS,
     val searchVisible: Boolean = false,
     val searchQuery: String = "",
     val selectedGroupFilter: String? = null,
     val selectedPlaylistId: String? = null,
     val playlists: List<PlaylistItem> = emptyList(),
+    val favoriteTrackIds: Set<String> = emptySet(),
     val sliderThicknessDp: Float = 6f,
     val dspQualityMode: DspQualityMode = DspQualityMode.SMOOTH_LOW_END,
     val rememberPerTrackEffects: Boolean = false,
@@ -145,6 +148,19 @@ data class MusicPlayerUiState(
     val nextTrack: AudioTrackItem?
         get() {
             if (queue.isEmpty() || currentQueueIndex < 0) return null
+            if (repeatMode == RepeatModeState.ONE) return queue.getOrNull(currentQueueIndex)
+            if (shuffleEnabled && shuffleOrderIndices.size == queue.size) {
+                val pos = shuffleOrderIndices.indexOf(currentQueueIndex)
+                if (pos >= 0) {
+                    val nextPos = pos + 1
+                    return when {
+                        nextPos < shuffleOrderIndices.size -> queue.getOrNull(shuffleOrderIndices[nextPos])
+                        repeatMode == RepeatModeState.ALL -> queue.getOrNull(shuffleOrderIndices.first())
+                        else -> null
+                    }
+                }
+            }
+            if (shuffleEnabled) return null
             return when (repeatMode) {
                 RepeatModeState.ONE -> queue.getOrNull(currentQueueIndex)
                 RepeatModeState.OFF -> queue.getOrNull(currentQueueIndex + 1)
@@ -154,6 +170,8 @@ data class MusicPlayerUiState(
                 }
             }
         }
+
+    fun isFavorite(trackId: String): Boolean = trackId in favoriteTrackIds
 }
 
 class MusicPlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -190,7 +208,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var mediaController: MediaController? = null
 
     private var positionJob: Job? = null
-    private var sleepTimerJob: Job? = null
     private var toastJob: Job? = null
     private var saveDspJob: Job? = null
     private var exportJob: Job? = null
@@ -381,7 +398,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     minTrackDurationSec = initial.minTrackDurationSec,
                     sortOrder = initial.sortOrder,
                     accentTheme = initial.accentTheme,
-                    playlists = initial.playlists
+                    playlists = ensureFavoritesPlaylist(initial.playlists),
+                    favoriteTrackIds = ensureFavoritesPlaylist(initial.playlists)
+                        .firstOrNull { it.isFavorites }?.trackIds?.toSet().orEmpty()
                 )
             }
             refreshLibrary(hasPermission = _uiState.value.hasAudioPermission, showScanBar = true)
@@ -414,7 +433,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                         minTrackDurationSec = prefs.minTrackDurationSec,
                         sortOrder = prefs.sortOrder,
                         accentTheme = prefs.accentTheme,
-                        playlists = prefs.playlists
+                        playlists = ensureFavoritesPlaylist(prefs.playlists),
+                        favoriteTrackIds = ensureFavoritesPlaylist(prefs.playlists)
+                            .firstOrNull { it.isFavorites }?.trackIds?.toSet().orEmpty()
                     )
                 }
                 if (autoDetectChanged) {
@@ -427,7 +448,37 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
         }
+        viewModelScope.launch {
+            DspEngineController.sleepTimerRemainingSec.collect { rem ->
+                _uiState.update { it.copy(sleepTimerRemainingSec = rem) }
+            }
+        }
+        viewModelScope.launch {
+            DspEngineController.sleepTimerSelectedMinutes.collect { mins ->
+                _uiState.update { it.copy(sleepTimerSelectedMinutes = mins) }
+            }
+        }
+        viewModelScope.launch {
+            DspEngineController.shuffleOrderIndices.collect { order ->
+                _uiState.update { it.copy(shuffleOrderIndices = order) }
+            }
+        }
+        viewModelScope.launch {
+            DspEngineController.sleepTimerFinishedEvent.collect { ts ->
+                if (ts > 0L) {
+                    showToast("Sleep timer paused playback")
+                }
+            }
+        }
         connectMediaController()
+    }
+
+    private fun ensureFavoritesPlaylist(playlists: List<PlaylistItem>): List<PlaylistItem> {
+        val existingFav = playlists.firstOrNull { it.isFavorites }
+        val others = playlists.filterNot { it.isFavorites }
+        val fav = existingFav?.copy(name = PlaylistItem.FAVORITES_NAME)
+            ?: PlaylistItem.createFavorites()
+        return listOf(fav) + others
     }
 
     private fun resolveMatchingQuickPreset(
@@ -468,15 +519,17 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
-        val summaries = key.playlists
-            .let { list ->
-                if (query.isEmpty()) list
-                else list.filter { it.name.lowercase().contains(query) }
-            }
-            .map { pl ->
-                val validCount = pl.trackIds.count { tracksById.containsKey(it) }
-                PlaylistSummary(playlist = pl, validTrackCount = validCount)
-            }
+        val orderedPlaylists = ensureFavoritesPlaylist(key.playlists)
+        val allSummaries = orderedPlaylists.map { pl ->
+            val validCount = pl.trackIds.count { tracksById.containsKey(it) }
+            PlaylistSummary(playlist = pl, validTrackCount = validCount)
+        }
+
+        val summaries = if (query.isEmpty()) {
+            allSummaries
+        } else {
+            allSummaries.filter { it.playlist.name.lowercase().contains(query) }
+        }
 
         val activePlaylist = key.playlists.firstOrNull { it.id == key.selectedPlaylistId }
         val activePlaylistTracks = if (activePlaylist != null) {
@@ -491,6 +544,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         return LibraryDisplayState(
             searchedTracks = searched,
             playlistSummaries = summaries,
+            allPlaylistSummaries = allSummaries,
             activePlaylistTracks = activePlaylistTracks,
             albums = searched.groupBy { it.album }.toSortedMap(String.CASE_INSENSITIVE_ORDER),
             artists = searched.groupBy { it.artist }.toSortedMap(String.CASE_INSENSITIVE_ORDER),
@@ -542,6 +596,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                         Player.REPEAT_MODE_OFF -> RepeatModeState.OFF
                         else -> RepeatModeState.ALL
                     }
+                    if (controller.shuffleModeEnabled) {
+                        DspEngineController.ensureShuffleOrderSize(reconstructed.size, activeIdx)
+                    }
                     isCustomQueue = true
                     _uiState.update {
                         it.copy(
@@ -551,6 +608,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                             isPlaying = controller.isPlaying,
                             repeatMode = repeat,
                             shuffleEnabled = controller.shuffleModeEnabled,
+                            shuffleOrderIndices = DspEngineController.shuffleOrderIndices.value,
                             tempoPercent = DspEngineController.currentTempoPercent,
                             pitchSemitones = DspEngineController.currentPitchSemitones,
                             reverbEnabled = DspEngineController.currentReverbEnabled,
@@ -598,7 +656,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                                 controller = controller,
                                 queueList = s.queue,
                                 startIndex = s.currentQueueIndex,
-                                resumePositionMs = _progressState.value.positionMs.coerceAtLeast(0L)
+                                resumePositionMs = _progressState.value.positionMs.coerceAtLeast(0L),
+                                savedShuffleOrderIds = latestPrefs.lastShuffleOrderIds
                             )
                         }
                     }
@@ -613,12 +672,24 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         controller: MediaController,
         queueList: List<AudioTrackItem>,
         startIndex: Int,
-        resumePositionMs: Long
+        resumePositionMs: Long,
+        savedShuffleOrderIds: List<String> = emptyList()
     ) {
         if (queueList.isEmpty() || startIndex !in queueList.indices) return
         suppressNextTransitionPresetSync = true
         val mediaItems = queueList.map { it.toMediaItem() }
         controller.setMediaItems(mediaItems, startIndex, resumePositionMs.coerceAtLeast(0L))
+        if (controller.shuffleModeEnabled) {
+            val restoredOrder = resolveSavedShuffleOrder(
+                queueIds = queueList.map { it.id },
+                savedOrderIds = savedShuffleOrderIds
+            )
+            if (restoredOrder != null) {
+                DspEngineController.restoreShuffleOrder(restoredOrder, queueList.size, startIndex)
+            } else {
+                DspEngineController.rebuildShuffleOrder(queueList.size, startIndex)
+            }
+        }
         controller.prepare()
     }
 
@@ -847,7 +918,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         if (prog != null) {
             _progressState.value = prog
         } else if (fallbackDurationMs != null && _progressState.value.durationMs <= 0L) {
-            _progressState.value = _progressState.value.copy(durationMs = fallbackDurationMs!!)
+            _progressState.value = _progressState.value.copy(durationMs = fallbackDurationMs)
         }
 
         val restored = newlyRestoredTrack
@@ -857,7 +928,13 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             if (controller != null && controller.mediaItemCount == 0 && !userInitiatedPlaybackOrSelection &&
                 restoredIdx in restoredQueue.indices
             ) {
-                stageQueuePaused(controller, restoredQueue, restoredIdx, restoredPosMs)
+                stageQueuePaused(
+                    controller = controller,
+                    queueList = restoredQueue,
+                    startIndex = restoredIdx,
+                    resumePositionMs = restoredPosMs,
+                    savedShuffleOrderIds = prefsSnapshot.lastShuffleOrderIds
+                )
             }
         }
     }
@@ -866,6 +943,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             val updated = latestPrefs.hiddenTrackIds + track.id
             repo.saveHiddenTrackIds(updated)
+            DspEngineController.removeFromShuffleHistory(track.id)
+            removeTrackFromQueueById(track.id)
             showToast("Hidden \"${track.title}\"")
         }
     }
@@ -908,6 +987,36 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 playTrackFromList(newTracks.first(), (newTracks + _uiState.value.allTracks).distinctBy { it.uri })
             } else {
                 showError("Could not read selected audio file")
+            }
+        }
+    }
+
+    fun openExternalAudioUri(uri: Uri) {
+        val resolver = getApplication<Application>().contentResolver
+        viewModelScope.launch {
+            try {
+                resolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Throwable) {
+            }
+            val uriStr = uri.toString()
+            val existing = _uiState.value.allTracks.firstOrNull { it.uri == uriStr }
+            if (existing != null) {
+                playTrackFromList(existing, _uiState.value.allTracks)
+                showToast("Playing: ${existing.title}")
+                return@launch
+            }
+            val extracted = scanner.extractAudioTrackFromUri(uri)
+            if (extracted != null) {
+                val merged = (listOf(extracted) + latestPrefs.importedTracks).distinctBy { it.uri }
+                repo.saveImportedTracks(merged)
+                val playList = (listOf(extracted) + _uiState.value.allTracks).distinctBy { it.uri }
+                playTrackFromList(extracted, playList)
+                showToast("Playing: ${extracted.title}")
+            } else {
+                showError("Could not open this audio file")
             }
         }
     }
@@ -1034,6 +1143,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private suspend fun finalizeDeletedTrack(track: AudioTrackItem) {
+        DspEngineController.removeFromShuffleHistory(track.id)
         removeTrackFromQueueById(track.id)
         val cleanedPlaylists = latestPrefs.playlists.map { pl ->
             pl.copy(trackIds = pl.trackIds.filterNot { it == track.id })
@@ -1068,8 +1178,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun playAll(tracks: List<AudioTrackItem>) {
         if (tracks.isEmpty()) return
         isCustomQueue = tracks != _uiState.value.allTracks
-        _uiState.update { it.copy(shuffleEnabled = false) }
+        _uiState.update { it.copy(shuffleEnabled = false, shuffleOrderIndices = emptyList()) }
         mediaController?.shuffleModeEnabled = false
+        DspEngineController.clearShuffleOrder()
         setQueueAndPlay(tracks, 0)
     }
 
@@ -1121,7 +1232,13 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             pendingQueueAndIndex = null
             val mediaItems = queueList.map { it.toMediaItem() }
             suppressNextTransitionPresetSync = true
+            DspEngineController.clearShuffleHistory()
             controller.setMediaItems(mediaItems, startIndex, safePos)
+            if (controller.shuffleModeEnabled || _uiState.value.shuffleEnabled) {
+                DspEngineController.rebuildShuffleOrder(queueList.size, startIndex)
+            } else {
+                DspEngineController.clearShuffleOrder()
+            }
             applyDspToPlayer()
             controller.prepare()
             controller.play()
@@ -1190,22 +1307,34 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun skipToNext() {
         val controller = mediaController ?: return
+        val s = _uiState.value
         if (controller.hasNextMediaItem()) {
             controller.seekToNextMediaItem()
-        } else if (_uiState.value.queue.isNotEmpty()) {
-            setQueueAndPlay(_uiState.value.queue, 0)
+        } else if (s.repeatMode == RepeatModeState.ALL && s.queue.isNotEmpty()) {
+            val wrapIdx = if (s.shuffleEnabled && s.shuffleOrderIndices.isNotEmpty()) {
+                s.shuffleOrderIndices.first().coerceIn(0, s.queue.lastIndex)
+            } else 0
+            setQueueAndPlay(s.queue, wrapIdx)
+        } else {
+            showToast("End of queue")
         }
     }
 
     fun skipToPrevious() {
         val controller = mediaController ?: return
+        val s = _uiState.value
         if (controller.currentPosition > 3500L) {
             controller.seekTo(0L)
             _progressState.value = _progressState.value.copy(positionMs = 0L)
+        } else if (controller.shuffleModeEnabled && controller.mediaItemCount > 0) {
+            controller.seekToPreviousMediaItem()
         } else if (controller.hasPreviousMediaItem()) {
             controller.seekToPreviousMediaItem()
-        } else if (_uiState.value.queue.isNotEmpty()) {
-            setQueueAndPlay(_uiState.value.queue, _uiState.value.queue.lastIndex)
+        } else if (s.repeatMode == RepeatModeState.ALL && s.queue.isNotEmpty()) {
+            setQueueAndPlay(s.queue, s.queue.lastIndex)
+        } else {
+            controller.seekTo(0L)
+            _progressState.value = _progressState.value.copy(positionMs = 0L)
         }
     }
 
@@ -1230,19 +1359,36 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(queue = mutable) }
         val controller = mediaController
         if (controller != null && controller.mediaItemCount > 0) {
-            controller.addMediaItem(insertAt.coerceAtMost(controller.mediaItemCount), track.toMediaItem())
+            val safeInsert = insertAt.coerceAtMost(controller.mediaItemCount)
+            controller.addMediaItem(safeInsert, track.toMediaItem())
+            if (controller.shuffleModeEnabled || state.shuffleEnabled) {
+                DspEngineController.placeIndexNextInShuffle(
+                    targetIndex = safeInsert,
+                    currentIndex = state.currentQueueIndex.coerceAtLeast(0),
+                    itemCount = controller.mediaItemCount
+                )
+            }
         }
         showToast("Playing next: ${track.title}")
     }
 
     fun enqueueAddToEnd(track: AudioTrackItem) {
         isCustomQueue = true
-        val mutable = _uiState.value.queue.toMutableList()
+        val state = _uiState.value
+        val mutable = state.queue.toMutableList()
+        val insertAt = mutable.size
         mutable.add(track)
         _uiState.update { it.copy(queue = mutable) }
         val controller = mediaController
         if (controller != null && controller.mediaItemCount > 0) {
             controller.addMediaItem(track.toMediaItem())
+            if (controller.shuffleModeEnabled || state.shuffleEnabled) {
+                DspEngineController.syncShuffleOrderOnAdd(
+                    insertAt = insertAt,
+                    currentIndex = state.currentQueueIndex.coerceAtLeast(0),
+                    newCount = controller.mediaItemCount
+                )
+            }
         }
         showToast("Added to queue")
     }
@@ -1300,6 +1446,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
         if (controller != null && index < controller.mediaItemCount) {
             controller.removeMediaItem(index)
+            if (controller.shuffleModeEnabled || state.shuffleEnabled) {
+                DspEngineController.syncShuffleOrderOnRemove(index, mutable.size)
+            }
         }
         if (removingCurrent) {
             persistCurrentSessionNow()
@@ -1317,6 +1466,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         val controller = mediaController
         if (controller != null && fromIndex < controller.mediaItemCount && toIndex < controller.mediaItemCount) {
             controller.moveMediaItem(fromIndex, toIndex)
+            if (controller.shuffleModeEnabled || state.shuffleEnabled) {
+                DspEngineController.syncShuffleOrderOnMove(fromIndex, toIndex)
+            }
         }
 
         val currentIdx = state.currentQueueIndex
@@ -1336,15 +1488,23 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun moveShuffleQueueItem(fromDisplayIdx: Int, toDisplayIdx: Int) {
+        if (fromDisplayIdx == toDisplayIdx) return
+        DspEngineController.moveShuffleOrderDisplayItem(fromDisplayIdx, toDisplayIdx)
+    }
+
     fun clearQueue() {
         isCustomQueue = true
+        DspEngineController.clearShuffleHistory()
+        DspEngineController.clearShuffleOrder()
         mediaController?.clearMediaItems()
         stopPlaybackCompletely()
         _uiState.update {
             it.copy(
                 queue = emptyList(),
                 currentQueueIndex = -1,
-                currentTrack = null
+                currentTrack = null,
+                shuffleOrderIndices = emptyList()
             )
         }
         _progressState.value = PlaybackProgress()
@@ -1361,17 +1521,28 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
         persistCurrentSessionNow()
         val msg = when (next) {
+            RepeatModeState.OFF -> "Repeat: Off"
             RepeatModeState.ALL -> "Repeat: All"
             RepeatModeState.ONE -> "Repeat: One (1)"
-            RepeatModeState.OFF -> "Repeat: Off"
         }
         showToast(msg)
     }
 
     fun toggleShuffle() {
         val next = !_uiState.value.shuffleEnabled
-        _uiState.update { it.copy(shuffleEnabled = next) }
+        val s = _uiState.value
+        _uiState.update {
+            it.copy(
+                shuffleEnabled = next,
+                shuffleOrderIndices = if (!next) emptyList() else it.shuffleOrderIndices
+            )
+        }
         mediaController?.shuffleModeEnabled = next
+        if (next && s.queue.isNotEmpty()) {
+            DspEngineController.rebuildShuffleOrder(s.queue.size, s.currentQueueIndex.coerceAtLeast(0))
+        } else {
+            DspEngineController.clearShuffleOrder()
+        }
         persistCurrentSessionNow()
         showToast(if (next) "Shuffle On" else "Shuffle Off")
     }
@@ -1943,21 +2114,52 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         val trimmed = name.trim()
         if (trimmed.isBlank()) return
         viewModelScope.launch {
+            val base = ensureFavoritesPlaylist(latestPrefs.playlists)
             val newList = PlaylistItem(
                 id = UUID.randomUUID().toString(),
                 name = trimmed,
                 trackIds = if (initialTrack != null) listOf(initialTrack.id) else emptyList()
             )
-            repo.savePlaylists(latestPrefs.playlists + newList)
+            repo.savePlaylists(base + newList)
             showToast("Playlist \"$trimmed\" created")
         }
     }
 
+    fun saveQueueAsPlaylist(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        val s = _uiState.value
+        val displayTracks = resolveDisplayedQueueTracks(
+            queue = s.queue,
+            shuffleEnabled = s.shuffleEnabled,
+            shuffleOrderIndices = s.shuffleOrderIndices
+        )
+        if (displayTracks.isEmpty()) {
+            showError("Queue is empty")
+            return
+        }
+        viewModelScope.launch {
+            val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            val newList = PlaylistItem(
+                id = UUID.randomUUID().toString(),
+                name = trimmed,
+                trackIds = displayTracks.map { it.id }
+            )
+            repo.savePlaylists(base + newList)
+            showToast("Saved ${displayTracks.size} songs to \"$trimmed\"")
+        }
+    }
+
     fun renamePlaylist(playlistId: String, newName: String) {
+        if (playlistId == PlaylistItem.FAVORITES_ID) {
+            showToast("Favorites cannot be renamed")
+            return
+        }
         val trimmed = newName.trim()
         if (trimmed.isBlank()) return
         viewModelScope.launch {
-            val updated = latestPrefs.playlists.map { pl ->
+            val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            val updated = base.map { pl ->
                 if (pl.id == playlistId) pl.copy(name = trimmed) else pl
             }
             repo.savePlaylists(updated)
@@ -1967,7 +2169,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun movePlaylistTrack(playlistId: String, fromIndex: Int, toIndex: Int) {
         viewModelScope.launch {
-            val updated = latestPrefs.playlists.map { pl ->
+            val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            val updated = base.map { pl ->
                 if (pl.id == playlistId) {
                     val all = _uiState.value.allTracks
                     val visibleIds = HashSet<String>(all.size * 2)
@@ -1987,7 +2190,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun addTrackToPlaylist(playlistId: String, track: AudioTrackItem) {
         viewModelScope.launch {
-            val updated = latestPrefs.playlists.map { pl ->
+            val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            val updated = base.map { pl ->
                 if (pl.id == playlistId && !pl.trackIds.contains(track.id)) {
                     pl.copy(trackIds = pl.trackIds + track.id)
                 } else pl
@@ -1998,19 +2202,52 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun toggleTrackInPlaylist(playlistId: String, track: AudioTrackItem) {
+        viewModelScope.launch {
+            val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            var added = true
+            var targetName = "Playlist"
+            val updated = base.map { pl ->
+                if (pl.id == playlistId) {
+                    targetName = pl.name
+                    if (pl.trackIds.contains(track.id)) {
+                        added = false
+                        pl.copy(trackIds = pl.trackIds.filterNot { it == track.id })
+                    } else {
+                        added = true
+                        pl.copy(trackIds = pl.trackIds + track.id)
+                    }
+                } else pl
+            }
+            repo.savePlaylists(updated)
+            showToast(if (added) "Added to $targetName" else "Removed from $targetName")
+        }
+    }
+
+    fun toggleFavorite(track: AudioTrackItem) {
+        toggleTrackInPlaylist(PlaylistItem.FAVORITES_ID, track)
+    }
+
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         viewModelScope.launch {
-            val updated = latestPrefs.playlists.map { pl ->
+            val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            val updated = base.map { pl ->
                 if (pl.id == playlistId) pl.copy(trackIds = pl.trackIds.filterNot { it == trackId }) else pl
             }
             repo.savePlaylists(updated)
-            showToast("Removed from playlist")
+            val msg = if (playlistId == PlaylistItem.FAVORITES_ID) "Removed from Favorites" else "Removed from playlist"
+            showToast(msg)
         }
     }
 
     fun deletePlaylist(playlistId: String) {
+        if (playlistId == PlaylistItem.FAVORITES_ID) {
+            showToast("Favorites cannot be deleted")
+            return
+        }
         viewModelScope.launch {
-            val updated = latestPrefs.playlists.filterNot { it.id == playlistId }
+            val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            val updated = base.filterNot { it.id == playlistId }
             repo.savePlaylists(updated)
             _uiState.update {
                 if (it.selectedPlaylistId == playlistId) it.copy(selectedPlaylistId = null) else it
@@ -2124,7 +2361,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun stopPlaybackCompletely() {
-        sleepTimerJob?.cancel()
+        DspEngineController.cancelSleepTimer()
         positionJob?.cancel()
         mediaController?.let { controller ->
             controller.pause()
@@ -2145,42 +2382,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
-        sleepTimerJob?.cancel()
-        if (minutes <= 0) {
-            _uiState.update {
-                it.copy(
-                    sleepTimerRemainingSec = 0,
-                    sleepTimerSelectedMinutes = 0
-                )
-            }
-            showToast("Sleep timer off")
-            return
-        }
-        val totalSec = minutes * 60
-        _uiState.update {
-            it.copy(
-                sleepTimerRemainingSec = totalSec,
-                sleepTimerSelectedMinutes = minutes
-            )
-        }
-        showToast("Sleep timer: ${minutes}m")
-        sleepTimerJob = viewModelScope.launch {
-            var rem = totalSec
-            while (rem > 0 && isActive) {
-                delay(1000L)
-                rem--
-                _uiState.update { it.copy(sleepTimerRemainingSec = rem) }
-            }
-            if (isActive) {
-                mediaController?.pause()
-                _uiState.update {
-                    it.copy(
-                        sleepTimerRemainingSec = 0,
-                        sleepTimerSelectedMinutes = 0
-                    )
-                }
-                showToast("Sleep timer paused playback")
-            }
+        DspEngineController.setSleepTimerMinutes(minutes)
+        when {
+            minutes == DspEngineController.SLEEP_TIMER_END_OF_TRACK -> showToast("Sleep timer: End of track")
+            minutes <= 0 -> showToast("Sleep timer off")
+            else -> showToast("Sleep timer: ${minutes}m")
         }
     }
 
@@ -2227,6 +2433,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         val customQueueFlag = isCustomQueue
         val repeat = s.repeatMode
         val shuffle = s.shuffleEnabled
+        val shuffleOrderIds = if (shuffle && s.shuffleOrderIndices.size == s.queue.size) {
+            s.shuffleOrderIndices.take(500).mapNotNull { s.queue.getOrNull(it)?.id }
+        } else {
+            emptyList()
+        }
         lastPersistedSessionAtMs = System.currentTimeMillis()
         val targetScope = if (useDetachedScope) persistScope else viewModelScope
         targetScope.launch {
@@ -2238,7 +2449,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     queueIds = queueIds,
                     isCustomQueue = customQueueFlag,
                     repeatMode = repeat,
-                    shuffleEnabled = shuffle
+                    shuffleEnabled = shuffle,
+                    shuffleOrderIds = shuffleOrderIds
                 )
             } catch (_: Throwable) {
             }
@@ -2325,7 +2537,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         persistCurrentSessionNow(useDetachedScope = true)
         super.onCleared()
         positionJob?.cancel()
-        sleepTimerJob?.cancel()
         exportJob?.cancel()
         rebuildJob?.cancel()
         refreshJob?.cancel()
@@ -2341,3 +2552,33 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         controllerFuture?.let { MediaController.releaseFuture(it) }
     }
 }
+
+internal fun resolveSavedShuffleOrder(
+    queueIds: List<String>,
+    savedOrderIds: List<String>
+): List<Int>? {
+    if (queueIds.isEmpty() || savedOrderIds.size != queueIds.size) return null
+    val pools = HashMap<String, ArrayDeque<Int>>(queueIds.size * 2)
+    queueIds.forEachIndexed { idx, id ->
+        pools.getOrPut(id) { ArrayDeque() }.addLast(idx)
+    }
+    val mapped = ArrayList<Int>(queueIds.size)
+    for (savedId in savedOrderIds) {
+        val pool = pools[savedId] ?: return null
+        if (pool.isEmpty()) return null
+        mapped.add(pool.removeFirst())
+    }
+    return mapped
+}
+
+internal fun resolveDisplayedQueueTracks(
+    queue: List<AudioTrackItem>,
+    shuffleEnabled: Boolean,
+    shuffleOrderIndices: List<Int>
+): List<AudioTrackItem> {
+    if (shuffleEnabled && shuffleOrderIndices.size == queue.size) {
+        return shuffleOrderIndices.mapNotNull { queue.getOrNull(it) }
+    }
+    return queue
+}
+

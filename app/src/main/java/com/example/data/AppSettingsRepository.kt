@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -26,7 +27,8 @@ import java.io.File
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "music_speed_prefs")
 
-class AppSettingsRepository(private val context: Context) {
+class AppSettingsRepository(context: Context) {
+    private val context: Context = context.applicationContext
 
     private object Keys {
         val SLIDER_THICKNESS = floatPreferencesKey("slider_thickness")
@@ -63,9 +65,11 @@ class AppSettingsRepository(private val context: Context) {
         val LAST_CUSTOM_QUEUE = booleanPreferencesKey("last_custom_queue")
         val LAST_REPEAT_MODE = stringPreferencesKey("last_repeat_mode")
         val LAST_SHUFFLE = booleanPreferencesKey("last_shuffle")
+        val LAST_SHUFFLE_ORDER_IDS_JSON = stringPreferencesKey("last_shuffle_order_ids_json")
     }
 
     companion object {
+        @SuppressLint("StaticFieldLeak")
         @Volatile
         private var instance: AppSettingsRepository? = null
 
@@ -155,7 +159,8 @@ class AppSettingsRepository(private val context: Context) {
             lastQueueIds = decodeStringList(prefs[Keys.LAST_QUEUE_IDS_JSON]),
             lastCustomQueue = prefs[Keys.LAST_CUSTOM_QUEUE] ?: false,
             lastRepeatMode = RepeatModeState.fromName(prefs[Keys.LAST_REPEAT_MODE] ?: ""),
-            lastShuffleEnabled = prefs[Keys.LAST_SHUFFLE] ?: false
+            lastShuffleEnabled = prefs[Keys.LAST_SHUFFLE] ?: false,
+            lastShuffleOrderIds = decodeStringList(prefs[Keys.LAST_SHUFFLE_ORDER_IDS_JSON])
         )
     }
 
@@ -262,11 +267,18 @@ class AppSettingsRepository(private val context: Context) {
     }
 
     suspend fun saveImportedTracks(tracks: List<AudioTrackItem>) {
+        val sanitized = tracks.map { track ->
+            if (track.albumArtUri?.startsWith("content://media/external/audio/albumart") == true) {
+                track.copy(albumArtUri = null)
+            } else {
+                track
+            }
+        }
         fileWriteMutex.withLock {
             withContext(Dispatchers.IO) {
-                writeImportedTracksFileSync(tracks)
+                writeImportedTracksFileSync(sanitized)
             }
-            importedTracksFlow.value = tracks
+            importedTracksFlow.value = sanitized
             context.dataStore.edit {
                 if (it.contains(Keys.IMPORTED_TRACKS_JSON)) {
                     it.remove(Keys.IMPORTED_TRACKS_JSON)
@@ -294,7 +306,8 @@ class AppSettingsRepository(private val context: Context) {
         queueIds: List<String>,
         isCustomQueue: Boolean,
         repeatMode: RepeatModeState,
-        shuffleEnabled: Boolean
+        shuffleEnabled: Boolean,
+        shuffleOrderIds: List<String> = emptyList()
     ) {
         context.dataStore.edit {
             it[Keys.LAST_TRACK_ID] = trackId
@@ -308,6 +321,11 @@ class AppSettingsRepository(private val context: Context) {
             it[Keys.LAST_CUSTOM_QUEUE] = isCustomQueue && queueIds.isNotEmpty()
             it[Keys.LAST_REPEAT_MODE] = repeatMode.name
             it[Keys.LAST_SHUFFLE] = shuffleEnabled
+            it[Keys.LAST_SHUFFLE_ORDER_IDS_JSON] = if (shuffleEnabled && shuffleOrderIds.isNotEmpty()) {
+                JSONArray(shuffleOrderIds.take(500)).toString()
+            } else {
+                "[]"
+            }
         }
     }
 

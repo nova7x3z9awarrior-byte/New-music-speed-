@@ -310,18 +310,28 @@ fun QueueBottomSheet(
     state: MusicPlayerUiState,
     onSelectQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
+    onMoveShuffleItem: (Int, Int) -> Unit = { _, _ -> },
     onRemoveQueueIndex: (Int) -> Unit,
     onClearQueue: () -> Unit,
+    onSaveAsPlaylist: () -> Unit = {},
     onLoadAudioClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val accent = LocalAppAccent.current
-    val keyedQueue = remember(state.queue) {
-        val counts = HashMap<String, Int>(state.queue.size)
-        state.queue.map { track ->
+    val useShuffleDisplay = state.shuffleEnabled && state.shuffleOrderIndices.size == state.queue.size
+    val displayQueue = remember(state.queue, state.shuffleEnabled, state.shuffleOrderIndices) {
+        val rawEntries = if (useShuffleDisplay) {
+            state.shuffleOrderIndices.mapNotNull { origIdx ->
+                state.queue.getOrNull(origIdx)?.let { track -> origIdx to track }
+            }
+        } else {
+            state.queue.mapIndexed { origIdx, track -> origIdx to track }
+        }
+        val counts = HashMap<String, Int>(rawEntries.size)
+        rawEntries.map { (origIdx, track) ->
             val occ = (counts[track.id] ?: 0) + 1
             counts[track.id] = occ
-            "${track.id}#$occ" to track
+            Triple("${track.id}#$occ", origIdx, track)
         }
     }
     BottomSheetContainer(onDismiss = onDismiss) {
@@ -330,61 +340,96 @@ fun QueueBottomSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Up Next Queue",
                     fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
-                    color = TextPrimary
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (state.queue.isNotEmpty()) {
                     Text(
-                        text = "${state.queue.size} tracks",
+                        text = if (useShuffleDisplay) "${state.queue.size} tracks • Shuffled" else "${state.queue.size} tracks",
                         fontFamily = InterFont,
                         fontSize = 11.5.sp,
-                        color = TextMuted
+                        color = if (useShuffleDisplay) accent.primary else TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .background(accent.primary)
+                    .premiumClickable(pressScale = 0.94f, onClick = onLoadAudioClick)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+ Load Audio",
+                    fontFamily = InterFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = BgMain,
+                    maxLines = 1
+                )
+            }
+        }
+        if (state.queue.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (state.queue.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(CircleShape)
-                            .testTag("clear_queue_button")
-                            .premiumClickable(pressScale = 0.94f, onClick = onClearQueue)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Clear",
-                            fontFamily = InterFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = TextMuted
-                        )
-                    }
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(SurfaceDrawerItem)
+                        .testTag("save_queue_playlist_button")
+                        .premiumClickable(pressScale = 0.94f, onClick = onSaveAsPlaylist)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = AppVectors.PlaylistAdd,
+                        contentDescription = null,
+                        tint = accent.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Save as Playlist",
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = TextPrimary,
+                        maxLines = 1
+                    )
                 }
+                Spacer(modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
-                        .background(accent.primary)
-                        .premiumClickable(pressScale = 0.94f, onClick = onLoadAudioClick)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .testTag("clear_queue_button")
+                        .premiumClickable(pressScale = 0.94f, onClick = onClearQueue)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "+ Load Audio",
+                        text = "Clear",
                         fontFamily = InterFont,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
-                        color = BgMain
+                        color = TextMuted,
+                        maxLines = 1
                     )
                 }
             }
@@ -403,15 +448,15 @@ fun QueueBottomSheet(
                 modifier = Modifier.heightIn(max = 300.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                itemsIndexed(keyedQueue, key = { _, pair -> pair.first }) { idx, (_, track) ->
-                    val active = idx == state.currentQueueIndex
+                itemsIndexed(displayQueue, key = { _, triple -> triple.first }) { displayIdx, (_, origIdx, track) ->
+                    val active = origIdx == state.currentQueueIndex
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(CircleShape)
                             .background(if (active) accent.primary else SurfaceDrawerItem)
                             .premiumClickable(pressScale = 0.97f) {
-                                onSelectQueueIndex(idx)
+                                onSelectQueueIndex(origIdx)
                                 onDismiss()
                             }
                             .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
@@ -430,7 +475,7 @@ fun QueueBottomSheet(
                                 )
                             } else {
                                 Text(
-                                    text = "${idx + 1}",
+                                    text = "${displayIdx + 1}",
                                     style = TextStyle(
                                         fontFamily = OutfitFont,
                                         fontWeight = FontWeight.Bold,
@@ -471,11 +516,17 @@ fun QueueBottomSheet(
                                 )
                             )
                         }
-                        if (idx > 0) {
+                        if (displayIdx > 0) {
                             SharpIconButton(
-                                onClick = { onMoveQueueItem(idx, idx - 1) },
+                                onClick = {
+                                    if (useShuffleDisplay) {
+                                        onMoveShuffleItem(displayIdx, displayIdx - 1)
+                                    } else {
+                                        onMoveQueueItem(origIdx, origIdx - 1)
+                                    }
+                                },
                                 contentDescriptionText = "Move ${track.title} up",
-                                testTagName = "queue_up_$idx",
+                                testTagName = "queue_up_$displayIdx",
                                 touchSize = 48.dp
                             ) {
                                 Icon(
@@ -486,11 +537,17 @@ fun QueueBottomSheet(
                                 )
                             }
                         }
-                        if (idx < state.queue.lastIndex) {
+                        if (displayIdx < displayQueue.lastIndex) {
                             SharpIconButton(
-                                onClick = { onMoveQueueItem(idx, idx + 1) },
+                                onClick = {
+                                    if (useShuffleDisplay) {
+                                        onMoveShuffleItem(displayIdx, displayIdx + 1)
+                                    } else {
+                                        onMoveQueueItem(origIdx, origIdx + 1)
+                                    }
+                                },
                                 contentDescriptionText = "Move ${track.title} down",
-                                testTagName = "queue_down_$idx",
+                                testTagName = "queue_down_$displayIdx",
                                 touchSize = 48.dp
                             ) {
                                 Icon(
@@ -502,9 +559,9 @@ fun QueueBottomSheet(
                             }
                         }
                         SharpIconButton(
-                            onClick = { onRemoveQueueIndex(idx) },
+                            onClick = { onRemoveQueueIndex(origIdx) },
                             contentDescriptionText = "Remove ${track.title} from queue",
-                            testTagName = "queue_remove_$idx",
+                            testTagName = "queue_remove_$displayIdx",
                             touchSize = 48.dp
                         ) {
                             Icon(

@@ -12,8 +12,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
 import com.example.data.AudioTrackItem
 import com.example.data.ExportFormat
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +56,7 @@ data class ExportResult(
     val exportedUri: String? = null
 )
 
+@OptIn(UnstableApi::class)
 class AudioExporter(private val context: Context) {
 
     suspend fun exportTrack(
@@ -719,7 +722,7 @@ class AudioExporter(private val context: Context) {
                     if (totalWavPcmBytes <= 0L) {
                         throw IllegalStateException("Exported WAV contains no audio frames")
                     }
-                    writeWavHeader(tempFile, totalWavPcmBytes, srcSampleRate, outChannelCount)
+                    writeWavHeader(tempFile, totalWavPcmBytes, outSampleRate, outChannelCount)
                 }
                 ExportFormat.FLAC_LOSSLESS -> {
                     val encodedFlacFrames = flacEncoder?.finish() ?: 0L
@@ -735,10 +738,19 @@ class AudioExporter(private val context: Context) {
                     }
                     val enc = encoder
                     if (enc != null) {
-                        val inIdx = enc.dequeueInputBuffer(10_000L)
-                        if (inIdx >= 0) {
-                            val ptsUs = (totalEncodedFrames * 1_000_000L) / outSampleRate.coerceAtLeast(1)
-                            enc.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        var eosQueued = false
+                        var eosRetries = 0
+                        while (!eosQueued && eosRetries < 200) {
+                            currentCoroutineContext().ensureActive()
+                            val inIdx = enc.dequeueInputBuffer(10_000L)
+                            if (inIdx >= 0) {
+                                val ptsUs = (totalEncodedFrames * 1_000_000L) / outSampleRate.coerceAtLeast(1)
+                                enc.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                eosQueued = true
+                            } else {
+                                drainEncoder(false)
+                                eosRetries++
+                            }
                         }
                         drainEncoder(true)
                     }

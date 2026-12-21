@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,15 +89,36 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private var pendingExternalAudioUri by mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            extractExternalAudioUri(intent)?.let { pendingExternalAudioUri = it }
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(BgMain.toArgb()),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         setContent {
-            MusicSpeedAppRoot()
+            MusicSpeedAppRoot(
+                externalAudioUri = pendingExternalAudioUri,
+                onExternalAudioHandled = { pendingExternalAudioUri = null }
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractExternalAudioUri(intent)?.let { pendingExternalAudioUri = it }
+    }
+
+    private fun extractExternalAudioUri(intent: Intent?): Uri? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val uri = intent.data ?: return null
+        val scheme = uri.scheme?.lowercase()
+        return if (scheme == "content" || scheme == "file") uri else null
     }
 
     override fun onDestroy() {
@@ -116,7 +138,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MusicSpeedAppRoot(
-    viewModel: MusicPlayerViewModel = viewModel()
+    viewModel: MusicPlayerViewModel = viewModel(),
+    externalAudioUri: Uri? = null,
+    onExternalAudioHandled: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -125,7 +149,7 @@ fun MusicSpeedAppRoot(
     val pendingDeleteConsent by viewModel.pendingDeleteConsent.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    var permissionsPrompted by remember { mutableStateOf(false) }
+    var permissionsPrompted by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -220,34 +244,61 @@ fun MusicSpeedAppRoot(
         }
     }
 
-    var drawerOpen by remember { mutableStateOf(false) }
-    var queueSheetOpen by remember { mutableStateOf(false) }
-    var equalizerSheetOpen by remember { mutableStateOf(false) }
-    var sleepTimerDialogOpen by remember { mutableStateOf(false) }
-    var hiddenTracksDialogOpen by remember { mutableStateOf(false) }
-    var settingsScreenOpen by remember { mutableStateOf(false) }
-    var optionsTrack by remember { mutableStateOf<AudioTrackItem?>(null) }
-    var infoTrack by remember { mutableStateOf<AudioTrackItem?>(null) }
-    var playlistDialogTrack by remember { mutableStateOf<AudioTrackItem?>(null) }
-    var createPlaylistDialogOpen by remember { mutableStateOf(false) }
-    var exportTargetTrack by remember { mutableStateOf<AudioTrackItem?>(null) }
-    var renameTargetTrack by remember { mutableStateOf<AudioTrackItem?>(null) }
-    var renamePlaylistTarget by remember { mutableStateOf<PlaylistItem?>(null) }
-    var deleteTrackConfirm by remember { mutableStateOf<AudioTrackItem?>(null) }
-    var deletePlaylistConfirm by remember { mutableStateOf<PlaylistItem?>(null) }
-    var numericInputMode by remember { mutableStateOf<NumericDspInputMode?>(null) }
+    var drawerOpen by rememberSaveable { mutableStateOf(false) }
+    var queueSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var equalizerSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var sleepTimerDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var hiddenTracksDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsScreenOpen by rememberSaveable { mutableStateOf(false) }
+    var createPlaylistDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var saveQueueDialogOpen by rememberSaveable { mutableStateOf(false) }
+
+    var optionsTrackId by rememberSaveable { mutableStateOf<String?>(null) }
+    var optionsSourceList by remember { mutableStateOf<List<AudioTrackItem>>(emptyList()) }
+    var infoTrackId by rememberSaveable { mutableStateOf<String?>(null) }
+    var playlistDialogTrackId by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportTargetTrackId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renameTargetTrackId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renamePlaylistTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleteTrackConfirmId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletePlaylistConfirmId by rememberSaveable { mutableStateOf<String?>(null) }
+    var numericInputModeName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun findTrackById(id: String?): AudioTrackItem? {
+        if (id.isNullOrBlank()) return null
+        return state.allTracks.firstOrNull { it.id == id }
+            ?: state.queue.firstOrNull { it.id == id }
+            ?: if (state.currentTrack?.id == id) state.currentTrack else null
+    }
+
+    fun findPlaylistById(id: String?): PlaylistItem? {
+        if (id.isNullOrBlank()) return null
+        return state.playlists.firstOrNull { it.id == id }
+    }
+
+    val optionsTrack = findTrackById(optionsTrackId)
+    val infoTrack = findTrackById(infoTrackId)
+    val playlistDialogTrack = findTrackById(playlistDialogTrackId)
+    val exportTargetTrack = findTrackById(exportTargetTrackId)
+    val renameTargetTrack = findTrackById(renameTargetTrackId)
+    val renamePlaylistTarget = findPlaylistById(renamePlaylistTargetId)
+    val deleteTrackConfirm = findTrackById(deleteTrackConfirmId)
+    val deletePlaylistConfirm = findPlaylistById(deletePlaylistConfirmId)
+    val numericInputMode = numericInputModeName?.let { name ->
+        runCatching { NumericDspInputMode.valueOf(name) }.getOrNull()
+    }
 
     var wasExporting by remember { mutableStateOf(false) }
     LaunchedEffect(state.isExporting) {
         if (wasExporting && !state.isExporting) {
-            exportTargetTrack = null
+            exportTargetTrackId = null
         }
         wasExporting = state.isExporting
     }
 
     val smoothEaseOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
-    val playerExpansion = remember { Animatable(0f) }
-    var isPlayerExpandedState by remember { mutableStateOf(false) }
+    var isPlayerExpandedState by rememberSaveable { mutableStateOf(false) }
+    val playerExpansion = remember { Animatable(if (isPlayerExpandedState) 1f else 0f) }
     val showMiniDock by remember { derivedStateOf { playerExpansion.value < 0.99f } }
     val showFullPlayer by remember { derivedStateOf { playerExpansion.value > 0.005f || isPlayerExpandedState } }
 
@@ -273,10 +324,17 @@ fun MusicSpeedAppRoot(
         }
     }
 
+    LaunchedEffect(externalAudioUri) {
+        val uri = externalAudioUri ?: return@LaunchedEffect
+        viewModel.openExternalAudioUri(uri)
+        openPlayerAnimated()
+        onExternalAudioHandled()
+    }
+
     val hasAnyOverlay = drawerOpen || queueSheetOpen || equalizerSheetOpen ||
         sleepTimerDialogOpen || hiddenTracksDialogOpen || settingsScreenOpen ||
         optionsTrack != null || infoTrack != null ||
-        playlistDialogTrack != null || createPlaylistDialogOpen ||
+        playlistDialogTrack != null || createPlaylistDialogOpen || saveQueueDialogOpen ||
         exportTargetTrack != null || renameTargetTrack != null ||
         renamePlaylistTarget != null ||
         deleteTrackConfirm != null || deletePlaylistConfirm != null ||
@@ -290,22 +348,23 @@ fun MusicSpeedAppRoot(
         when {
             exportTargetTrack != null -> {
                 if (state.isExporting) viewModel.cancelExport()
-                exportTargetTrack = null
+                exportTargetTrackId = null
             }
-            numericInputMode != null -> numericInputMode = null
-            renamePlaylistTarget != null -> renamePlaylistTarget = null
-            renameTargetTrack != null -> renameTargetTrack = null
-            deleteTrackConfirm != null -> deleteTrackConfirm = null
-            deletePlaylistConfirm != null -> deletePlaylistConfirm = null
-            infoTrack != null -> infoTrack = null
+            numericInputMode != null -> numericInputModeName = null
+            renamePlaylistTarget != null -> renamePlaylistTargetId = null
+            renameTargetTrack != null -> renameTargetTrackId = null
+            deleteTrackConfirm != null -> deleteTrackConfirmId = null
+            deletePlaylistConfirm != null -> deletePlaylistConfirmId = null
+            infoTrack != null -> infoTrackId = null
             hiddenTracksDialogOpen -> hiddenTracksDialogOpen = false
             sleepTimerDialogOpen -> sleepTimerDialogOpen = false
             equalizerSheetOpen -> equalizerSheetOpen = false
+            saveQueueDialogOpen -> saveQueueDialogOpen = false
             playlistDialogTrack != null || createPlaylistDialogOpen -> {
-                playlistDialogTrack = null
+                playlistDialogTrackId = null
                 createPlaylistDialogOpen = false
             }
-            optionsTrack != null -> optionsTrack = null
+            optionsTrack != null -> optionsTrackId = null
             queueSheetOpen -> queueSheetOpen = false
             settingsScreenOpen -> settingsScreenOpen = false
             drawerOpen -> drawerOpen = false
@@ -357,7 +416,10 @@ fun MusicSpeedAppRoot(
                             viewModel.shuffleAll(list)
                             openPlayerAnimated()
                         },
-                        onTrackMoreClick = { track -> optionsTrack = track },
+                        onTrackMoreClick = { track, sourceList ->
+                            optionsTrackId = track.id
+                            optionsSourceList = sourceList
+                        },
                         onLoadLocalAudio = {
                             audioPickerLauncher.launch(arrayOf("audio/*"))
                         },
@@ -375,11 +437,11 @@ fun MusicSpeedAppRoot(
                         onOpenHiddenTracks = { hiddenTracksDialogOpen = true },
                         onSortOrderSelected = { viewModel.setSortOrder(it) },
                         onCreatePlaylistClick = { createPlaylistDialogOpen = true },
-                        onRenamePlaylistClick = { renamePlaylistTarget = it },
+                        onRenamePlaylistClick = { renamePlaylistTargetId = it.id },
                         onMovePlaylistTrack = { plId, fromIdx, toIdx ->
                             viewModel.movePlaylistTrack(plId, fromIdx, toIdx)
                         },
-                        onDeletePlaylistClick = { deletePlaylistConfirm = it }
+                        onDeletePlaylistClick = { deletePlaylistConfirmId = it.id }
                     )
 
                     if (showMiniDock) {
@@ -455,7 +517,7 @@ fun MusicSpeedAppRoot(
                                 audioPickerLauncher.launch(arrayOf("audio/*"))
                             },
                             onExportCurrentTrack = {
-                                state.currentTrack?.let { exportTargetTrack = it }
+                                state.currentTrack?.let { exportTargetTrackId = it.id }
                             },
                             onOpenQueueSheet = { queueSheetOpen = true },
                             onOpenEqualizerSheet = { equalizerSheetOpen = true },
@@ -467,13 +529,13 @@ fun MusicSpeedAppRoot(
                             },
                             onTempoStep = { delta -> viewModel.stepTempo(delta) },
                             onTempoReset = { viewModel.resetTempo() },
-                            onOpenTempoInput = { numericInputMode = NumericDspInputMode.TEMPO },
+                            onOpenTempoInput = { numericInputModeName = NumericDspInputMode.TEMPO.name },
                             onPitchFractionChange = { frac ->
                                 viewModel.setPitchSemitones(fractionToPitch(frac))
                             },
                             onPitchStep = { sign -> viewModel.stepPitch(sign) },
                             onPitchReset = { viewModel.resetPitch() },
-                            onOpenPitchInput = { numericInputMode = NumericDspInputMode.PITCH },
+                            onOpenPitchInput = { numericInputModeName = NumericDspInputMode.PITCH.name },
                             onToggleReverb = { viewModel.toggleReverb() },
                             onSelectReverbPreset = { preset -> viewModel.selectReverbPreset(preset) },
                             onReverbWetMixChange = { wet -> viewModel.setReverbWetMix(wet) },
@@ -490,7 +552,14 @@ fun MusicSpeedAppRoot(
                             onNextTrack = { viewModel.skipToNext() },
                             onRewindStep = { viewModel.seekRelative(-state.seekStepSeconds) },
                             onForwardStep = { viewModel.seekRelative(state.seekStepSeconds) },
-                            onToggleShuffle = { viewModel.toggleShuffle() }
+                            onToggleShuffle = { viewModel.toggleShuffle() },
+                            isCurrentFavorite = state.currentTrack?.let { state.isFavorite(it.id) } == true,
+                            onToggleFavoriteCurrent = {
+                                state.currentTrack?.let { viewModel.toggleFavorite(it) }
+                            },
+                            onAddCurrentToPlaylist = {
+                                state.currentTrack?.let { playlistDialogTrackId = it.id }
+                            }
                         )
                     }
                 }
@@ -610,8 +679,10 @@ fun MusicSpeedAppRoot(
                         state = state,
                         onSelectQueueIndex = { idx -> viewModel.jumpToQueueIndex(idx) },
                         onMoveQueueItem = { from, to -> viewModel.moveQueueItem(from, to) },
+                        onMoveShuffleItem = { fromDisplay, toDisplay -> viewModel.moveShuffleQueueItem(fromDisplay, toDisplay) },
                         onRemoveQueueIndex = { idx -> viewModel.removeFromQueue(idx) },
                         onClearQueue = { viewModel.clearQueue() },
+                        onSaveAsPlaylist = { saveQueueDialogOpen = true },
                         onLoadAudioClick = {
                             queueSheetOpen = false
                             audioPickerLauncher.launch(arrayOf("audio/*"))
@@ -659,54 +730,60 @@ fun MusicSpeedAppRoot(
                         track = currentOptionsTrack,
                         isInsidePlaylist = activePlaylistId != null,
                         onPlayNow = {
-                            optionsTrack = null
-                            viewModel.playTrackFromList(currentOptionsTrack, state.allTracks)
+                            val listToPlay = optionsSourceList.ifEmpty { state.allTracks }
+                            optionsTrackId = null
+                            viewModel.playTrackFromList(currentOptionsTrack, listToPlay)
                             openPlayerAnimated()
                         },
                         onPlayNext = {
-                            optionsTrack = null
+                            optionsTrackId = null
                             viewModel.enqueuePlayNext(currentOptionsTrack)
                         },
                         onAddToQueue = {
-                            optionsTrack = null
+                            optionsTrackId = null
                             viewModel.enqueueAddToEnd(currentOptionsTrack)
                         },
                         onAddToPlaylist = {
-                            optionsTrack = null
-                            playlistDialogTrack = currentOptionsTrack
+                            optionsTrackId = null
+                            playlistDialogTrackId = currentOptionsTrack.id
+                        },
+                        isFavorite = state.isFavorite(currentOptionsTrack.id),
+                        onToggleFavorite = {
+                            optionsTrackId = null
+                            viewModel.toggleFavorite(currentOptionsTrack)
                         },
                         onExportTrack = {
-                            optionsTrack = null
-                            exportTargetTrack = currentOptionsTrack
+                            optionsTrackId = null
+                            exportTargetTrackId = currentOptionsTrack.id
                         },
                         onShareTrack = {
-                            optionsTrack = null
+                            optionsTrackId = null
                             val launched = shareAudioTrack(context, currentOptionsTrack)
                             if (!launched) {
                                 viewModel.showError("Unable to share this audio file")
                             }
                         },
                         onShowInfo = {
-                            optionsTrack = null
-                            infoTrack = currentOptionsTrack
+                            optionsTrackId = null
+                            infoTrackId = currentOptionsTrack.id
                         },
                         onHideTrack = {
-                            optionsTrack = null
+                            optionsTrackId = null
                             viewModel.hideTrack(currentOptionsTrack)
                         },
                         onRenameFile = if (canRenameFile) {
                             {
-                                optionsTrack = null
-                                renameTargetTrack = currentOptionsTrack
+                                optionsTrackId = null
+                                renameTargetTrackId = currentOptionsTrack.id
                             }
                         } else null,
                         onDeleteFile = {
-                            optionsTrack = null
-                            deleteTrackConfirm = currentOptionsTrack
+                            optionsTrackId = null
+                            deleteTrackConfirmId = currentOptionsTrack.id
                         },
                         onRemoveFromList = if (canRemoveFromList) {
                             {
-                                optionsTrack = null
+                                optionsTrackId = null
                                 if (activePlaylistId != null) {
                                     viewModel.removeTrackFromPlaylist(activePlaylistId, currentOptionsTrack.id)
                                 } else {
@@ -714,27 +791,39 @@ fun MusicSpeedAppRoot(
                                 }
                             }
                         } else null,
-                        onDismiss = { optionsTrack = null }
+                        onDismiss = { optionsTrackId = null }
                     )
                 }
 
                 val dialogTrack = playlistDialogTrack
                 if (dialogTrack != null || createPlaylistDialogOpen) {
                     CreateOrPickPlaylistDialog(
-                        playlistSummaries = displayState.playlistSummaries,
+                        playlistSummaries = displayState.allPlaylistSummaries,
                         targetTrack = dialogTrack,
                         onSelectPlaylist = { pl ->
                             if (dialogTrack != null) {
-                                viewModel.addTrackToPlaylist(pl.id, dialogTrack)
+                                viewModel.toggleTrackInPlaylist(pl.id, dialogTrack)
                             }
                         },
                         onCreatePlaylist = { name ->
                             viewModel.createPlaylist(name, dialogTrack)
                         },
                         onDismiss = {
-                            playlistDialogTrack = null
+                            playlistDialogTrackId = null
                             createPlaylistDialogOpen = false
                         }
+                    )
+                }
+
+                if (saveQueueDialogOpen) {
+                    RenameTrackDialog(
+                        title = "Save Queue as Playlist",
+                        currentTitle = "",
+                        placeholder = "Playlist name...",
+                        onConfirmRename = { name ->
+                            viewModel.saveQueueAsPlaylist(name)
+                        },
+                        onDismiss = { saveQueueDialogOpen = false }
                     )
                 }
 
@@ -742,7 +831,7 @@ fun MusicSpeedAppRoot(
                 if (currentInfoTrack != null) {
                     TrackInfoDialog(
                         track = currentInfoTrack,
-                        onDismiss = { infoTrack = null }
+                        onDismiss = { infoTrackId = null }
                     )
                 }
 
@@ -775,7 +864,7 @@ fun MusicSpeedAppRoot(
                         exportProgress = state.exportProgress,
                         onStartExport = { fmt -> viewModel.startExport(activeExportTrack, fmt) },
                         onCancelExport = { viewModel.cancelExport() },
-                        onDismiss = { exportTargetTrack = null }
+                        onDismiss = { exportTargetTrackId = null }
                     )
                 }
 
@@ -786,7 +875,7 @@ fun MusicSpeedAppRoot(
                         onConfirmRename = { newName ->
                             viewModel.renameTrackFile(activeRenameTrack, newName)
                         },
-                        onDismiss = { renameTargetTrack = null }
+                        onDismiss = { renameTargetTrackId = null }
                     )
                 }
 
@@ -798,7 +887,7 @@ fun MusicSpeedAppRoot(
                         onConfirmRename = { newName ->
                             viewModel.renamePlaylist(activeRenamePlaylist.id, newName)
                         },
-                        onDismiss = { renamePlaylistTarget = null }
+                        onDismiss = { renamePlaylistTargetId = null }
                     )
                 }
 
@@ -809,7 +898,7 @@ fun MusicSpeedAppRoot(
                         message = "Permanently delete \"${activeDeleteTrack.title}\" from storage?",
                         confirmLabel = "Delete",
                         onConfirm = { viewModel.deleteTrackFile(activeDeleteTrack) },
-                        onDismiss = { deleteTrackConfirm = null }
+                        onDismiss = { deleteTrackConfirmId = null }
                     )
                 }
 
@@ -820,7 +909,7 @@ fun MusicSpeedAppRoot(
                         message = "Delete \"${activeDeletePlaylist.name}\"? Your audio files will not be deleted.",
                         confirmLabel = "Delete",
                         onConfirm = { viewModel.deletePlaylist(activeDeletePlaylist.id) },
-                        onDismiss = { deletePlaylistConfirm = null }
+                        onDismiss = { deletePlaylistConfirmId = null }
                     )
                 }
 
@@ -847,7 +936,7 @@ fun MusicSpeedAppRoot(
                                 viewModel.resetPitch()
                             }
                         },
-                        onDismiss = { numericInputMode = null }
+                        onDismiss = { numericInputModeName = null }
                     )
                 }
 

@@ -27,7 +27,17 @@ data class PlaylistItem(
     val id: String,
     val name: String,
     val trackIds: List<String>
-)
+) {
+    val isFavorites: Boolean get() = id == FAVORITES_ID
+
+    companion object {
+        const val FAVORITES_ID = "favorites_playlist"
+        const val FAVORITES_NAME = "Favorites"
+
+        fun createFavorites(trackIds: List<String> = emptyList()): PlaylistItem =
+            PlaylistItem(id = FAVORITES_ID, name = FAVORITES_NAME, trackIds = trackIds)
+    }
+}
 
 @Immutable
 data class TrackDspPreset(
@@ -55,17 +65,17 @@ enum class ExportFormat(val label: String, val extension: String, val mimeType: 
 }
 
 enum class RepeatModeState {
-    ALL, ONE, OFF;
+    OFF, ALL, ONE;
 
     fun next(): RepeatModeState = when (this) {
+        OFF -> ALL
         ALL -> ONE
         ONE -> OFF
-        OFF -> ALL
     }
 
     companion object {
         fun fromName(name: String): RepeatModeState =
-            entries.firstOrNull { it.name == name } ?: ALL
+            entries.firstOrNull { it.name == name } ?: OFF
     }
 }
 
@@ -142,6 +152,7 @@ data class AppPreferences(
     val lastPositionMs: Long = 0L,
     val lastQueueIds: List<String> = emptyList(),
     val lastCustomQueue: Boolean = false,
-    val lastRepeatMode: RepeatModeState = RepeatModeState.ALL,
-    val lastShuffleEnabled: Boolean = false
+    val lastRepeatMode: RepeatModeState = RepeatModeState.OFF,
+    val lastShuffleEnabled: Boolean = false,
+    val lastShuffleOrderIds: List<String> = emptyList()
 )

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.DspEngineController
 import com.example.audio.DspQualityMode
 import com.example.data.AppAccentTheme
 import com.example.ui.MusicPlayerUiState
@@ -168,12 +169,20 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
                 SettingsChipRow(
-                    title = if (state.sleepTimerRemainingSec > 0) {
-                        "Sleep Timer (${formatTimeSec(state.sleepTimerRemainingSec)} left)"
-                    } else {
-                        "Sleep Timer"
+                    title = when {
+                        state.sleepTimerSelectedMinutes == DspEngineController.SLEEP_TIMER_END_OF_TRACK ->
+                            "Sleep Timer (End of track)"
+                        state.sleepTimerRemainingSec > 0 ->
+                            "Sleep Timer (${formatTimeSec(state.sleepTimerRemainingSec)} left)"
+                        else -> "Sleep Timer"
                     },
-                    options = listOf(0 to "Off", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m"),
+                    options = listOf(
+                        0 to "Off",
+                        DspEngineController.SLEEP_TIMER_END_OF_TRACK to "End",
+                        15 to "15m",
+                        30 to "30m",
+                        60 to "60m"
+                    ),
                     selectedValue = state.sleepTimerSelectedMinutes,
                     onSelect = onSleepTimerSelected
                 )

@@ -196,7 +196,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun isActive(): Boolean {
-        return inputAudioFormat != AudioProcessor.AudioFormat.NOT_SET
+        return super.isActive()
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -249,9 +249,10 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         if (targetPreDelay != activePreDelaySamples) {
             if (crossfadeRemaining > 0 && crossfadeTotalSamples > 0) {
                 val mix = crossfadeRemaining.toFloat() / crossfadeTotalSamples.toFloat()
+                val maxPre = ((preDelayLen * 3) / 5).coerceAtLeast(1)
                 crossfadePreDelayFrom = (activePreDelaySamples * (1f - mix) + crossfadePreDelayFrom * mix)
                     .roundToInt()
-                    .coerceIn(1, (preDelayLen * 3) / 5)
+                    .coerceIn(1, maxPre)
             } else {
                 crossfadePreDelayFrom = activePreDelaySamples
             }
@@ -332,7 +333,8 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             ReverbPreset.HALL -> 0.017f
             ReverbPreset.CATHEDRAL -> 0.023f
         }
-        return (sampleRate * ms).roundToInt().coerceIn(1, (preDelayLen * 3) / 5)
+        val maxPre = ((preDelayLen * 3) / 5).coerceAtLeast(1)
+        return (sampleRate * ms).roundToInt().coerceIn(1, maxPre)
     }
 
     private fun processScratchFrames(
@@ -361,11 +363,15 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
 
         val pdL = preDelayL
         val pdR = preDelayR
-        val pdCap = preDelayLen
-        var pdWrite = preDelayWriteIdx
-        val earlySamples = ((preDelaySamples * 13) / 8).coerceIn(preDelaySamples + 1, pdCap - 1)
-        val oldPreDelay = crossfadePreDelayFrom.coerceIn(1, pdCap - 1)
-        val oldEarly = ((oldPreDelay * 13) / 8).coerceIn(oldPreDelay + 1, pdCap - 1)
+        val pdCap = minOf(preDelayLen, pdL.size, pdR.size)
+        if (pdCap < 4 || len0 == 0) return
+        var pdWrite = preDelayWriteIdx.coerceIn(0, pdCap - 1)
+        val maxIdx = pdCap - 1
+        val maxPrimary = (maxIdx - 1).coerceAtLeast(1)
+        val safePreDelay = preDelaySamples.coerceIn(1, maxPrimary)
+        val earlySamples = ((safePreDelay * 13) / 8).coerceIn((safePreDelay + 1).coerceAtMost(maxIdx), maxIdx)
+        val oldPreDelay = crossfadePreDelayFrom.coerceIn(1, maxPrimary)
+        val oldEarly = ((oldPreDelay * 13) / 8).coerceIn((oldPreDelay + 1).coerceAtMost(maxIdx), maxIdx)
         var cfRem = crossfadeRemaining
 
         val hpR = hpCoeff
@@ -437,7 +443,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
             }
 
             // Pre-delay + early reflection tap with smooth crossfade on preset switch
-            var pdRead1 = pdWrite - preDelaySamples
+            var pdRead1 = pdWrite - safePreDelay
             if (pdRead1 < 0) pdRead1 += pdCap
             var pdRead2 = pdWrite - earlySamples
             if (pdRead2 < 0) pdRead2 += pdCap
@@ -653,6 +659,7 @@ class FreeverbAudioProcessor : BaseAudioProcessor() {
         }
         preDelayL = FloatArray(0)
         preDelayR = FloatArray(0)
+        preDelayLen = 1
         scratchShorts = ShortArray(0)
         scratchFloats = FloatArray(0)
         clearDelayLines()

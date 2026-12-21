@@ -148,7 +148,7 @@ fun LibraryScreen(
     onTrackClick: (AudioTrackItem, List<AudioTrackItem>) -> Unit,
     onPlayAll: (List<AudioTrackItem>) -> Unit,
     onShuffleAll: (List<AudioTrackItem>) -> Unit,
-    onTrackMoreClick: (AudioTrackItem) -> Unit,
+    onTrackMoreClick: (AudioTrackItem, List<AudioTrackItem>) -> Unit,
     onLoadLocalAudio: () -> Unit,
     onScanDeviceLibrary: () -> Unit,
     onAddMusicFolder: () -> Unit,
@@ -690,7 +690,7 @@ fun LibraryScreen(
                                 isPlaying = state.isPlaying,
                                 bottomPadding = bottomInsetPadding,
                                 onTrackClick = { track -> onTrackClick(track, searchedTracks) },
-                                onTrackMoreClick = onTrackMoreClick,
+                                onTrackMoreClick = { track -> onTrackMoreClick(track, searchedTracks) },
                                 listState = songsListState
                             )
                         }
@@ -711,12 +711,20 @@ fun LibraryScreen(
                                     onShuffleAll = if (playlistTracks.isNotEmpty()) {
                                         { onShuffleAll(playlistTracks) }
                                     } else null,
-                                    onRename = { onRenamePlaylistClick(selectedPlaylist) }
+                                    onRename = if (!selectedPlaylist.isFavorites) {
+                                        { onRenamePlaylistClick(selectedPlaylist) }
+                                    } else null
                                 )
                                 if (playlistTracks.isEmpty()) {
                                     EmptyTabNotice(
                                         title = if (query.isNotEmpty()) "No matching tracks" else "Playlist is empty",
-                                        subtitle = if (query.isNotEmpty()) "Try a different search." else "Tap the 3-dots on any song to add it here."
+                                        subtitle = if (query.isNotEmpty()) {
+                                            "Try a different search."
+                                        } else if (selectedPlaylist.isFavorites) {
+                                            "Tap 3-dots on any song or inside the player to add favorites."
+                                        } else {
+                                            "Tap the 3-dots on any song to add it here."
+                                        }
                                     )
                                 } else {
                                     TrackListColumn(
@@ -725,7 +733,7 @@ fun LibraryScreen(
                                         isPlaying = state.isPlaying,
                                         bottomPadding = bottomInsetPadding,
                                         onTrackClick = { track -> onTrackClick(track, playlistTracks) },
-                                        onTrackMoreClick = onTrackMoreClick,
+                                        onTrackMoreClick = { track -> onTrackMoreClick(track, playlistTracks) },
                                         listState = playlistTracksListState,
                                         onMoveUp = if (query.isEmpty()) { idx ->
                                             onMovePlaylistTrack(selectedPlaylist.id, idx, idx - 1)
@@ -820,7 +828,7 @@ fun LibraryScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
-                                                    imageVector = AppVectors.PlaylistPlay,
+                                                    imageVector = if (pl.isFavorites) AppVectors.Favorite else AppVectors.PlaylistPlay,
                                                     contentDescription = null,
                                                     tint = accent.primary,
                                                     modifier = Modifier.size(20.dp)
@@ -844,29 +852,33 @@ fun LibraryScreen(
                                                     color = TextMuted
                                                 )
                                             }
-                                            SharpIconButton(
-                                                onClick = { onRenamePlaylistClick(pl) },
-                                                contentDescriptionText = "Rename playlist ${pl.name}",
-                                                testTagName = "rename_playlist_${pl.id}"
-                                            ) {
-                                                Icon(
-                                                    imageVector = AppVectors.EditRename,
-                                                    contentDescription = null,
-                                                    tint = TextMuted,
-                                                    modifier = Modifier.size(17.dp)
-                                                )
-                                            }
-                                            SharpIconButton(
-                                                onClick = { onDeletePlaylistClick(pl) },
-                                                contentDescriptionText = "Delete playlist ${pl.name}",
-                                                testTagName = "delete_playlist_${pl.id}"
-                                            ) {
-                                                Icon(
-                                                    imageVector = AppVectors.DeleteOutline,
-                                                    contentDescription = null,
-                                                    tint = TextMuted,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
+                                            if (!pl.isFavorites) {
+                                                SharpIconButton(
+                                                    onClick = { onRenamePlaylistClick(pl) },
+                                                    contentDescriptionText = "Rename playlist ${pl.name}",
+                                                    testTagName = "rename_playlist_${pl.id}"
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AppVectors.EditRename,
+                                                        contentDescription = null,
+                                                        tint = TextMuted,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                }
+                                                SharpIconButton(
+                                                    onClick = { onDeletePlaylistClick(pl) },
+                                                    contentDescriptionText = "Delete playlist ${pl.name}",
+                                                    testTagName = "delete_playlist_${pl.id}"
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AppVectors.DeleteOutline,
+                                                        contentDescription = null,
+                                                        tint = TextMuted,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            } else {
+                                                Spacer(modifier = Modifier.width(8.dp))
                                             }
                                         }
                                     }
@@ -893,6 +905,7 @@ fun LibraryScreen(
                             emptyTitle = if (query.isNotEmpty()) "No matching albums" else "No albums yet",
                             onSelectGroup = onSelectGroupFilter,
                             onTrackClick = onTrackClick,
+                            onPlayAll = onPlayAll,
                             onShuffleAll = onShuffleAll,
                             onTrackMoreClick = onTrackMoreClick,
                             groupListState = albumsListState,
@@ -912,6 +925,7 @@ fun LibraryScreen(
                             emptyTitle = if (query.isNotEmpty()) "No matching artists" else "No artists yet",
                             onSelectGroup = onSelectGroupFilter,
                             onTrackClick = onTrackClick,
+                            onPlayAll = onPlayAll,
                             onShuffleAll = onShuffleAll,
                             onTrackMoreClick = onTrackMoreClick,
                             groupListState = artistsListState,
@@ -934,6 +948,7 @@ fun LibraryScreen(
                                 emptyTitle = "No folders yet",
                                 onSelectGroup = onSelectGroupFilter,
                                 onTrackClick = onTrackClick,
+                                onPlayAll = onPlayAll,
                                 onShuffleAll = onShuffleAll,
                                 onTrackMoreClick = onTrackMoreClick,
                                 groupListState = foldersListState,
@@ -1371,8 +1386,9 @@ private fun GroupedTracksView(
     emptyTitle: String,
     onSelectGroup: (String?) -> Unit,
     onTrackClick: (AudioTrackItem, List<AudioTrackItem>) -> Unit,
+    onPlayAll: (List<AudioTrackItem>) -> Unit,
     onShuffleAll: (List<AudioTrackItem>) -> Unit,
-    onTrackMoreClick: (AudioTrackItem) -> Unit,
+    onTrackMoreClick: (AudioTrackItem, List<AudioTrackItem>) -> Unit,
     groupListState: LazyListState = rememberLazyListState(),
     tracksListState: LazyListState = rememberLazyListState()
 ) {
@@ -1384,6 +1400,9 @@ private fun GroupedTracksView(
                 title = selectedGroup,
                 countLabel = "${tracks.size} tracks",
                 onBack = { onSelectGroup(null) },
+                onPlayAll = if (tracks.isNotEmpty()) {
+                    { onPlayAll(tracks) }
+                } else null,
                 onShuffleAll = if (tracks.isNotEmpty()) {
                     { onShuffleAll(tracks) }
                 } else null
@@ -1400,7 +1419,7 @@ private fun GroupedTracksView(
                     isPlaying = isPlaying,
                     bottomPadding = bottomPadding,
                     onTrackClick = { t -> onTrackClick(t, tracks) },
-                    onTrackMoreClick = onTrackMoreClick,
+                    onTrackMoreClick = { t -> onTrackMoreClick(t, tracks) },
                     listState = tracksListState
                 )
             }

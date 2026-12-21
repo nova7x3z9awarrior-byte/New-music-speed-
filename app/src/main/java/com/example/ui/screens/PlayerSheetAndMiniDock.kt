@@ -359,6 +359,9 @@ fun FullPlayerScreen(
     onRewindStep: () -> Unit,
     onForwardStep: () -> Unit,
     onToggleShuffle: () -> Unit,
+    isCurrentFavorite: Boolean = false,
+    onToggleFavoriteCurrent: () -> Unit = {},
+    onAddCurrentToPlaylist: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAppAccent.current
@@ -568,6 +571,38 @@ fun FullPlayerScreen(
                             }
                         )
                         if (state.currentTrack != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (isCurrentFavorite) "Remove from Favorites" else "Add to Favorites",
+                                        fontFamily = InterFont,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isCurrentFavorite) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isCurrentFavorite) accent.primary else TextPrimary
+                                    )
+                                },
+                                modifier = Modifier.testTag("player_menu_favorite"),
+                                onClick = {
+                                    topMenuExpanded = false
+                                    onToggleFavoriteCurrent()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Add to Playlist",
+                                        fontFamily = InterFont,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextPrimary
+                                    )
+                                },
+                                modifier = Modifier.testTag("player_menu_add_playlist"),
+                                onClick = {
+                                    topMenuExpanded = false
+                                    onAddCurrentToPlaylist()
+                                }
+                            )
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -1289,8 +1324,13 @@ fun FullPlayerScreen(
                                 .clip(CircleShape)
                                 .background(accent.primary)
                         )
+                        val nextTitle = state.nextTrack?.title ?: if (state.queue.isNotEmpty() && state.repeatMode == RepeatModeState.OFF) {
+                            "End of queue"
+                        } else {
+                            "None"
+                        }
                         Text(
-                            text = "Next: ${state.nextTrack?.title ?: "None"}",
+                            text = "Next: $nextTitle",
                             fontFamily = InterFont,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,

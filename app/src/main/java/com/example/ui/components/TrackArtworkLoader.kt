@@ -3,10 +3,10 @@ package com.example.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.util.LruCache
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.net.toUri
 import coil.ImageLoader
 import coil.decode.DataSource
 import coil.fetch.DrawableResult
@@ -94,7 +94,7 @@ private class TrackArtworkFetcher(
         }
         TrackArtworkLoader.clearMissing(trackUriStr)
         return DrawableResult(
-            drawable = BitmapDrawable(context.resources, bitmap),
+            drawable = bitmap.toDrawable(context.resources),
             isSampled = true,
             dataSource = DataSource.DISK
         )
@@ -103,7 +103,7 @@ private class TrackArtworkFetcher(
     private fun extractEmbeddedBitmap(uriStr: String): Bitmap? {
         val retriever = MediaMetadataRetriever()
         return try {
-            val uri = Uri.parse(uriStr)
+            val uri = uriStr.toUri()
             if (uri.scheme == "file" && uri.path != null) {
                 val file = File(uri.path!!)
                 if (!file.exists() || !file.canRead()) return null

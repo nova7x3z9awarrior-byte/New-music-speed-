@@ -199,7 +199,7 @@ class NaturalTimePitchAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun isActive(): Boolean {
-        return inputAudioFormat != AudioProcessor.AudioFormat.NOT_SET
+        return super.isActive()
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
