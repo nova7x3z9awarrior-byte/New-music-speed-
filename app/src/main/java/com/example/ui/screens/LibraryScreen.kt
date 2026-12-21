@@ -159,6 +159,9 @@ fun LibraryScreen(
     onRenamePlaylistClick: (PlaylistItem) -> Unit,
     onMovePlaylistTrack: (String, Int, Int) -> Unit,
     onDeletePlaylistClick: (PlaylistItem) -> Unit,
+    onBackupPlaylists: () -> Unit,
+    onRestorePlaylists: () -> Unit,
+    onExportPlaylist: (PlaylistItem, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAppAccent.current
@@ -713,6 +716,12 @@ fun LibraryScreen(
                                     } else null,
                                     onRename = if (!selectedPlaylist.isFavorites) {
                                         { onRenamePlaylistClick(selectedPlaylist) }
+                                    } else null,
+                                    onExportM3u8 = if (playlistTracks.isNotEmpty()) {
+                                        { onExportPlaylist(selectedPlaylist, true) }
+                                    } else null,
+                                    onExportJson = if (playlistTracks.isNotEmpty()) {
+                                        { onExportPlaylist(selectedPlaylist, false) }
                                     } else null
                                 )
                                 if (playlistTracks.isEmpty()) {
@@ -796,6 +805,69 @@ fun LibraryScreen(
                                                 fontFamily = InterFont,
                                                 fontSize = 11.5.sp,
                                                 color = TextMuted
+                                            )
+                                        }
+                                    }
+                                }
+                                item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .clip(CircleShape)
+                                                .background(SurfaceIcon)
+                                                .premiumClickable(pressScale = 0.96f, onClick = onBackupPlaylists)
+                                                .testTag("playlists_backup_button")
+                                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = AppVectors.FileDownload,
+                                                contentDescription = null,
+                                                tint = accent.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Backup",
+                                                fontFamily = InterFont,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.sp,
+                                                color = TextPrimary,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .clip(CircleShape)
+                                                .background(SurfaceIcon)
+                                                .premiumClickable(pressScale = 0.96f, onClick = onRestorePlaylists)
+                                                .testTag("playlists_restore_button")
+                                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = AppVectors.FileUpload,
+                                                contentDescription = null,
+                                                tint = accent.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Restore",
+                                                fontFamily = InterFont,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.sp,
+                                                color = TextPrimary,
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -1517,9 +1589,12 @@ private fun DrillDownHeader(
     onBack: () -> Unit,
     onPlayAll: (() -> Unit)? = null,
     onShuffleAll: (() -> Unit)? = null,
-    onRename: (() -> Unit)? = null
+    onRename: (() -> Unit)? = null,
+    onExportM3u8: (() -> Unit)? = null,
+    onExportJson: (() -> Unit)? = null
 ) {
     val accent = LocalAppAccent.current
+    var exportMenuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1556,6 +1631,62 @@ private fun DrillDownHeader(
                 fontSize = 11.5.sp,
                 color = TextMuted
             )
+        }
+        if (onExportM3u8 != null || onExportJson != null) {
+            Box {
+                SharpIconButton(
+                    onClick = { exportMenuOpen = true },
+                    contentDescriptionText = "Export playlist",
+                    testTagName = "playlist_export_button",
+                    touchSize = 48.dp,
+                    visualCircleSize = 38.dp
+                ) {
+                    Icon(
+                        imageVector = AppVectors.FileDownload,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = exportMenuOpen,
+                    onDismissRequest = { exportMenuOpen = false },
+                    modifier = Modifier.background(SurfaceMenu)
+                ) {
+                    if (onExportM3u8 != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Export as M3U8",
+                                    fontFamily = InterFont,
+                                    fontSize = 13.5.sp,
+                                    color = TextPrimary
+                                )
+                            },
+                            onClick = {
+                                exportMenuOpen = false
+                                onExportM3u8()
+                            }
+                        )
+                    }
+                    if (onExportJson != null) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Export as JSON",
+                                    fontFamily = InterFont,
+                                    fontSize = 13.5.sp,
+                                    color = TextPrimary
+                                )
+                            },
+                            onClick = {
+                                exportMenuOpen = false
+                                onExportJson()
+                            }
+                        )
+                    }
+                }
+            }
         }
         if (onRename != null) {
             SharpIconButton(

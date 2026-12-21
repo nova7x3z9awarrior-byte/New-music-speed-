@@ -84,6 +84,8 @@ fun SettingsScreen(
     onSleepTimerSelected: (Int) -> Unit,
     onRescanLibrary: () -> Unit,
     onOpenHiddenTracks: () -> Unit,
+    onBackupPlaylists: () -> Unit,
+    onRestorePlaylists: () -> Unit,
     onResetAllEffects: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -444,6 +446,70 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
                         color = accent.primary
+                    )
+                }
+            }
+
+            // Section 5: Playlist Backup & Restore
+            SettingsSectionCard(title = "Playlist Backup") {
+                Text(
+                    text = "Back up only playlist names, song order, and smart metadata. Audio files are never copied.",
+                    fontFamily = InterFont,
+                    fontSize = 12.sp,
+                    color = TextMuted
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(SurfaceIcon)
+                        .premiumClickable(pressScale = 0.97f, onClick = onBackupPlaylists)
+                        .testTag("settings_export_playlists")
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = AppVectors.FileDownload,
+                        contentDescription = null,
+                        tint = accent.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Export All Playlists (JSON)",
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = accent.primary
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(SurfaceIcon)
+                        .premiumClickable(pressScale = 0.97f, onClick = onRestorePlaylists)
+                        .testTag("settings_import_playlists")
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = AppVectors.FileUpload,
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Import Playlists (JSON / M3U8)",
+                        fontFamily = InterFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        color = TextPrimary
                     )
                 }
             }

@@ -60,6 +60,7 @@ import com.example.audio.DspEngineController
 import com.example.audio.PlaybackService
 import com.example.data.AudioTrackItem
 import com.example.data.LibraryTab
+import com.example.data.PlaylistBackupManager
 import com.example.data.PlaylistItem
 import com.example.ui.MusicPlayerViewModel
 import com.example.ui.screens.CreateOrPickPlaylistDialog
@@ -228,6 +229,73 @@ fun MusicSpeedAppRoot(
     ) { treeUri ->
         if (treeUri != null) {
             viewModel.importFolderTree(treeUri)
+        }
+    }
+
+    var pendingExportPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val exportBackupJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val targetId = pendingExportPlaylistId
+        pendingExportPlaylistId = null
+        if (uri != null) {
+            if (targetId != null) {
+                viewModel.exportPlaylistToUri(targetId, uri, asM3u8 = false)
+            } else {
+                viewModel.exportAllPlaylistsToUri(uri)
+            }
+        }
+    }
+
+    val exportPlaylistM3u8Launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri ->
+        val targetId = pendingExportPlaylistId
+        pendingExportPlaylistId = null
+        if (uri != null && targetId != null) {
+            viewModel.exportPlaylistToUri(targetId, uri, asM3u8 = true)
+        }
+    }
+
+    val importPlaylistsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importPlaylistsFromUri(uri)
+        }
+    }
+
+    val launchBackupAllPlaylists: () -> Unit = {
+        pendingExportPlaylistId = null
+        exportBackupJsonLauncher.launch(
+            PlaylistBackupManager.sanitizeBackupFileName("playlists_backup", "json")
+        )
+    }
+
+    val launchRestorePlaylists: () -> Unit = {
+        importPlaylistsLauncher.launch(
+            arrayOf(
+                "application/json",
+                "audio/x-mpegurl",
+                "application/vnd.apple.mpegurl",
+                "application/x-mpegurl",
+                "text/plain",
+                "application/octet-stream"
+            )
+        )
+    }
+
+    val launchExportSinglePlaylist: (PlaylistItem, Boolean) -> Unit = { playlist, asM3u8 ->
+        pendingExportPlaylistId = playlist.id
+        if (asM3u8) {
+            exportPlaylistM3u8Launcher.launch(
+                PlaylistBackupManager.sanitizeBackupFileName(playlist.name, "m3u8")
+            )
+        } else {
+            exportBackupJsonLauncher.launch(
+                PlaylistBackupManager.sanitizeBackupFileName(playlist.name, "json")
+            )
         }
     }
 
@@ -438,7 +506,10 @@ fun MusicSpeedAppRoot(
                         onMovePlaylistTrack = { plId, fromIdx, toIdx ->
                             viewModel.movePlaylistTrack(plId, fromIdx, toIdx)
                         },
-                        onDeletePlaylistClick = { deletePlaylistConfirmId = it.id }
+                        onDeletePlaylistClick = { deletePlaylistConfirmId = it.id },
+                        onBackupPlaylists = launchBackupAllPlaylists,
+                        onRestorePlaylists = launchRestorePlaylists,
+                        onExportPlaylist = launchExportSinglePlaylist
                     )
 
                     if (showMiniDock) {
@@ -598,6 +669,8 @@ fun MusicSpeedAppRoot(
                             }
                         },
                         onOpenHiddenTracks = { hiddenTracksDialogOpen = true },
+                        onBackupPlaylists = launchBackupAllPlaylists,
+                        onRestorePlaylists = launchRestorePlaylists,
                         onResetAllEffects = { viewModel.resetAllEffects() }
                     )
                 }

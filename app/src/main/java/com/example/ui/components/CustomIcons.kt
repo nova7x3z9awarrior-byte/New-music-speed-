@@ -387,6 +387,16 @@ object AppVectors {
         }
     }
 
+    val FileUpload: ImageVector by lazy {
+        icon("FileUpload") {
+            path(fill = strokeFill) {
+                moveTo(9f, 16f); horizontalLineTo(15f); verticalLineTo(10f); horizontalLineTo(19f)
+                lineTo(12f, 3f); lineTo(5f, 10f); horizontalLineTo(9f); close()
+                moveTo(5f, 18f); verticalLineTo(20f); horizontalLineTo(19f); verticalLineTo(18f); close()
+            }
+        }
+    }
+
     val Info: ImageVector by lazy {
         icon("Info") {
             path(fill = strokeFill) {

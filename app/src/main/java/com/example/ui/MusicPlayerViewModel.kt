@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -36,7 +37,9 @@ import com.example.data.DeleteFileResult
 import com.example.data.ExportFormat
 import com.example.data.LibraryTab
 import com.example.data.MediaLibraryScanner
+import com.example.data.ParsedPlaylistBackup
 import com.example.data.PlaybackProgress
+import com.example.data.PlaylistBackupManager
 import com.example.data.PlaylistItem
 import com.example.data.RepeatModeState
 import com.example.data.SortOrder
@@ -61,6 +64,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -2266,6 +2270,177 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 if (it.selectedPlaylistId == playlistId) it.copy(selectedPlaylistId = null) else it
             }
             showToast("Playlist deleted")
+        }
+    }
+
+    fun exportAllPlaylistsToUri(uri: Uri) {
+        val stateSnapshot = _uiState.value
+        val playlistsSnapshot = ensureFavoritesPlaylist(latestPrefs.playlists)
+        if (playlistsSnapshot.isEmpty()) {
+            showError("No playlists to back up")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val tracksById = buildTrackLookupMap(stateSnapshot)
+                val payload = withContext(Dispatchers.Default) {
+                    PlaylistBackupManager.encodeJsonBackup(playlistsSnapshot, tracksById)
+                }
+                writeTextToUri(uri, payload)
+                val plWord = if (playlistsSnapshot.size == 1) "playlist" else "playlists"
+                val refCount = playlistsSnapshot.sumOf { it.trackIds.size }
+                showBanner("Backed up ${playlistsSnapshot.size} $plWord ($refCount song refs)")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                showError("Could not save playlist backup file.")
+            }
+        }
+    }
+
+    fun exportPlaylistToUri(playlistId: String, uri: Uri, asM3u8: Boolean) {
+        val stateSnapshot = _uiState.value
+        val playlist = ensureFavoritesPlaylist(latestPrefs.playlists)
+            .firstOrNull { it.id == playlistId }
+        if (playlist == null) {
+            showError("Playlist not found")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val tracksById = buildTrackLookupMap(stateSnapshot)
+                val payload = withContext(Dispatchers.Default) {
+                    if (asM3u8) {
+                        PlaylistBackupManager.encodeM3u8(playlist, tracksById)
+                    } else {
+                        PlaylistBackupManager.encodeJsonBackup(listOf(playlist), tracksById)
+                    }
+                }
+                writeTextToUri(uri, payload)
+                val fmt = if (asM3u8) "M3U8" else "JSON"
+                showBanner("Exported \"${playlist.name}\" ($fmt)")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                showError("Could not export playlist file.")
+            }
+        }
+    }
+
+    fun importPlaylistsFromUri(uri: Uri) {
+        val stateSnapshot = _uiState.value
+        val availableTracks = stateSnapshot.allTracks + stateSnapshot.hiddenTracks
+        if (availableTracks.isEmpty()) {
+            showError("Library is empty. Scan your music first, then restore playlists.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                val fileNameHint = withContext(Dispatchers.IO) {
+                    queryDisplayName(resolver, uri)
+                }
+                val rawText = withContext(Dispatchers.IO) {
+                    readTextWithLimit(resolver, uri, PlaylistBackupManager.MAX_BACKUP_BYTES)
+                }
+                if (rawText == null) {
+                    showError("Backup file is too large (max 5 MB).")
+                    return@launch
+                }
+                val parsed = withContext(Dispatchers.Default) {
+                    PlaylistBackupManager.parseBackupContent(rawText, fileNameHint)
+                }
+                when (parsed) {
+                    is ParsedPlaylistBackup.Error -> {
+                        showError(parsed.message)
+                    }
+                    is ParsedPlaylistBackup.Success -> {
+                        val existing = ensureFavoritesPlaylist(latestPrefs.playlists)
+                        val mergeResult = withContext(Dispatchers.Default) {
+                            PlaylistBackupManager.mergeImportedPlaylists(
+                                existingPlaylists = existing,
+                                imported = parsed.playlists,
+                                availableTracks = availableTracks
+                            )
+                        }
+                        if (mergeResult.matchedTracks > 0 || mergeResult.playlistsCreated > 0) {
+                            repo.savePlaylists(mergeResult.playlists)
+                        }
+                        showBanner(mergeResult.formatSummaryMessage())
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                showError("Could not read backup file.")
+            }
+        }
+    }
+
+    private fun buildTrackLookupMap(state: MusicPlayerUiState): Map<String, AudioTrackItem> {
+        val map = HashMap<String, AudioTrackItem>((state.allTracks.size + state.hiddenTracks.size) * 2)
+        for (track in state.hiddenTracks) {
+            map[track.id] = track
+        }
+        for (track in state.allTracks) {
+            map[track.id] = track
+        }
+        return map
+    }
+
+    private suspend fun writeTextToUri(uri: Uri, content: String) {
+        withContext(Dispatchers.IO) {
+            val resolver = getApplication<Application>().contentResolver
+            val stream = try {
+                resolver.openOutputStream(uri, "wt")
+            } catch (_: Throwable) {
+                null
+            } ?: resolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Cannot open output stream")
+            stream.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+        }
+    }
+
+    private fun readTextWithLimit(
+        resolver: android.content.ContentResolver,
+        uri: Uri,
+        maxBytes: Int
+    ): String? {
+        val input = resolver.openInputStream(uri)
+            ?: throw IllegalStateException("Cannot open input stream")
+        return input.use { stream ->
+            val buffer = ByteArray(8192)
+            val output = ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    return@use null
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toString(Charsets.UTF_8.name())
+        }
+    }
+
+    private fun queryDisplayName(
+        resolver: android.content.ContentResolver,
+        uri: Uri
+    ): String? {
+        return try {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            }
+        } catch (_: Throwable) {
+            uri.lastPathSegment
         }
     }
 
