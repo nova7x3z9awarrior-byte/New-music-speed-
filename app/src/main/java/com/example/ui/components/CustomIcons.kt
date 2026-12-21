@@ -878,28 +878,40 @@ fun TransportNextIcon(color: Color, size: Dp = 21.dp) {
 }
 
 @Composable
-fun TransportRewindIcon(color: Color, size: Dp = 21.dp) {
+fun TransportRewindIcon(color: Color, size: Dp = 24.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val st = Stroke(width = 2.4f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val p = Path().apply {
-            moveTo(11f * s, 6.5f * s); lineTo(5f * s, 12f * s); lineTo(11f * s, 17.5f * s)
-            moveTo(18.5f * s, 6.5f * s); lineTo(12.5f * s, 12f * s); lineTo(18.5f * s, 17.5f * s)
+        fun filledLeftTriangle(tipX: Float, backX: Float): Path = Path().apply {
+            moveTo(backX * s, 6.7f * s)
+            lineTo((tipX + 0.6f) * s, 11.45f * s)
+            cubicTo((tipX - 0.05f) * s, 11.82f * s, (tipX - 0.05f) * s, 12.18f * s, (tipX + 0.6f) * s, 12.55f * s)
+            lineTo(backX * s, 17.3f * s)
+            cubicTo((backX + 0.65f) * s, 17.7f * s, (backX + 1.05f) * s, 17.35f * s, (backX + 1.05f) * s, 16.65f * s)
+            lineTo((backX + 1.05f) * s, 7.35f * s)
+            cubicTo((backX + 1.05f) * s, 6.65f * s, (backX + 0.65f) * s, 6.3f * s, backX * s, 6.7f * s)
+            close()
         }
-        drawPath(p, color = color, style = st)
+        drawPath(filledLeftTriangle(tipX = 3.2f, backX = 10.7f), color = color)
+        drawPath(filledLeftTriangle(tipX = 12.2f, backX = 19.7f), color = color)
     }
 }
 
 @Composable
-fun TransportForwardIcon(color: Color, size: Dp = 21.dp) {
+fun TransportForwardIcon(color: Color, size: Dp = 24.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val st = Stroke(width = 2.4f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val p = Path().apply {
-            moveTo(5.5f * s, 6.5f * s); lineTo(11.5f * s, 12f * s); lineTo(5.5f * s, 17.5f * s)
-            moveTo(13f * s, 6.5f * s); lineTo(19f * s, 12f * s); lineTo(13f * s, 17.5f * s)
+        fun filledRightTriangle(backX: Float, tipX: Float): Path = Path().apply {
+            moveTo(backX * s, 6.7f * s)
+            lineTo((tipX - 0.6f) * s, 11.45f * s)
+            cubicTo((tipX + 0.05f) * s, 11.82f * s, (tipX + 0.05f) * s, 12.18f * s, (tipX - 0.6f) * s, 12.55f * s)
+            lineTo(backX * s, 17.3f * s)
+            cubicTo((backX - 0.65f) * s, 17.7f * s, (backX - 1.05f) * s, 17.35f * s, (backX - 1.05f) * s, 16.65f * s)
+            lineTo((backX - 1.05f) * s, 7.35f * s)
+            cubicTo((backX - 1.05f) * s, 6.65f * s, (backX - 0.65f) * s, 6.3f * s, backX * s, 6.7f * s)
+            close()
         }
-        drawPath(p, color = color, style = st)
+        drawPath(filledRightTriangle(backX = 4.3f, tipX = 11.8f), color = color)
+        drawPath(filledRightTriangle(backX = 13.3f, tipX = 20.8f), color = color)
     }
 }
 

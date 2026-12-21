@@ -378,9 +378,8 @@ fun CreateOrPickPlaylistDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp)
         ) {
             if (targetTrack != null && !showCreateInput) {
@@ -388,7 +387,7 @@ fun CreateOrPickPlaylistDialog(
                     text = "Add to Playlist",
                     fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
+                    fontSize = 18.sp,
                     color = TextPrimary
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -400,27 +399,27 @@ fun CreateOrPickPlaylistDialog(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                // First option: Create New Playlist
+                // First option: Create New Playlist (borderless elevated tonal card)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(SurfaceIcon)
                         .testTag("playlist_dialog_create_new")
                         .premiumClickable(pressScale = 0.97f) {
                             showCreateInput = true
                         }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(accent.primary),
                         contentAlignment = Alignment.Center
                     ) {
@@ -428,7 +427,7 @@ fun CreateOrPickPlaylistDialog(
                             imageVector = AppVectors.PlaylistAdd,
                             contentDescription = "Create New Playlist",
                             tint = BgMain,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -436,7 +435,7 @@ fun CreateOrPickPlaylistDialog(
                             text = "Create New Playlist",
                             fontFamily = OutfitFont,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
+                            fontSize = 14.5.sp,
                             color = accent.primary
                         )
                         Text(
@@ -448,9 +447,17 @@ fun CreateOrPickPlaylistDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(thickness = 1.dp, color = DividerColor)
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "YOUR PLAYLISTS",
+                    fontFamily = OutfitFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.8.sp,
+                    color = TextMuted,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
                 if (playlistSummaries.isEmpty()) {
                     Text(
@@ -458,46 +465,47 @@ fun CreateOrPickPlaylistDialog(
                         fontFamily = InterFont,
                         fontSize = 12.5.sp,
                         color = TextDim,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
                     )
                 } else {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .heightIn(max = 220.dp)
+                            .heightIn(max = 240.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         playlistSummaries.forEach { summary ->
                             val pl = summary.playlist
                             val alreadyAdded = pl.trackIds.contains(targetTrack.id)
+                            val countLabel = if (summary.validTrackCount == 1) "1 song" else "${summary.validTrackCount} songs"
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .background(SurfaceInput)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (alreadyAdded) accent.primary.copy(alpha = 0.14f) else SurfaceInput)
                                     .testTag("playlist_dialog_item_${pl.id}")
                                     .premiumClickable(pressScale = 0.97f) {
                                         onSelectPlaylist(pl)
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(SurfaceIcon),
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (alreadyAdded) accent.primary else SurfaceIcon),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = if (pl.isFavorites) AppVectors.Favorite else AppVectors.PlaylistPlay,
                                         contentDescription = null,
-                                        tint = accent.primary,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = if (alreadyAdded) BgMain else accent.primary,
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
@@ -511,30 +519,34 @@ fun CreateOrPickPlaylistDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (alreadyAdded) {
-                                            "${summary.validTrackCount} songs • Tap to remove"
-                                        } else {
-                                            "${summary.validTrackCount} songs"
-                                        },
+                                        text = if (alreadyAdded) "$countLabel • Added" else countLabel,
                                         fontFamily = InterFont,
                                         fontSize = 11.5.sp,
                                         color = if (alreadyAdded) accent.primary else TextMuted
                                     )
                                 }
                                 if (alreadyAdded) {
-                                    Icon(
-                                        imageVector = AppVectors.Check,
-                                        contentDescription = "In playlist",
-                                        tint = accent.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(accent.primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = AppVectors.Check,
+                                            contentDescription = "In playlist",
+                                            tint = BgMain,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -547,7 +559,7 @@ fun CreateOrPickPlaylistDialog(
                             .background(accent.primary)
                             .testTag("playlist_dialog_done_button")
                             .premiumClickable(pressScale = 0.95f, onClick = onDismiss)
-                            .padding(horizontal = 18.dp, vertical = 9.dp),
+                            .padding(horizontal = 22.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -564,21 +576,20 @@ fun CreateOrPickPlaylistDialog(
                     text = "Create New Playlist",
                     fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
+                    fontSize = 18.sp,
                     color = TextPrimary
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(SurfaceInput)
-                        .border(1.dp, BorderSubtle, CircleShape)
-                        .padding(horizontal = 16.dp, vertical = 11.dp)
+                        .padding(horizontal = 16.dp, vertical = 13.dp)
                 ) {
                     if (nameInput.isEmpty()) {
                         Text(
-                            text = "New playlist name...",
+                            text = "New playlist name…",
                             fontFamily = InterFont,
                             fontSize = 14.sp,
                             color = TextDim

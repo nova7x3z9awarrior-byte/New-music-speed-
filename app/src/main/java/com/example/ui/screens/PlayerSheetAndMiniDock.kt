@@ -1223,7 +1223,7 @@ fun FullPlayerScreen(
                             testTagName = "rewind_button",
                             touchSize = 48.dp
                         ) {
-                            TransportRewindIcon(color = TextPrimary, size = 21.dp)
+                            TransportRewindIcon(color = TextPrimary, size = 24.dp)
                         }
                     }
 
@@ -1262,7 +1262,7 @@ fun FullPlayerScreen(
                             testTagName = "forward_button",
                             touchSize = 48.dp
                         ) {
-                            TransportForwardIcon(color = TextPrimary, size = 21.dp)
+                            TransportForwardIcon(color = TextPrimary, size = 24.dp)
                         }
                     }
 

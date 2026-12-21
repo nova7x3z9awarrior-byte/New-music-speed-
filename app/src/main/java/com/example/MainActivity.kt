@@ -406,15 +406,12 @@ fun MusicSpeedAppRoot(
                         onSelectPlaylist = { viewModel.selectPlaylist(it) },
                         onTrackClick = { track, list ->
                             viewModel.playTrackFromList(track, list)
-                            openPlayerAnimated()
                         },
                         onPlayAll = { list ->
                             viewModel.playAll(list)
-                            openPlayerAnimated()
                         },
                         onShuffleAll = { list ->
                             viewModel.shuffleAll(list)
-                            openPlayerAnimated()
                         },
                         onTrackMoreClick = { track, sourceList ->
                             optionsTrackId = track.id
@@ -733,7 +730,6 @@ fun MusicSpeedAppRoot(
                             val listToPlay = optionsSourceList.ifEmpty { state.allTracks }
                             optionsTrackId = null
                             viewModel.playTrackFromList(currentOptionsTrack, listToPlay)
-                            openPlayerAnimated()
                         },
                         onPlayNext = {
                             optionsTrackId = null
