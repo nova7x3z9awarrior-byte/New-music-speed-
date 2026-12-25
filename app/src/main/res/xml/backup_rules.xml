@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <include domain="file" path="datastore/" />
-    <exclude domain="file" path="Exports/" />
-    <exclude domain="file" path="imported_tracks.json" />
 </full-backup-content>
