@@ -132,7 +132,7 @@ class MediaLibraryScanner(private val context: Context) {
                         ?: cursor.getString(nameCol)?.substringBeforeLast('.')
                         ?: "Audio $id"
                     val artist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
-                        ?: "<unknown artist>"
+                        ?: "Unknown Artist"
                     val rawAlbum = cursor.getString(albumCol)?.takeIf { it.isNotBlank() && it != "<unknown>" }
                     val album = rawAlbum ?: "Unknown Album"
 
@@ -265,11 +265,7 @@ class MediaLibraryScanner(private val context: Context) {
     suspend fun renameLocalFile(track: AudioTrackItem, rawNewName: String): AudioTrackItem? =
         withContext(Dispatchers.IO) {
             val uri = Uri.parse(track.uri)
-            val sanitized = rawNewName.trim()
-                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                .take(80)
-                .trim()
-            if (sanitized.isBlank()) return@withContext null
+            val sanitized = sanitizeTrackFileName(rawNewName) ?: return@withContext null
 
             if (uri.scheme == "content" && track.isExported) {
                 return@withContext try {
@@ -300,10 +296,31 @@ class MediaLibraryScanner(private val context: Context) {
 
             val ext = currentFile.extension.ifBlank { "m4a" }
             val parent = currentFile.parentFile ?: return@withContext null
+            val parentCanonical = try {
+                parent.canonicalPath
+            } catch (_: Throwable) {
+                return@withContext null
+            }
             var targetFile = File(parent, "$sanitized.$ext")
-            if (targetFile.absolutePath == currentFile.absolutePath) return@withContext track
+            val initialCanonical = try {
+                targetFile.canonicalPath
+            } catch (_: Throwable) {
+                return@withContext null
+            }
+            if (!initialCanonical.startsWith(parentCanonical + File.separator)) {
+                return@withContext null
+            }
+            if (initialCanonical == currentFile.canonicalPath) return@withContext track
             if (targetFile.exists()) {
                 targetFile = File(parent, "${sanitized}_${System.currentTimeMillis() % 10000}.$ext")
+                val collisionCanonical = try {
+                    targetFile.canonicalPath
+                } catch (_: Throwable) {
+                    return@withContext null
+                }
+                if (!collisionCanonical.startsWith(parentCanonical + File.separator)) {
+                    return@withContext null
+                }
             }
 
             if (!currentFile.renameTo(targetFile)) return@withContext null
@@ -325,6 +342,15 @@ class MediaLibraryScanner(private val context: Context) {
 
         if (uri.scheme == "file" && uri.path != null) {
             val file = File(uri.path!!)
+            val allowedRoots = buildList {
+                add(context.filesDir)
+                add(context.cacheDir)
+                context.getExternalFilesDir(null)?.let { add(it) }
+                context.externalCacheDir?.let { add(it) }
+            }
+            if (!isSafeAppManagedFile(file, allowedRoots)) {
+                return@withContext DeleteFileResult.Failed("Cannot delete file outside app storage")
+            }
             return@withContext try {
                 if (!file.exists()) {
                     DeleteFileResult.Failed("File not found")
@@ -422,7 +448,7 @@ class MediaLibraryScanner(private val context: Context) {
             AudioTrackItem(
                 id = stableUriId(uri),
                 title = cleanTitle,
-                artist = meta.artist?.takeIf { it.isNotBlank() } ?: "<unknown artist>",
+                artist = meta.artist?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
                 album = meta.album?.takeIf { it.isNotBlank() } ?: folderLabel,
                 folderName = folderLabel,
                 uri = uri.toString(),
@@ -528,7 +554,7 @@ class MediaLibraryScanner(private val context: Context) {
                         AudioTrackItem(
                             id = stableUriId(item.docUri),
                             title = meta.title?.takeIf { it.isNotBlank() } ?: item.fileName.substringBeforeLast('.'),
-                            artist = meta.artist?.takeIf { it.isNotBlank() } ?: "<unknown artist>",
+                            artist = meta.artist?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
                             album = meta.album?.takeIf { it.isNotBlank() } ?: item.folderName,
                             folderName = item.folderName,
                             uri = item.docUri.toString(),
@@ -610,5 +636,35 @@ class MediaLibraryScanner(private val context: Context) {
             hex.append("0123456789abcdef"[b and 0x0F])
         }
         return "uri_$hex"
+    }
+}
+
+internal fun sanitizeTrackFileName(rawNewName: String): String? {
+    val sanitized = rawNewName.trim()
+        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        .replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
+        .take(80)
+        .trim()
+        .trimEnd('.')
+    if (sanitized.isBlank()) return null
+    if (sanitized == "." || sanitized == ".." || sanitized.all { it == '.' || it == '_' || it == ' ' }) {
+        return null
+    }
+    return sanitized
+}
+
+internal fun isSafeAppManagedFile(file: File, allowedRoots: List<File>): Boolean {
+    val targetCanonical = try {
+        file.canonicalPath
+    } catch (_: Throwable) {
+        return false
+    }
+    return allowedRoots.any { root ->
+        val rootCanonical = try {
+            root.canonicalPath
+        } catch (_: Throwable) {
+            return@any false
+        }
+        targetCanonical.startsWith(rootCanonical + File.separator)
     }
 }

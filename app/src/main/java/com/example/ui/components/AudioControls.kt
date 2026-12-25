@@ -385,10 +385,6 @@ fun ReverbSquareSwitch(
         targetValue = if (checked) accent.primary else TrackBg,
         label = "reverbBg"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (checked) accent.primary else ReverbSwitchBorder,
-        label = "reverbBorder"
-    )
     val knobColor by animateColorAsState(
         targetValue = if (checked) BgMain else TextSubtle,
         label = "reverbKnob"
@@ -417,8 +413,7 @@ fun ReverbSquareSwitch(
             modifier = Modifier
                 .size(width = 52.dp, height = 30.dp)
                 .clip(CircleShape)
-                .background(bgColor)
-                .border(2.dp, borderColor, CircleShape),
+                .background(bgColor),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
@@ -478,14 +473,7 @@ fun SharpIconButton(
                         scaleY = pressScale
                     }
                     .clip(CircleShape)
-                    .background(visualCircleColor)
-                    .then(
-                        if (visualCircleBorderColor != null) {
-                            Modifier.border(1.dp, visualCircleBorderColor, CircleShape)
-                        } else {
-                            Modifier
-                        }
-                    ),
+                    .background(visualCircleColor),
                 contentAlignment = Alignment.Center
             ) {
                 content()

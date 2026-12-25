@@ -84,7 +84,7 @@ enum class LibraryTab(val label: String) {
     PLAYLISTS("Playlists"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
-    OTHER("Other")
+    OTHER("Folders")
 }
 
 enum class SortOrder(val label: String) {
@@ -130,6 +130,7 @@ data class AppPreferences(
     val pitchStepSemitones: Float = 0.10f,
     val backgroundPlaybackEnabled: Boolean = true,
     val pauseOnHeadsetUnplug: Boolean = true,
+    val ignoreAudioFocus: Boolean = false,
     val autoDetectNewSongs: Boolean = true,
     val musicFilesOnly: Boolean = false,
     val minTrackDurationSec: Int = 1,
@@ -154,5 +155,6 @@ data class AppPreferences(
     val lastCustomQueue: Boolean = false,
     val lastRepeatMode: RepeatModeState = RepeatModeState.OFF,
     val lastShuffleEnabled: Boolean = false,
-    val lastShuffleOrderIds: List<String> = emptyList()
+    val lastShuffleOrderIds: List<String> = emptyList(),
+    val lastShuffleHistoryIds: List<String> = emptyList()
 )

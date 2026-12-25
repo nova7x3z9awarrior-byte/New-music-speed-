@@ -17,13 +17,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +45,7 @@ import com.example.audio.EqualizerSettings
 import com.example.ui.MusicPlayerUiState
 import com.example.ui.components.AppVectors
 import com.example.ui.components.CenterOriginSleekSlider
+import com.example.ui.components.DiamondMoreIcon
 import com.example.ui.components.ResetCircleIcon
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.TrackArtworkBox
@@ -54,6 +61,7 @@ import com.example.ui.theme.OutfitFont
 import com.example.ui.theme.SurfaceArtInactive
 import com.example.ui.theme.SurfaceDrawerItem
 import com.example.ui.theme.SurfaceIcon
+import com.example.ui.theme.SurfaceMenu
 import com.example.ui.theme.TextLightGray
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -445,7 +453,7 @@ fun QueueBottomSheet(
             )
         } else {
             LazyColumn(
-                modifier = Modifier.heightIn(max = 300.dp),
+                modifier = Modifier.heightIn(max = 460.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 itemsIndexed(displayQueue, key = { _, triple -> triple.first }) { displayIdx, (_, origIdx, track) ->
@@ -516,60 +524,112 @@ fun QueueBottomSheet(
                                 )
                             )
                         }
-                        if (displayIdx > 0) {
+                        var rowMenuExpanded by remember { mutableStateOf(false) }
+                        Box {
                             SharpIconButton(
-                                onClick = {
-                                    if (useShuffleDisplay) {
-                                        onMoveShuffleItem(displayIdx, displayIdx - 1)
-                                    } else {
-                                        onMoveQueueItem(origIdx, origIdx - 1)
-                                    }
-                                },
-                                contentDescriptionText = "Move ${track.title} up",
-                                testTagName = "queue_up_$displayIdx",
+                                onClick = { rowMenuExpanded = true },
+                                contentDescriptionText = "Options for ${track.title}",
+                                testTagName = "queue_more_$displayIdx",
                                 touchSize = 48.dp
                             ) {
-                                Icon(
-                                    imageVector = AppVectors.KeyboardArrowUp,
-                                    contentDescription = null,
-                                    tint = if (active) BgMain else TextMuted,
-                                    modifier = Modifier.size(18.dp)
+                                DiamondMoreIcon(
+                                    color = if (active) BgMain else TextMuted,
+                                    size = 20.dp
                                 )
                             }
-                        }
-                        if (displayIdx < displayQueue.lastIndex) {
-                            SharpIconButton(
-                                onClick = {
-                                    if (useShuffleDisplay) {
-                                        onMoveShuffleItem(displayIdx, displayIdx + 1)
-                                    } else {
-                                        onMoveQueueItem(origIdx, origIdx + 1)
-                                    }
-                                },
-                                contentDescriptionText = "Move ${track.title} down",
-                                testTagName = "queue_down_$displayIdx",
-                                touchSize = 48.dp
+                            DropdownMenu(
+                                expanded = rowMenuExpanded,
+                                onDismissRequest = { rowMenuExpanded = false },
+                                shape = RoundedCornerShape(14.dp),
+                                containerColor = SurfaceMenu,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp
                             ) {
-                                Icon(
-                                    imageVector = AppVectors.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = if (active) BgMain else TextMuted,
-                                    modifier = Modifier.size(18.dp)
+                                if (displayIdx > 0) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "Move Up",
+                                                fontFamily = InterFont,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = TextPrimary
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = AppVectors.KeyboardArrowUp,
+                                                contentDescription = null,
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("queue_up_$displayIdx"),
+                                        onClick = {
+                                            rowMenuExpanded = false
+                                            if (useShuffleDisplay) {
+                                                onMoveShuffleItem(displayIdx, displayIdx - 1)
+                                            } else {
+                                                onMoveQueueItem(origIdx, origIdx - 1)
+                                            }
+                                        }
+                                    )
+                                }
+                                if (displayIdx < displayQueue.lastIndex) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "Move Down",
+                                                fontFamily = InterFont,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = TextPrimary
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = AppVectors.KeyboardArrowDown,
+                                                contentDescription = null,
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("queue_down_$displayIdx"),
+                                        onClick = {
+                                            rowMenuExpanded = false
+                                            if (useShuffleDisplay) {
+                                                onMoveShuffleItem(displayIdx, displayIdx + 1)
+                                            } else {
+                                                onMoveQueueItem(origIdx, origIdx + 1)
+                                            }
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Remove from Queue",
+                                            fontFamily = InterFont,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = accent.primary
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = AppVectors.Close,
+                                            contentDescription = null,
+                                            tint = accent.primary,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("queue_remove_$displayIdx"),
+                                    onClick = {
+                                        rowMenuExpanded = false
+                                        onRemoveQueueIndex(origIdx)
+                                    }
                                 )
                             }
-                        }
-                        SharpIconButton(
-                            onClick = { onRemoveQueueIndex(origIdx) },
-                            contentDescriptionText = "Remove ${track.title} from queue",
-                            testTagName = "queue_remove_$displayIdx",
-                            touchSize = 48.dp
-                        ) {
-                            Icon(
-                                imageVector = AppVectors.Close,
-                                contentDescription = null,
-                                tint = if (active) BgMain else TextSubtle,
-                                modifier = Modifier.size(17.dp)
-                            )
                         }
                     }
                 }

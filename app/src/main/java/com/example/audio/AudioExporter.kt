@@ -72,7 +72,8 @@ class AudioExporter(private val context: Context) {
         var muxerStarted = false
         var muxerTrackIndex = -1
 
-        val tempFile = File.createTempFile("export_tmp_", ".${config.format.extension}", context.cacheDir)
+        val tempDir = File(context.cacheDir, "shared_exports").apply { mkdirs() }
+        val tempFile = File.createTempFile("export_tmp_", ".${config.format.extension}", tempDir)
         try {
             val srcUri = Uri.parse(config.track.uri)
             val sourceMeta = readSourceMetadata(srcUri, config.track)

@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -612,7 +614,17 @@ fun MusicSpeedAppRoot(
                             onApplyQuickPreset = { preset -> viewModel.applyQuickEffectPreset(preset) },
                             onResetReverb = { viewModel.resetReverb() },
                             onResetAllEffects = { viewModel.resetAllEffects() },
-                            onThicknessSelected = { viewModel.setSliderThickness(it) },
+                            onShareCurrentTrack = {
+                                state.currentTrack?.let { current ->
+                                    val launched = shareAudioTrack(context, current)
+                                    if (!launched) {
+                                        viewModel.showError("Unable to share this audio file")
+                                    }
+                                }
+                            },
+                            onShowCurrentInfo = {
+                                state.currentTrack?.let { infoTrackId = it.id }
+                            },
                             onSeekToMs = { viewModel.seekTo(it) },
                             onTogglePlayPause = { viewModel.togglePlayPause() },
                             onCycleRepeat = { viewModel.cycleRepeatMode() },
@@ -648,6 +660,7 @@ fun MusicSpeedAppRoot(
                         state = state,
                         onBack = { settingsScreenOpen = false },
                         onBackgroundPlaybackChange = { viewModel.setBackgroundPlaybackEnabled(it) },
+                        onIgnoreAudioFocusChange = { viewModel.setIgnoreAudioFocus(it) },
                         onPauseOnHeadsetUnplugChange = { viewModel.setPauseOnHeadsetUnplug(it) },
                         onAutoDetectNewSongsChange = { viewModel.setAutoDetectNewSongs(it) },
                         onMusicFilesOnlyChange = { viewModel.setMusicFilesOnly(it) },
@@ -860,6 +873,25 @@ fun MusicSpeedAppRoot(
                                 }
                             }
                         } else null,
+                        onMoveUp = if (activePlaylistId != null && state.searchQuery.isBlank()) {
+                            val playlistTrackIndex = displayState.activePlaylistTracks.indexOfFirst { it.id == currentOptionsTrack.id }
+                            if (playlistTrackIndex > 0) {
+                                {
+                                    optionsTrackId = null
+                                    viewModel.movePlaylistTrack(activePlaylistId, playlistTrackIndex, playlistTrackIndex - 1)
+                                }
+                            } else null
+                        } else null,
+                        onMoveDown = if (activePlaylistId != null && state.searchQuery.isBlank()) {
+                            val playlistTracks = displayState.activePlaylistTracks
+                            val playlistTrackIndex = playlistTracks.indexOfFirst { it.id == currentOptionsTrack.id }
+                            if (playlistTrackIndex in 0 until playlistTracks.lastIndex) {
+                                {
+                                    optionsTrackId = null
+                                    viewModel.movePlaylistTrack(activePlaylistId, playlistTrackIndex, playlistTrackIndex + 1)
+                                }
+                            } else null
+                        } else null,
                         onDismiss = { optionsTrackId = null }
                     )
                 }
@@ -1014,7 +1046,10 @@ fun MusicSpeedAppRoot(
                     visible = bannerMsg != null,
                     enter = fadeIn(animationSpec = tween(durationMillis = 160)),
                     exit = fadeOut(animationSpec = tween(durationMillis = 160)),
-                    modifier = Modifier.align(Alignment.TopCenter)
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = if (showFullPlayer || settingsScreenOpen) 20.dp else 88.dp)
                 ) {
                     if (bannerMsg != null) {
                         FloatingToastBanner(

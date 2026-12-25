@@ -331,7 +331,8 @@ class BugFixAndSessionTest {
             val sharedMetadata = MediaMetadata.Builder()
                 .setArtworkUri(Uri.parse("content://media/external/audio/albumart/99"))
                 .build()
-            assertNull(loader.loadBitmapFromMetadata(sharedMetadata))
+            val resultBitmap = loader.loadBitmapFromMetadata(sharedMetadata).get()
+            assertTrue(resultBitmap != null && loader.isPlaceholderBitmap(resultBitmap))
         } finally {
             loader.shutdown()
         }

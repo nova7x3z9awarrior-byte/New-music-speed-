@@ -23,6 +23,7 @@ import androidx.media3.session.SessionToken
 import com.example.audio.AudioExporter
 import com.example.audio.DspEngineController
 import com.example.audio.DspQualityMode
+import com.example.audio.EmbeddedTrackBitmapLoader
 import com.example.audio.EqPreset
 import com.example.audio.EqualizerSettings
 import com.example.audio.ExportConfig
@@ -134,6 +135,7 @@ data class MusicPlayerUiState(
     val pitchStepSemitones: Float = 0.10f,
     val backgroundPlaybackEnabled: Boolean = true,
     val pauseOnHeadsetUnplug: Boolean = true,
+    val ignoreAudioFocus: Boolean = false,
     val autoDetectNewSongs: Boolean = true,
     val musicFilesOnly: Boolean = false,
     val minTrackDurationSec: Int = 1,
@@ -241,6 +243,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var lastPersistedSessionAtMs = 0L
     @Volatile
     private var suppressNextTransitionPresetSync = false
+    private var consecutivePlaybackErrors = 0
 
     private fun resolveKnownDurationMs(controller: Player? = mediaController): Long {
         val controllerDur = controller?.duration?.takeIf { it > 0L } ?: 0L
@@ -278,6 +281,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.update { it.copy(isPlaying = isPlaying) }
             if (isPlaying) {
+                consecutivePlaybackErrors = 0
                 startPositionPolling()
             } else {
                 stopPositionPolling()
@@ -336,9 +340,35 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            _uiState.update { it.copy(isPlaying = false) }
             stopPositionPolling()
-            showError("Playback error (${error.errorCodeName})")
+            val friendlyReason = when (error.errorCode) {
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Song file not found"
+                PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "Permission denied for song"
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "Audio format not supported"
+                else -> "Couldn't play this song"
+            }
+            val state = _uiState.value
+            val controller = mediaController
+            if (controller != null && state.queue.size > 1 && consecutivePlaybackErrors < state.queue.size - 1) {
+                consecutivePlaybackErrors++
+                val nextIndex = if (controller.hasNextMediaItem()) {
+                    controller.nextMediaItemIndex
+                } else {
+                    (state.currentQueueIndex + 1) % state.queue.size
+                }
+                showBanner("$friendlyReason — skipping to next")
+                if (nextIndex in state.queue.indices) {
+                    controller.seekToDefaultPosition(nextIndex)
+                    controller.prepare()
+                    controller.play()
+                    return
+                }
+            }
+            consecutivePlaybackErrors = 0
+            _uiState.update { it.copy(isPlaying = false) }
+            showError("$friendlyReason. Please try another song.")
         }
     }
 
@@ -366,6 +396,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             DspEngineController.updateEqualizer(initial.equalizer)
             DspEngineController.updateBackgroundPlaybackEnabled(initial.backgroundPlaybackEnabled)
             DspEngineController.updatePauseOnHeadsetUnplug(initial.pauseOnHeadsetUnplug)
+            DspEngineController.updateIgnoreAudioFocus(initial.ignoreAudioFocus)
 
             _uiState.update {
                 it.copy(
@@ -397,6 +428,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     pitchStepSemitones = initial.pitchStepSemitones,
                     backgroundPlaybackEnabled = initial.backgroundPlaybackEnabled,
                     pauseOnHeadsetUnplug = initial.pauseOnHeadsetUnplug,
+                    ignoreAudioFocus = initial.ignoreAudioFocus,
                     autoDetectNewSongs = initial.autoDetectNewSongs,
                     musicFilesOnly = initial.musicFilesOnly,
                     minTrackDurationSec = initial.minTrackDurationSec,
@@ -420,6 +452,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 latestPrefs = prefs
                 DspEngineController.updateBackgroundPlaybackEnabled(prefs.backgroundPlaybackEnabled)
                 DspEngineController.updatePauseOnHeadsetUnplug(prefs.pauseOnHeadsetUnplug)
+                DspEngineController.updateIgnoreAudioFocus(prefs.ignoreAudioFocus)
 
                 _uiState.update {
                     it.copy(
@@ -432,6 +465,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                         pitchStepSemitones = prefs.pitchStepSemitones,
                         backgroundPlaybackEnabled = prefs.backgroundPlaybackEnabled,
                         pauseOnHeadsetUnplug = prefs.pauseOnHeadsetUnplug,
+                        ignoreAudioFocus = prefs.ignoreAudioFocus,
                         autoDetectNewSongs = prefs.autoDetectNewSongs,
                         musicFilesOnly = prefs.musicFilesOnly,
                         minTrackDurationSec = prefs.minTrackDurationSec,
@@ -578,15 +612,18 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                             } else {
                                 val meta = item.mediaMetadata
                                 val uriStr = item.localConfiguration?.uri?.toString().orEmpty()
+                                val itemDur = if (i == controller.currentMediaItemIndex) {
+                                    controller.duration.takeIf { it > 0L } ?: 0L
+                                } else 0L
                                 add(
                                     AudioTrackItem(
                                         id = item.mediaId.ifBlank { "bg_$i" },
                                         title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "Audio Track",
-                                        artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "<unknown artist>",
+                                        artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
                                         album = meta.albumTitle?.toString()?.takeIf { it.isNotBlank() } ?: "Music",
                                         folderName = "Music",
                                         uri = uriStr,
-                                        durationMs = 0L,
+                                        durationMs = itemDur,
                                         albumArtUri = null
                                     )
                                 )
@@ -702,6 +739,12 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     deferUntilPlaylistChange = true
                 )
             }
+        }
+        val restoredHistory = if (controller.shuffleModeEnabled) {
+            latestPrefs.lastShuffleHistoryIds
+        } else emptyList()
+        if (restoredHistory.isNotEmpty()) {
+            DspEngineController.restoreShuffleHistory(restoredHistory)
         }
         controller.prepare()
     }
@@ -1016,21 +1059,53 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
             val uriStr = uri.toString()
             val existing = _uiState.value.allTracks.firstOrNull { it.uri == uriStr }
-            if (existing != null) {
-                playTrackFromList(existing, _uiState.value.allTracks)
-                showToast("Playing: ${existing.title}")
-                return@launch
-            }
-            val extracted = scanner.extractAudioTrackFromUri(uri)
-            if (extracted != null) {
+            val targetTrack = if (existing != null) {
+                existing
+            } else {
+                val extracted = scanner.extractAudioTrackFromUri(uri) ?: run {
+                    showError("Could not open this audio file")
+                    return@launch
+                }
                 val merged = (listOf(extracted) + latestPrefs.importedTracks).distinctBy { it.uri }
                 repo.saveImportedTracks(merged)
-                val playList = (listOf(extracted) + _uiState.value.allTracks).distinctBy { it.uri }
-                playTrackFromList(extracted, playList)
-                showToast("Playing: ${extracted.title}")
-            } else {
-                showError("Could not open this audio file")
+                extracted
             }
+
+            val currentQueue = _uiState.value.queue
+            val inQueueIdx = currentQueue.indexOfFirst { it.uri == uriStr || it.id == targetTrack.id }
+            when {
+                inQueueIdx >= 0 -> {
+                    jumpToQueueIndex(inQueueIdx)
+                }
+                currentQueue.isNotEmpty() -> {
+                    isCustomQueue = true
+                    val insertAt = (_uiState.value.currentQueueIndex + 1).coerceIn(0, currentQueue.size)
+                    val updatedQueue = currentQueue.toMutableList().apply { add(insertAt, targetTrack) }
+                    _uiState.update { it.copy(queue = updatedQueue) }
+                    val controller = mediaController
+                    if (controller != null && controller.mediaItemCount == currentQueue.size) {
+                        controller.addMediaItem(insertAt, targetTrack.toMediaItem())
+                        if (controller.shuffleModeEnabled || _uiState.value.shuffleEnabled) {
+                            DspEngineController.placeIndexNextInShuffle(
+                                targetIndex = insertAt,
+                                currentIndex = _uiState.value.currentQueueIndex.coerceAtLeast(0),
+                                itemCount = controller.mediaItemCount
+                            )
+                        }
+                        controller.seekToDefaultPosition(insertAt)
+                        controller.prepare()
+                        controller.play()
+                    } else {
+                        setQueueAndPlay(updatedQueue, insertAt)
+                    }
+                    persistCurrentSessionNow()
+                }
+                else -> {
+                    isCustomQueue = true
+                    setQueueAndPlay(listOf(targetTrack), 0)
+                }
+            }
+            showToast("Playing: ${targetTrack.title}")
         }
     }
 
@@ -1340,18 +1415,38 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun skipToPrevious() {
         val controller = mediaController ?: return
         val s = _uiState.value
-        if (controller.currentPosition > 3500L) {
+        val wasPausedAfterReopen = !controller.isPlaying && !userInitiatedPlaybackOrSelection
+        if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
+            controller.prepare()
+        }
+        if (controller.currentPosition > 3500L && !wasPausedAfterReopen) {
             controller.seekTo(0L)
             _progressState.value = _progressState.value.copy(positionMs = 0L)
-        } else if (controller.shuffleModeEnabled && controller.mediaItemCount > 0) {
+            return
+        }
+        userInitiatedPlaybackOrSelection = true
+        hasRestoredInitialSession = true
+        if (controller.hasPreviousMediaItem()) {
             controller.seekToPreviousMediaItem()
-        } else if (controller.hasPreviousMediaItem()) {
-            controller.seekToPreviousMediaItem()
+            if (wasPausedAfterReopen) {
+                controller.play()
+            }
         } else if (s.repeatMode == RepeatModeState.ALL && s.queue.isNotEmpty()) {
-            setQueueAndPlay(s.queue, s.queue.lastIndex)
+            val wrapIdx = if (s.shuffleEnabled && s.shuffleOrderIndices.isNotEmpty()) {
+                s.shuffleOrderIndices.last().coerceIn(0, s.queue.lastIndex)
+            } else {
+                s.queue.lastIndex
+            }
+            setQueueAndPlay(s.queue, wrapIdx)
         } else {
             controller.seekTo(0L)
             _progressState.value = _progressState.value.copy(positionMs = 0L)
+            if (wasPausedAfterReopen) {
+                controller.play()
+            }
+            if (s.shuffleEnabled || controller.currentPosition <= 3500L) {
+                showToast("Start of queue")
+            }
         }
     }
 
@@ -1370,6 +1465,23 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun enqueuePlayNext(track: AudioTrackItem) {
         isCustomQueue = true
         val state = _uiState.value
+        if (state.queue.isEmpty()) {
+            val singleQueue = listOf(track)
+            _progressState.value = PlaybackProgress(positionMs = 0L, durationMs = track.durationMs)
+            _uiState.update {
+                it.copy(
+                    queue = singleQueue,
+                    currentQueueIndex = 0,
+                    currentTrack = track
+                )
+            }
+            mediaController?.let { controller ->
+                stageQueuePaused(controller, singleQueue, 0, 0L)
+            }
+            persistCurrentSessionNow()
+            showToast("Ready to play: ${track.title}")
+            return
+        }
         val mutable = state.queue.toMutableList()
         val insertAt = (state.currentQueueIndex + 1).coerceIn(0, mutable.size)
         mutable.add(insertAt, track)
@@ -1392,6 +1504,23 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun enqueueAddToEnd(track: AudioTrackItem) {
         isCustomQueue = true
         val state = _uiState.value
+        if (state.queue.isEmpty()) {
+            val singleQueue = listOf(track)
+            _progressState.value = PlaybackProgress(positionMs = 0L, durationMs = track.durationMs)
+            _uiState.update {
+                it.copy(
+                    queue = singleQueue,
+                    currentQueueIndex = 0,
+                    currentTrack = track
+                )
+            }
+            mediaController?.let { controller ->
+                stageQueuePaused(controller, singleQueue, 0, 0L)
+            }
+            persistCurrentSessionNow()
+            showToast("Added to queue: ${track.title}")
+            return
+        }
         val mutable = state.queue.toMutableList()
         val insertAt = mutable.size
         mutable.add(track)
@@ -2132,6 +2261,10 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         if (trimmed.isBlank()) return
         viewModelScope.launch {
             val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            if (isDuplicatePlaylistName(base, trimmed)) {
+                showError("A playlist named \"$trimmed\" already exists")
+                return@launch
+            }
             val newList = PlaylistItem(
                 id = UUID.randomUUID().toString(),
                 name = trimmed,
@@ -2157,6 +2290,10 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
         viewModelScope.launch {
             val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            if (isDuplicatePlaylistName(base, trimmed)) {
+                showError("A playlist named \"$trimmed\" already exists")
+                return@launch
+            }
             val newList = PlaylistItem(
                 id = UUID.randomUUID().toString(),
                 name = trimmed,
@@ -2176,6 +2313,10 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         if (trimmed.isBlank()) return
         viewModelScope.launch {
             val base = ensureFavoritesPlaylist(latestPrefs.playlists)
+            if (isDuplicatePlaylistName(base, trimmed, excludeId = playlistId)) {
+                showError("A playlist named \"$trimmed\" already exists")
+                return@launch
+            }
             val updated = base.map { pl ->
                 if (pl.id == playlistId) pl.copy(name = trimmed) else pl
             }
@@ -2289,7 +2430,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 writeTextToUri(uri, payload)
                 val plWord = if (playlistsSnapshot.size == 1) "playlist" else "playlists"
                 val refCount = playlistsSnapshot.sumOf { it.trackIds.size }
-                showBanner("Backed up ${playlistsSnapshot.size} $plWord ($refCount song refs)")
+                val songWord = if (refCount == 1) "song" else "songs"
+                showBanner("Backed up ${playlistsSnapshot.size} $plWord ($refCount $songWord)")
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
@@ -2513,6 +2655,14 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun setIgnoreAudioFocus(enabled: Boolean) {
+        DspEngineController.updateIgnoreAudioFocus(enabled)
+        viewModelScope.launch {
+            repo.setIgnoreAudioFocus(enabled)
+            showToast(if (enabled) "Keep playing over other apps ON" else "Keep playing over other apps OFF")
+        }
+    }
+
     fun setAutoDetectNewSongs(enabled: Boolean) {
         viewModelScope.launch {
             repo.setAutoDetectNewSongs(enabled)
@@ -2583,7 +2733,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         toastJob?.cancel()
         _uiState.update { it.copy(toastMessage = message, toastIsError = false) }
         toastJob = viewModelScope.launch {
-            delay(1600L)
+            delay(2600L)
             _uiState.update { it.copy(toastMessage = null, toastIsError = false) }
         }
     }
@@ -2592,7 +2742,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         toastJob?.cancel()
         _uiState.update { it.copy(toastMessage = message, toastIsError = false) }
         toastJob = viewModelScope.launch {
-            delay(3200L)
+            delay(4200L)
             _uiState.update { it.copy(toastMessage = null, toastIsError = false) }
         }
     }
@@ -2626,6 +2776,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         } else {
             emptyList()
         }
+        val shuffleHistoryIds = if (shuffle) {
+            DspEngineController.getShuffleHistorySnapshot(30)
+        } else {
+            emptyList()
+        }
         lastPersistedSessionAtMs = System.currentTimeMillis()
         val targetScope = if (useDetachedScope) persistScope else viewModelScope
         targetScope.launch {
@@ -2638,7 +2793,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     isCustomQueue = customQueueFlag,
                     repeatMode = repeat,
                     shuffleEnabled = shuffle,
-                    shuffleOrderIds = shuffleOrderIds
+                    shuffleOrderIds = shuffleOrderIds,
+                    shuffleHistoryIds = shuffleHistoryIds
                 )
             } catch (_: Throwable) {
             }
@@ -2704,13 +2860,15 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun AudioTrackItem.toMediaItem(): MediaItem {
-        // Do NOT set artworkUri to the raw audio URI: Android SystemUI resolves audio URIs via
-        // MediaStore's shared album_id cache, which leaks unrelated cover art into notifications.
-        // PlaybackService extracts strictly each track's own embedded picture tags instead.
+        // Use our app-scoped sentinel artwork URI so Media3 always calls
+        // EmbeddedTrackBitmapLoader.loadBitmapFromMetadata(...) — returning either
+        // strictly this track's embedded picture or the Music Note placeholder bitmap.
+        val sentinelArtUri = EmbeddedTrackBitmapLoader.buildSentinelArtworkUri(uri)
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
+            .setArtworkUri(sentinelArtUri)
         val builder = MediaItem.Builder()
             .setMediaId(id)
             .setUri(Uri.parse(uri))
@@ -2768,5 +2926,17 @@ internal fun resolveDisplayedQueueTracks(
         return shuffleOrderIndices.mapNotNull { queue.getOrNull(it) }
     }
     return queue
+}
+
+internal fun isDuplicatePlaylistName(
+    playlists: List<PlaylistItem>,
+    candidateName: String,
+    excludeId: String? = null
+): Boolean {
+    val normalized = candidateName.trim()
+    if (normalized.isEmpty()) return false
+    return playlists.any { pl ->
+        pl.id != excludeId && pl.name.trim().equals(normalized, ignoreCase = true)
+    }
 }
 

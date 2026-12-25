@@ -6,7 +6,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.audio.DspEngineController
 import com.example.audio.DspQualityMode
 import com.example.data.AppAccentTheme
@@ -54,7 +54,6 @@ import com.example.ui.theme.DividerSubtle
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.OutfitFont
-import com.example.ui.theme.ReverbSwitchBorder
 import com.example.ui.theme.SurfaceHover
 import com.example.ui.theme.SurfaceIcon
 import com.example.ui.theme.SurfaceSheet
@@ -70,6 +69,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onBackgroundPlaybackChange: (Boolean) -> Unit,
     onPauseOnHeadsetUnplugChange: (Boolean) -> Unit,
+    onIgnoreAudioFocusChange: (Boolean) -> Unit,
     onAutoDetectNewSongsChange: (Boolean) -> Unit,
     onMusicFilesOnlyChange: (Boolean) -> Unit,
     onMinTrackDurationSelected: (Int) -> Unit,
@@ -163,6 +163,14 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
                 SettingsToggleRow(
+                    title = "Keep Playing Over Other Apps",
+                    subtitle = "Never pause or stop when other apps play sound or video",
+                    checked = state.ignoreAudioFocus,
+                    onCheckedChange = onIgnoreAudioFocusChange,
+                    testTagName = "setting_ignore_audio_focus"
+                )
+                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                SettingsToggleRow(
                     title = "Remember Effects Per Track",
                     subtitle = "Save Tempo, Pitch, Reverb & EQ individually per song",
                     checked = state.rememberPerTrackEffects,
@@ -170,7 +178,7 @@ fun SettingsScreen(
                     testTagName = "setting_per_track_effects"
                 )
                 HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
-                SettingsChipRow(
+                SettingsMultiRowChips(
                     title = when {
                         state.sleepTimerSelectedMinutes == DspEngineController.SLEEP_TIMER_END_OF_TRACK ->
                             "Sleep Timer (End of track)"
@@ -178,12 +186,19 @@ fun SettingsScreen(
                             "Sleep Timer (${formatTimeSec(state.sleepTimerRemainingSec)} left)"
                         else -> "Sleep Timer"
                     },
-                    options = listOf(
-                        0 to "Off",
-                        DspEngineController.SLEEP_TIMER_END_OF_TRACK to "End",
-                        15 to "15m",
-                        30 to "30m",
-                        60 to "60m"
+                    rows = listOf(
+                        listOf(
+                            0 to "Off",
+                            DspEngineController.SLEEP_TIMER_END_OF_TRACK to "End",
+                            5 to "5m",
+                            10 to "10m"
+                        ),
+                        listOf(
+                            15 to "15m",
+                            30 to "30m",
+                            45 to "45m",
+                            60 to "60m"
+                        )
                     ),
                     selectedValue = state.sleepTimerSelectedMinutes,
                     onSelect = onSleepTimerSelected
@@ -514,7 +529,15 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Music Speed v${BuildConfig.VERSION_NAME}",
+                fontFamily = InterFont,
+                fontSize = 12.sp,
+                color = TextMuted,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 4.dp, bottom = 10.dp)
+            )
         }
     }
 }
@@ -558,10 +581,6 @@ private fun SettingsToggleRow(
         targetValue = if (checked) accent.primary else TrackBg,
         label = "settingBg"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (checked) accent.primary else ReverbSwitchBorder,
-        label = "settingBorder"
-    )
     val knobColor by animateColorAsState(
         targetValue = if (checked) BgMain else TextSubtle,
         label = "settingKnob"
@@ -603,8 +622,7 @@ private fun SettingsToggleRow(
             modifier = Modifier
                 .size(width = 52.dp, height = 30.dp)
                 .clip(CircleShape)
-                .background(bgColor)
-                .border(2.dp, borderColor, CircleShape),
+                .background(bgColor),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
@@ -655,6 +673,54 @@ private fun <T> SettingsChipRow(
                         color = if (active) BgMain else TextSecondary,
                         maxLines = 1
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> SettingsMultiRowChips(
+    title: String,
+    rows: List<List<Pair<T, String>>>,
+    selectedValue: T,
+    onSelect: (T) -> Unit
+) {
+    val accent = LocalAppAccent.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            fontFamily = InterFont,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.5.sp,
+            color = TextPrimary
+        )
+        rows.forEach { options ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                options.forEach { (value, label) ->
+                    val active = value == selectedValue
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .background(if (active) accent.primary else SurfaceIcon)
+                            .premiumClickable(pressScale = 0.94f) { onSelect(value) }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontFamily = InterFont,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 12.sp,
+                            color = if (active) BgMain else TextSecondary,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

@@ -477,7 +477,7 @@ internal class PhaseLockedVocoder(
             }
         } else if (isTransient) {
             framesSinceTransient = 0
-            applySignalsmithPhaseVocoder(hopSynth, fracOffset, stretchAmount, framePower)
+            applySignalsmithPhaseVocoder(hopSynth, fracOffset, stretchAmount, framePower, pitchFactor)
             // Soft attack transient phase alignment shifted to exact fractional analysis center
             for (k in minFluxBin..hN) {
                 val prevP = prevPower[k] + 1e-24f
@@ -522,11 +522,16 @@ internal class PhaseLockedVocoder(
             }
         } else {
             framesSinceTransient++
-            applySignalsmithPhaseVocoder(hopSynth, fracOffset, stretchAmount, framePower)
+            applySignalsmithPhaseVocoder(hopSynth, fracOffset, stretchAmount, framePower, pitchFactor)
 
-            // Post-transient de-flamming on slow time-stretches prevents drum hits from repeating/echoing
-            if (framesSinceTransient in 1..2 && stretchRatio < 0.90) {
-                val slowDecayStrength = ((0.90 - stretchRatio) / 0.55).toFloat().coerceIn(0f, 0.35f)
+            // Post-transient de-flamming prevents drum hits and consonants from smearing or echoing
+            // on both slow time-stretches (< 0.90) and deep pitch-down stretches (> 1.15).
+            if (framesSinceTransient in 1..2 && (stretchRatio < 0.90 || stretchRatio > 1.15)) {
+                val slowDecayStrength = if (stretchRatio < 0.90) {
+                    ((0.90 - stretchRatio) / 0.55).toFloat().coerceIn(0f, 0.35f)
+                } else {
+                    ((stretchRatio - 1.15) / 1.10).toFloat().coerceIn(0f, 0.26f)
+                }
                 for (k in minFluxBin..hN) {
                     if (prevPower[k] > 1.75f * (power[k] + 1e-24f)) {
                         val damp = 1f - slowDecayStrength * (if (framesSinceTransient == 1) 1f else 0.5f)
@@ -670,6 +675,12 @@ internal class PhaseLockedVocoder(
         val lowStart = minFormantBin
         val taperStart = formantTaperStartBin
         val taperLut = formantTaperCurve
+        // On pitch-down (pitchFactor < 1), tighten the upper formant boost cap and softly relax
+        // high-frequency boosts to prevent hollow/metallic or hissy artifacts on lowered vocals.
+        val pitchDownAmt = if (pitchFactor < 1f) ((1f - pitchFactor) / 0.5f).coerceIn(0f, 1f) else 0f
+        val minFormantGain = 0.28f + 0.06f * pitchDownAmt
+        val maxFormantGain = 2.65f - 0.90f * pitchDownAmt
+        val hfSpan = (hN - noiseStartBin).coerceAtLeast(1).toFloat()
         for (k in 1 until hN) {
             val lr = outLRe[k]; val li = outLIm[k]
             preBandPower += lr * lr + li * li
@@ -682,16 +693,23 @@ internal class PhaseLockedVocoder(
                 1f
             } else {
                 val targetBinF = k * pitchFactor
-                val rawGain = if (targetBinF >= hN) {
+                var rawGain = if (targetBinF >= hN) {
                     // Smoothly relax toward unity gain beyond Nyquist instead of holding envLog[hN] flat
                     val overshoot = ((targetBinF - hN) / max(1f, hN * 0.15f)).coerceIn(0f, 1f)
-                    val baseGain = exp((envLog[hN] - envLog[k]).toDouble()).toFloat().coerceIn(0.28f, 2.65f)
+                    val baseGain = exp((envLog[hN] - envLog[k]).toDouble()).toFloat()
+                        .coerceIn(minFormantGain, maxFormantGain)
                     baseGain + (1f - baseGain) * overshoot
                 } else {
                     val b0 = targetBinF.toInt().coerceIn(0, hN - 1)
                     val alpha = targetBinF - b0
                     val envTarget = envLog[b0] + alpha * (envLog[b0 + 1] - envLog[b0])
-                    exp((envTarget - envLog[k]).toDouble()).toFloat().coerceIn(0.28f, 2.65f)
+                    exp((envTarget - envLog[k]).toDouble()).toFloat()
+                        .coerceIn(minFormantGain, maxFormantGain)
+                }
+                if (pitchDownAmt > 0f && k > noiseStartBin && rawGain > 1f) {
+                    val hfFrac = ((k - noiseStartBin) / hfSpan).coerceIn(0f, 1f)
+                    val relax = 0.35f * pitchDownAmt * hfFrac
+                    rawGain = 1f + (rawGain - 1f) * (1f - relax)
                 }
                 if (k <= taperStart) {
                     rawGain
@@ -747,7 +765,8 @@ internal class PhaseLockedVocoder(
         hopSynth: Int,
         fracOffset: Float,
         stretchAmount: Float,
-        framePower: Float
+        framePower: Float,
+        pitchFactor: Float
     ) {
         val hN = halfN
         val c = channels
@@ -869,7 +888,11 @@ internal class PhaseLockedVocoder(
 
             var noiseJitter = 0f
             if (p > noiseStartBin && stretchAmount > 0.05f && peakTonality < 0.72f) {
-                val noiseWeight = (1f - peakTonality) * stretchAmount * 0.34f
+                // Scale phase jitter down when pitching down so upper noise doesn't turn fizzy in the midrange.
+                val pitchJitterScale = if (pitchFactor < 1f) {
+                    (pitchFactor * pitchFactor).coerceIn(0.20f, 1f)
+                } else 1f
+                val noiseWeight = (1f - peakTonality) * stretchAmount * 0.34f * pitchJitterScale
                 noiseJitter = nextRandomSigned() * PI.toFloat() * noiseWeight
             }
 

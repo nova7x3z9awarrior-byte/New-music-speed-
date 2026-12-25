@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,8 +50,6 @@ import com.example.ui.PlaylistSummary
 import com.example.ui.components.AppVectors
 import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgMain
-import com.example.ui.theme.BorderSheet
-import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
@@ -88,7 +85,6 @@ fun SleepTimerDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -237,7 +233,6 @@ fun HiddenTracksDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -728,7 +723,6 @@ fun NumericDspInputDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -754,11 +748,6 @@ fun NumericDspInputDialog(
                     .fillMaxWidth()
                     .clip(CircleShape)
                     .background(SurfaceInput)
-                    .border(
-                        width = 1.dp,
-                        color = if (validationError != null) accent.primary else BorderSubtle,
-                        shape = CircleShape
-                    )
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 BasicTextField(

@@ -4,10 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -524,25 +522,30 @@ fun LibraryScreen(
             }
         }
 
-        // Collapsible Rounded-Full Search Bar
+        // Collapsible Rounded-Full Search Bar (fixed compact height, always-visible X close)
         AnimatedVisibility(visible = state.searchVisible) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                    .height(48.dp)
                     .clip(CircleShape)
                     .background(SurfaceInput)
-                    .border(1.dp, BorderSubtle, CircleShape)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
                     if (state.searchQuery.isEmpty()) {
                         Text(
                             text = stringResource(R.string.search_tracks_hint),
                             fontFamily = InterFont,
                             fontSize = 14.sp,
-                            color = TextDim
+                            color = TextDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     BasicTextField(
@@ -566,10 +569,10 @@ fun LibraryScreen(
                 if (state.searchQuery.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
                             .clip(CircleShape)
                             .premiumClickable(pressScale = 0.94f) { onSearchQueryChange("") }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -580,6 +583,23 @@ fun LibraryScreen(
                             color = accent.primary
                         )
                     }
+                }
+                SharpIconButton(
+                    onClick = {
+                        keyboardController?.hide()
+                        onToggleSearch()
+                    },
+                    contentDescriptionText = "Close search",
+                    testTagName = "library_search_close_button",
+                    touchSize = 48.dp,
+                    visualCircleSize = 36.dp
+                ) {
+                    Icon(
+                        imageVector = AppVectors.Close,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -1117,7 +1137,6 @@ private fun SortOrderDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1248,40 +1267,6 @@ private fun TrackListColumn(
                     )
                 }
 
-                if (onMoveUp != null && idx > 0) {
-                    SharpIconButton(
-                        onClick = { onMoveUp(idx) },
-                        contentDescriptionText = "Move ${track.title} up",
-                        testTagName = "playlist_up_${track.id}",
-                        touchSize = 48.dp,
-                        visualCircleSize = 32.dp
-                    ) {
-                        Icon(
-                            imageVector = AppVectors.KeyboardArrowUp,
-                            contentDescription = null,
-                            tint = if (isCurrent) BgMain else TextMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                if (onMoveDown != null && idx < tracks.lastIndex) {
-                    SharpIconButton(
-                        onClick = { onMoveDown(idx) },
-                        contentDescriptionText = "Move ${track.title} down",
-                        testTagName = "playlist_down_${track.id}",
-                        touchSize = 48.dp,
-                        visualCircleSize = 32.dp
-                    ) {
-                        Icon(
-                            imageVector = AppVectors.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = if (isCurrent) BgMain else TextMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
                 SharpIconButton(
                     onClick = { onTrackMoreClick(track) },
                     contentDescriptionText = "Options for ${track.title}",
@@ -1403,7 +1388,7 @@ private fun LazyListFastScrollbar(
         modifier = modifier
             .fillMaxHeight()
             .padding(top = 6.dp, bottom = bottomInsetDp + 14.dp)
-            .width(18.dp)
+            .width(28.dp)
             .testTag("library_fast_scrollbar")
             .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
             .pointerInput(listState) {

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -109,6 +110,10 @@ internal fun BottomSheetContainer(
             )
             currentOnDismiss()
         }
+    }
+
+    BackHandler(enabled = !isClosing) {
+        dismissSmoothly()
     }
 
     fun snapBackSmoothly() {

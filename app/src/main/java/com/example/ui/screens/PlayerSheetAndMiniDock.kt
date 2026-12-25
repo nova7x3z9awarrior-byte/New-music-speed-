@@ -8,7 +8,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -35,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -61,11 +61,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.DspEngineController
+import com.example.audio.DspQualityMode
 import com.example.audio.QuickEffectPreset
 import com.example.audio.ReverbPreset
 import com.example.data.PlaybackProgress
 import com.example.data.RepeatModeState
 import com.example.ui.MusicPlayerUiState
+import com.example.ui.components.AppVectors
 import com.example.ui.components.AudioSeekbar
 import com.example.ui.components.CenterOriginSleekSlider
 import com.example.ui.components.DiamondMoreIcon
@@ -98,7 +101,6 @@ import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.MiniTrackBg
 import com.example.ui.theme.OutfitFont
-import com.example.ui.theme.SurfaceHover
 import com.example.ui.theme.SurfaceIcon
 import com.example.ui.theme.SurfaceMenu
 import com.example.ui.theme.TextLightGray
@@ -128,17 +130,34 @@ fun MiniPlayerDock(
 ) {
     val accent = LocalAppAccent.current
     val title = state.currentTrack?.title ?: "No track selected"
+    val effectsActive = remember(
+        state.tempoPercent,
+        state.pitchSemitones,
+        state.reverbEnabled,
+        state.equalizer.enabled
+    ) {
+        abs(state.tempoPercent - 100f) >= 0.5f ||
+            abs(state.pitchSemitones) >= 0.004f ||
+            state.reverbEnabled ||
+            state.equalizer.enabled
+    }
     val metaText = remember(
+        state.currentTrack?.artist,
+        effectsActive,
         state.tempoPercent,
         state.pitchSemitones,
         state.reverbEnabled,
         state.reverbPreset,
         state.equalizer.enabled
     ) {
-        buildString {
-            append("${state.tempoPercent.roundToInt()}% • ${formatPitch(state.pitchSemitones)}")
-            if (state.reverbEnabled) append(" • ${state.reverbPreset.label}")
-            if (state.equalizer.enabled) append(" • EQ")
+        if (effectsActive) {
+            buildString {
+                append("${state.tempoPercent.roundToInt()}% • ${formatPitch(state.pitchSemitones)}")
+                if (state.reverbEnabled) append(" • ${state.reverbPreset.label}")
+                if (state.equalizer.enabled) append(" • EQ")
+            }
+        } else {
+            state.currentTrack?.artist?.takeIf { it.isNotBlank() } ?: "Tap to browse"
         }
     }
 
@@ -244,7 +263,7 @@ fun MiniPlayerDock(
                             fontFamily = InterFont,
                             fontWeight = FontWeight.Medium,
                             fontSize = 11.5.sp,
-                            color = accent.primary,
+                            color = if (effectsActive) accent.primary else TextMuted,
                             fontFeatureSettings = "tnum"
                         ),
                         maxLines = 1,
@@ -255,36 +274,52 @@ fun MiniPlayerDock(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("mini_play_button")
-                    .semantics {
-                        contentDescription = if (state.isPlaying) "Pause" else "Play"
-                    }
-                    .clip(RoundedCornerShape(14.dp))
-                    .premiumClickable(
-                        pressScale = 0.90f,
-                        role = Role.Button,
-                        onClick = onTogglePlayPause
-                    ),
-                contentAlignment = Alignment.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(accent.hover, accent.primary)
-                            )
+                        .size(48.dp)
+                        .testTag("mini_play_button")
+                        .semantics {
+                            contentDescription = if (state.isPlaying) "Pause" else "Play"
+                        }
+                        .clip(RoundedCornerShape(14.dp))
+                        .premiumClickable(
+                            pressScale = 0.90f,
+                            role = Role.Button,
+                            onClick = onTogglePlayPause
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (state.isPlaying) {
-                        TransportPauseIcon(color = BgMain, size = 18.dp)
-                    } else {
-                        TransportPlayIcon(color = BgMain, size = 18.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(accent.hover, accent.primary)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (state.isPlaying) {
+                            TransportPauseIcon(color = BgMain, size = 18.dp)
+                        } else {
+                            TransportPlayIcon(color = BgMain, size = 18.dp)
+                        }
+                    }
+                }
+                if (state.queue.size > 1) {
+                    SharpIconButton(
+                        onClick = onSwipeNext,
+                        contentDescriptionText = "Next Track",
+                        testTagName = "mini_next_button",
+                        touchSize = 48.dp,
+                        visualCircleSize = 36.dp
+                    ) {
+                        TransportNextIcon(color = TextSecondary, size = 18.dp)
                     }
                 }
             }
@@ -350,7 +385,8 @@ fun FullPlayerScreen(
     onApplyQuickPreset: (QuickEffectPreset) -> Unit,
     onResetReverb: () -> Unit,
     onResetAllEffects: () -> Unit,
-    onThicknessSelected: (Float) -> Unit,
+    onShareCurrentTrack: () -> Unit = {},
+    onShowCurrentInfo: () -> Unit = {},
     onSeekToMs: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
     onCycleRepeat: () -> Unit,
@@ -448,23 +484,31 @@ fun FullPlayerScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val subtitleText = when {
+                    val isSleepEndOfTrack = state.sleepTimerSelectedMinutes == DspEngineController.SLEEP_TIMER_END_OF_TRACK
+                    val artistName = state.currentTrack?.artist?.takeIf { it.isNotBlank() }
+                    val artistPrefix = if (artistName != null) "$artistName • " else ""
+                    val (subtitleText, subtitleAccent) = when {
+                        isSleepEndOfTrack ->
+                            "Sleep timer • End of track" to true
                         state.sleepTimerRemainingSec > 0 ->
-                            "Sleep timer • ${formatTimeSec(state.sleepTimerRemainingSec)}"
+                            "Sleep timer • ${formatTimeSec(state.sleepTimerRemainingSec)}" to true
                         state.equalizer.enabled ->
-                            "Equalizer Active"
+                            "${artistPrefix}Equalizer Active" to true
                         state.currentTrack?.isImported == true ->
-                            "Custom Audio Loaded"
-                        else -> null
+                            "${artistPrefix}Custom Audio" to true
+                        artistName != null ->
+                            artistName to false
+                        else -> null to false
                     }
                     if (subtitleText != null) {
                         Text(
                             text = subtitleText,
                             fontFamily = InterFont,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp,
-                            color = accent.primary,
-                            maxLines = 1
+                            fontSize = 11.5.sp,
+                            color = if (subtitleAccent) accent.primary else TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -522,6 +566,8 @@ fun FullPlayerScreen(
                         )
                         DropdownMenuItem(
                             text = {
+                                val isSleepEndOfTrack = state.sleepTimerSelectedMinutes == DspEngineController.SLEEP_TIMER_END_OF_TRACK
+                                val sleepActive = isSleepEndOfTrack || state.sleepTimerRemainingSec > 0
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -531,13 +577,13 @@ fun FullPlayerScreen(
                                         text = "Sleep Timer",
                                         fontFamily = InterFont,
                                         fontSize = 13.sp,
-                                        fontWeight = if (state.sleepTimerRemainingSec > 0) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (state.sleepTimerRemainingSec > 0) accent.primary else TextPrimary
+                                        fontWeight = if (sleepActive) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (sleepActive) accent.primary else TextPrimary
                                     )
-                                    if (state.sleepTimerRemainingSec > 0) {
+                                    if (sleepActive) {
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
-                                            text = formatTimeSec(state.sleepTimerRemainingSec),
+                                            text = if (isSleepEndOfTrack) "End of track" else formatTimeSec(state.sleepTimerRemainingSec),
                                             style = TextStyle(
                                                 fontFamily = OutfitFont,
                                                 fontSize = 11.sp,
@@ -606,6 +652,38 @@ fun FullPlayerScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
+                                        text = "Share Audio",
+                                        fontFamily = InterFont,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextPrimary
+                                    )
+                                },
+                                modifier = Modifier.testTag("player_menu_share"),
+                                onClick = {
+                                    topMenuExpanded = false
+                                    onShareCurrentTrack()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Track Info",
+                                        fontFamily = InterFont,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextPrimary
+                                    )
+                                },
+                                modifier = Modifier.testTag("player_menu_track_info"),
+                                onClick = {
+                                    topMenuExpanded = false
+                                    onShowCurrentInfo()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
                                         text = "Export with Effects",
                                         fontFamily = InterFont,
                                         fontSize = 13.sp,
@@ -664,50 +742,6 @@ fun FullPlayerScreen(
                                 onOpenSettingsSheet()
                             }
                         )
-                        HorizontalDivider(thickness = 1.dp, color = BorderSheet)
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Text(
-                                text = "BAR THICKNESS",
-                                fontFamily = InterFont,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextMuted
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val thicknessOptions = listOf(
-                                    3f to "Thin",
-                                    6f to "Medium",
-                                    8f to "Thick"
-                                )
-                                thicknessOptions.forEach { (thick, label) ->
-                                    val active = state.sliderThicknessDp == thick
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (active) accent.primary else SurfaceHover)
-                                            .premiumClickable(
-                                                pressScale = 0.94f
-                                            ) {
-                                                onThicknessSelected(thick)
-                                                topMenuExpanded = false
-                                            }
-                                            .padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontFamily = InterFont,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (active) BgMain else TextLightGray
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -920,6 +954,45 @@ fun FullPlayerScreen(
                         repeatOnHold = true
                     ) {
                         SharpPlusIcon(color = TextSecondary, size = 14.dp)
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = state.pitchSemitones <= -6f && state.dspQualityMode == DspQualityMode.SMOOTH_LOW_END,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .testTag("pitch_quality_hint")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Open Settings to switch to High Precision audio mode for clearer deep pitch"
+                            }
+                            .premiumClickable(pressScale = 0.98f, onClick = onOpenSettingsSheet)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Tip: High Precision mode gives clearer deep pitch",
+                            fontFamily = InterFont,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Settings",
+                            fontFamily = InterFont,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent.primary
+                        )
                     }
                 }
             }
@@ -1168,9 +1241,14 @@ fun FullPlayerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Box(contentAlignment = Alignment.TopEnd) {
+                            val repeatDesc = when (state.repeatMode) {
+                                RepeatModeState.OFF -> "Repeat: Off"
+                                RepeatModeState.ALL -> "Repeat: All"
+                                RepeatModeState.ONE -> "Repeat: One"
+                            }
                             SharpIconButton(
                                 onClick = onCycleRepeat,
-                                contentDescriptionText = "Repeat Mode",
+                                contentDescriptionText = repeatDesc,
                                 testTagName = "repeat_button",
                                 touchSize = 48.dp
                             ) {
@@ -1286,7 +1364,7 @@ fun FullPlayerScreen(
                     ) {
                         SharpIconButton(
                             onClick = onToggleShuffle,
-                            contentDescriptionText = "Shuffle",
+                            contentDescriptionText = if (state.shuffleEnabled) "Shuffle: On" else "Shuffle: Off",
                             testTagName = "shuffle_button",
                             touchSize = 48.dp
                         ) {
@@ -1312,17 +1390,18 @@ fun FullPlayerScreen(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(CircleShape)
+                            .background(SurfaceIcon)
                             .testTag("playing_next_button")
                             .premiumClickable(pressScale = 0.96f, onClick = onOpenQueueSheet)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(accent.primary)
+                        Icon(
+                            imageVector = AppVectors.QueueMusic,
+                            contentDescription = null,
+                            tint = accent.primary,
+                            modifier = Modifier.size(15.dp)
                         )
                         val nextTitle = state.nextTrack?.title ?: if (state.queue.isNotEmpty() && state.repeatMode == RepeatModeState.OFF) {
                             "End of queue"

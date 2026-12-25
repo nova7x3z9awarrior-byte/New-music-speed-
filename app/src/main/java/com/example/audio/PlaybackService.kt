@@ -6,11 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
@@ -134,6 +140,10 @@ object DspEngineController {
     var pauseOnHeadsetUnplug: Boolean = true
         private set
 
+    @Volatile
+    var ignoreAudioFocus: Boolean = false
+        private set
+
     const val SLEEP_TIMER_END_OF_TRACK = -1
 
     private val _sleepTimerRemainingSec = MutableStateFlow(0)
@@ -180,6 +190,7 @@ object DspEngineController {
         )
         rv.snapTargetsImmediate()
         service.applyHeadsetUnplugPolicy(pauseOnHeadsetUnplug)
+        service.applyAudioFocusPolicy(ignoreAudioFocus)
 
         val pendingTimer = pendingSleepTimerMinutes
         pendingSleepTimerMinutes = null
@@ -252,6 +263,11 @@ object DspEngineController {
     fun updatePauseOnHeadsetUnplug(enabled: Boolean) {
         pauseOnHeadsetUnplug = enabled
         serviceInstance?.applyHeadsetUnplugPolicy(enabled)
+    }
+
+    fun updateIgnoreAudioFocus(enabled: Boolean) {
+        ignoreAudioFocus = enabled
+        serviceInstance?.applyAudioFocusPolicy(enabled)
     }
 
     internal fun publishSleepTimer(remainingSec: Int, selectedMinutes: Int) {
@@ -365,6 +381,14 @@ object DspEngineController {
         serviceInstance?.clearShuffleHistory()
     }
 
+    fun getShuffleHistorySnapshot(maxCount: Int = 30): List<String> {
+        return serviceInstance?.getShuffleHistorySnapshot(maxCount) ?: emptyList()
+    }
+
+    fun restoreShuffleHistory(ids: List<String>) {
+        serviceInstance?.restoreShuffleHistory(ids)
+    }
+
     internal fun snapAllTargetsImmediate() {
         timePitchProcessor?.snapTargetsImmediate()
         equalizerProcessor?.snapTargetsImmediate()
@@ -379,8 +403,8 @@ object DspEngineController {
 
 /**
  * Loads notification/session artwork strictly from each track's own embedded picture tags.
- * Tracks without embedded artwork return no artwork so Android MediaStore's shared album_id
- * cache never leaks random cover images into the notification shade.
+ * Tracks without embedded artwork always resolve to the app's Music Note placeholder bitmap
+ * so SystemUI / MediaStore never retain or steal another song's cover art.
  */
 @OptIn(UnstableApi::class)
 internal class EmbeddedTrackBitmapLoader(context: Context) : BitmapLoader {
@@ -390,6 +414,7 @@ internal class EmbeddedTrackBitmapLoader(context: Context) : BitmapLoader {
         MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
     private val bitmapCache = LruCache<String, Bitmap>(12)
     private val missingArtworkCache = LruCache<String, Boolean>(128)
+    val placeholderBitmap: Bitmap by lazy { createMusicNotePlaceholderBitmap(256) }
 
     override fun supportsMimeType(mimeType: String): Boolean {
         return mimeType.startsWith("image/", ignoreCase = true) ||
@@ -398,58 +423,69 @@ internal class EmbeddedTrackBitmapLoader(context: Context) : BitmapLoader {
 
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
         return executor.submit(Callable {
-            decodeDownsampledBitmap(data, targetMaxPx = 512)
-                ?: throw IllegalArgumentException("Unable to decode artwork bytes")
+            decodeDownsampledBitmap(data, targetMaxPx = 512) ?: placeholderBitmap
         })
     }
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-        val key = uri.toString()
-        if (key.isBlank() || key.startsWith("content://media/external/audio/albumart")) {
-            return Futures.immediateFailedFuture(NoSuchElementException("Ignoring shared MediaStore albumart URI"))
+        val targetUri = unwrapArtworkUri(uri)
+        val key = targetUri?.toString().orEmpty()
+        if (targetUri == null || key.isBlank() || key.startsWith("content://media/external/audio/albumart")) {
+            return Futures.immediateFuture(placeholderBitmap)
         }
         synchronized(bitmapCache) {
             bitmapCache.get(key)?.let { return Futures.immediateFuture(it) }
             if (missingArtworkCache.get(key) == true) {
-                return Futures.immediateFailedFuture(NoSuchElementException("No embedded artwork"))
+                return Futures.immediateFuture(placeholderBitmap)
             }
         }
         return executor.submit(Callable {
-            val bitmap = extractEmbeddedBitmap(uri)
-                ?: run {
-                    synchronized(bitmapCache) { missingArtworkCache.put(key, true) }
-                    throw NoSuchElementException("No embedded artwork for $key")
+            val bitmap = extractEmbeddedBitmap(targetUri)
+            synchronized(bitmapCache) {
+                if (bitmap != null) {
+                    bitmapCache.put(key, bitmap)
+                } else {
+                    missingArtworkCache.put(key, true)
                 }
-            synchronized(bitmapCache) { bitmapCache.put(key, bitmap) }
-            bitmap
+            }
+            bitmap ?: placeholderBitmap
         })
     }
 
-    override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap>? {
-        // Strictly ignore metadata.artworkUri here: raw audio content URIs can trigger
-        // MediaStore album_id thumbnail collisions across unrelated tracks.
+    override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap> {
+        // Strictly ignore raw MediaStore albumart URIs; decode only embedded picture bytes
+        // or our app-scoped sentinel URI, and always fall back to the Music Note placeholder.
         val embedded = metadata.artworkData
         if (embedded != null && embedded.isNotEmpty()) {
             return decodeBitmap(embedded)
         }
-        return null
+        val uri = metadata.artworkUri
+        if (uri != null && isSentinelUri(uri)) {
+            return loadBitmap(uri)
+        }
+        return Futures.immediateFuture(placeholderBitmap)
     }
 
     fun getCachedBitmap(uri: Uri): Bitmap? {
-        val key = uri.toString()
+        val targetUri = unwrapArtworkUri(uri) ?: return null
+        val key = targetUri.toString()
         if (key.isBlank()) return null
         return synchronized(bitmapCache) { bitmapCache.get(key) }
     }
 
     fun isKnownMissing(uri: Uri): Boolean {
-        val key = uri.toString()
+        val targetUri = unwrapArtworkUri(uri) ?: return true
+        val key = targetUri.toString()
         if (key.isBlank()) return true
         return synchronized(bitmapCache) { missingArtworkCache.get(key) == true }
     }
 
+    internal fun isPlaceholderBitmap(bitmap: Bitmap): Boolean = bitmap === placeholderBitmap
+
     fun loadEmbeddedBitmapAsync(uri: Uri, onLoaded: (Bitmap?) -> Unit) {
-        val key = uri.toString()
-        if (key.isBlank() || key.startsWith("content://media/external/audio/albumart")) {
+        val targetUri = unwrapArtworkUri(uri)
+        val key = targetUri?.toString().orEmpty()
+        if (targetUri == null || key.isBlank() || key.startsWith("content://media/external/audio/albumart")) {
             onLoaded(null)
             return
         }
@@ -465,7 +501,7 @@ internal class EmbeddedTrackBitmapLoader(context: Context) : BitmapLoader {
         }
         try {
             executor.execute {
-                val bitmap = extractEmbeddedBitmap(uri)
+                val bitmap = extractEmbeddedBitmap(targetUri)
                 synchronized(bitmapCache) {
                     if (bitmap != null) {
                         bitmapCache.put(key, bitmap)
@@ -530,6 +566,109 @@ internal class EmbeddedTrackBitmapLoader(context: Context) : BitmapLoader {
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }
+
+    companion object {
+        const val SENTINEL_SCHEME = "musicspeed"
+        const val SENTINEL_AUTHORITY = "embedded"
+        private const val SENTINEL_QUERY_TRACK = "track"
+
+        fun buildSentinelArtworkUri(trackUri: String): Uri {
+            return Uri.Builder()
+                .scheme(SENTINEL_SCHEME)
+                .authority(SENTINEL_AUTHORITY)
+                .appendQueryParameter(SENTINEL_QUERY_TRACK, trackUri)
+                .build()
+        }
+
+        fun isSentinelUri(uri: Uri): Boolean {
+            return uri.scheme == SENTINEL_SCHEME && uri.host == SENTINEL_AUTHORITY
+        }
+
+        fun unwrapArtworkUri(uri: Uri): Uri? {
+            if (!isSentinelUri(uri)) return uri
+            val raw = uri.getQueryParameter(SENTINEL_QUERY_TRACK) ?: return null
+            if (raw.isBlank()) return null
+            return try {
+                Uri.parse(raw)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        fun createMusicNotePlaceholderBitmap(sizePx: Int = 256): Bitmap {
+            val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val s = sizePx.toFloat()
+
+            // Dark matte surface matching the app's artwork container
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#181C24")
+                style = Paint.Style.FILL
+            }
+            canvas.drawRect(0f, 0f, s, s, bgPaint)
+
+            // Subtle inner circular badge so the note feels grounded
+            val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#232936")
+                style = Paint.Style.FILL
+            }
+            canvas.drawCircle(s * 0.5f, s * 0.5f, s * 0.34f, badgePaint)
+
+            // Crisp beamed eighth-note icon in app accent orange
+            val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#F58A2C")
+                style = Paint.Style.FILL
+            }
+
+            // Left & right stems
+            val stemWidth = s * 0.052f
+            val leftStemX = s * 0.39f
+            val rightStemX = s * 0.61f
+            val topLeftY = s * 0.33f
+            val topRightY = s * 0.29f
+            val bottomLeftY = s * 0.64f
+            val bottomRightY = s * 0.60f
+
+            canvas.drawRoundRect(
+                RectF(leftStemX - stemWidth * 0.5f, topLeftY, leftStemX + stemWidth * 0.5f, bottomLeftY),
+                stemWidth * 0.3f,
+                stemWidth * 0.3f,
+                notePaint
+            )
+            canvas.drawRoundRect(
+                RectF(rightStemX - stemWidth * 0.5f, topRightY, rightStemX + stemWidth * 0.5f, bottomRightY),
+                stemWidth * 0.3f,
+                stemWidth * 0.3f,
+                notePaint
+            )
+
+            // Top slanted beam
+            val beamHeight = s * 0.072f
+            val beamPath = Path().apply {
+                moveTo(leftStemX - stemWidth * 0.5f, topLeftY)
+                lineTo(rightStemX + stemWidth * 0.5f, topRightY)
+                lineTo(rightStemX + stemWidth * 0.5f, topRightY + beamHeight)
+                lineTo(leftStemX - stemWidth * 0.5f, topLeftY + beamHeight)
+                close()
+            }
+            canvas.drawPath(beamPath, notePaint)
+
+            // Left & right note heads (slightly tilted ovals)
+            canvas.save()
+            canvas.translate(s * 0.345f, s * 0.64f)
+            canvas.rotate(-18f)
+            canvas.drawOval(RectF(-s * 0.075f, -s * 0.052f, s * 0.075f, s * 0.052f), notePaint)
+            canvas.restore()
+
+            canvas.save()
+            canvas.translate(s * 0.565f, s * 0.60f)
+            canvas.rotate(-18f)
+            canvas.drawOval(RectF(-s * 0.075f, -s * 0.052f, s * 0.075f, s * 0.052f), notePaint)
+            canvas.restore()
+
+            return bitmap
+        }
+    }
 }
 
 /**
@@ -576,11 +715,12 @@ internal class EmbeddedArtworkNotificationProvider(
             artworkGeneration.get()
         }
 
+        val placeholder = embeddedLoader.placeholderBitmap
         if (trackUri == null || trackKey.isNullOrBlank()) {
-            val cleared = cloneWithLargeIcon(base.notification, null)
-            latestNotification = cleared
+            val fallbackNotif = cloneWithLargeIcon(base.notification, placeholder)
+            latestNotification = fallbackNotif
             latestNotificationId = base.notificationId
-            return MediaNotification(base.notificationId, cleared)
+            return MediaNotification(base.notificationId, fallbackNotif)
         }
 
         val cached = embeddedLoader.getCachedBitmap(trackUri)
@@ -591,9 +731,10 @@ internal class EmbeddedArtworkNotificationProvider(
             return MediaNotification(base.notificationId, withArtwork)
         }
 
-        // Explicitly clear any stale largeIcon from the previous track immediately.
-        val clearedNotification = cloneWithLargeIcon(base.notification, null)
-        latestNotification = clearedNotification
+        // Immediately show the app's Music Note placeholder so SystemUI never retains
+        // a previous or nearby song's cover art while checking this track's tags.
+        val placeholderNotif = cloneWithLargeIcon(base.notification, placeholder)
+        latestNotification = placeholderNotif
         latestNotificationId = base.notificationId
 
         if (!embeddedLoader.isKnownMissing(trackUri)) {
@@ -614,7 +755,7 @@ internal class EmbeddedArtworkNotificationProvider(
             }
         }
 
-        return MediaNotification(base.notificationId, clearedNotification)
+        return MediaNotification(base.notificationId, placeholderNotif)
     }
 
     override fun handleCustomCommand(
@@ -625,32 +766,19 @@ internal class EmbeddedArtworkNotificationProvider(
         return delegate.handleCustomCommand(session, action, extras)
     }
 
-    private fun cloneWithLargeIcon(source: Notification, bitmap: Bitmap?): Notification {
+    private fun cloneWithLargeIcon(source: Notification, bitmap: Bitmap): Notification {
+        try {
+            source.extras?.remove(NotificationCompat.EXTRA_LARGE_ICON_BIG)
+        } catch (_: Throwable) {
+        }
         return try {
-            Notification.Builder.recoverBuilder(appContext, source)
+            val builder = Notification.Builder.recoverBuilder(appContext, source)
                 .setLargeIcon(bitmap)
-                .build()
+            builder.build()
         } catch (_: Throwable) {
-            if (bitmap == null) {
-                source.setLargeIconNullSafe()
-            } else {
-                @Suppress("DEPRECATION")
-                source.largeIcon = bitmap
-            }
+            @Suppress("DEPRECATION")
+            source.largeIcon = bitmap
             source
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun Notification.setLargeIconNullSafe() {
-        try {
-            largeIcon = null
-        } catch (_: Throwable) {
-        }
-        try {
-            extras.remove(NotificationCompat.EXTRA_LARGE_ICON)
-            extras.remove(NotificationCompat.EXTRA_LARGE_ICON_BIG)
-        } catch (_: Throwable) {
         }
     }
 }
@@ -746,6 +874,33 @@ internal class ShuffleHistoryTracker(private val maxEntries: Int = 200) {
         }
     }
 
+    @Synchronized
+    fun snapshot(maxCount: Int = 30): List<String> {
+        if (history.isEmpty() || maxCount <= 0) return emptyList()
+        val take = history.size.coerceAtMost(maxCount)
+        val out = ArrayList<String>(take)
+        val start = history.size - take
+        for (i in start until history.size) {
+            out.add(history[i])
+        }
+        return out
+    }
+
+    @Synchronized
+    fun restore(ids: List<String>) {
+        history.clear()
+        for (id in ids) {
+            if (id.isNotBlank() && history.lastOrNull() != id) {
+                history.addLast(id)
+                while (history.size > maxEntries) {
+                    history.removeFirst()
+                }
+            }
+        }
+        pendingBackTargetId = null
+    }
+
+    @Synchronized
     fun clear() {
         history.clear()
         lastObservedMediaId = null
@@ -991,7 +1146,10 @@ internal class ShuffleHistoryPlayer(
     override fun hasPreviousMediaItem(): Boolean {
         if (shuffleModeEnabled) {
             val curId = currentMediaItem?.mediaId
-            return historyTracker.hasPrevious(curId, mediaItemCount) { getMediaItemAt(it).mediaId }
+            if (historyTracker.hasPrevious(curId, mediaItemCount) { getMediaItemAt(it).mediaId }) {
+                return true
+            }
+            return super.hasPreviousMediaItem()
         }
         return super.hasPreviousMediaItem()
     }
@@ -1002,6 +1160,8 @@ internal class ShuffleHistoryPlayer(
             val target = historyTracker.popPreviousIndex(curId, mediaItemCount) { getMediaItemAt(it).mediaId }
             if (target != null) {
                 super.seekToDefaultPosition(target.first)
+            } else if (super.hasPreviousMediaItem()) {
+                super.seekToPreviousMediaItem()
             } else {
                 super.seekTo(0L)
             }
@@ -1021,6 +1181,28 @@ internal class ShuffleHistoryPlayer(
         }
         super.seekToPrevious()
     }
+}
+
+private val TRUSTED_MEDIA_CONTROLLER_PACKAGES = setOf(
+    "com.android.systemui",
+    "com.android.bluetooth",
+    "com.google.android.bluetooth",
+    "com.google.android.projection.gearhead",
+    "com.google.android.googlequicksearchbox",
+    "com.google.android.wearable.media.sessions",
+    "com.google.android.wearable.sysui",
+    "com.android.car.media"
+)
+
+internal fun isTrustedExternalControllerPackage(
+    callerPackage: String,
+    callerUid: Int,
+    ownPackage: String,
+    ownUid: Int
+): Boolean {
+    if (callerUid == ownUid || callerUid == Process.SYSTEM_UID) return true
+    if (callerPackage == ownPackage) return true
+    return callerPackage in TRUSTED_MEDIA_CONTROLLER_PACKAGES
 }
 
 @OptIn(UnstableApi::class)
@@ -1130,7 +1312,7 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this, extractorsFactory))
             .setLoadControl(loadControl)
-            .setAudioAttributes(audioAttributes, true)
+            .setAudioAttributes(audioAttributes, !DspEngineController.ignoreAudioFocus)
             .setHandleAudioBecomingNoisy(DspEngineController.pauseOnHeadsetUnplug)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
@@ -1231,12 +1413,23 @@ class PlaybackService : MediaSessionService() {
             DspEngineController.updateEqualizer(prefs.equalizer)
             DspEngineController.updateBackgroundPlaybackEnabled(prefs.backgroundPlaybackEnabled)
             DspEngineController.updatePauseOnHeadsetUnplug(prefs.pauseOnHeadsetUnplug)
+            DspEngineController.updateIgnoreAudioFocus(prefs.ignoreAudioFocus)
             DspEngineController.snapAllTargetsImmediate()
         }
     }
 
     internal fun applyHeadsetUnplugPolicy(enabled: Boolean) {
         exoPlayer?.setHandleAudioBecomingNoisy(enabled)
+    }
+
+    internal fun applyAudioFocusPolicy(ignore: Boolean) {
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        runOnPlayerThread { player ->
+            player.setAudioAttributes(audioAttributes, !ignore)
+        }
     }
 
     private fun triggerEndOfTrackSleepTimer(player: Player) {
@@ -1389,8 +1582,31 @@ class PlaybackService : MediaSessionService() {
         historyTracker.clear()
     }
 
+    internal fun getShuffleHistorySnapshot(maxCount: Int = 30): List<String> {
+        return historyTracker.snapshot(maxCount)
+    }
+
+    internal fun restoreShuffleHistory(ids: List<String>) {
+        if (ids.isNotEmpty()) {
+            historyTracker.restore(ids)
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        return mediaSession
+        val session = mediaSession ?: return null
+        if (session.isMediaNotificationController(controllerInfo) ||
+            session.isAutoCompanionController(controllerInfo) ||
+            session.isAutomotiveController(controllerInfo)
+        ) {
+            return session
+        }
+        val allowed = isTrustedExternalControllerPackage(
+            callerPackage = controllerInfo.packageName,
+            callerUid = controllerInfo.uid,
+            ownPackage = packageName,
+            ownUid = Process.myUid()
+        )
+        return if (allowed) session else null
     }
 
     internal fun shutdownGracefully() {

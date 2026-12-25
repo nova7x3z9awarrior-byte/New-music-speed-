@@ -40,6 +40,7 @@ class AppSettingsRepository(context: Context) {
         val PITCH_STEP_SEMITONES = floatPreferencesKey("pitch_step_semitones")
         val BACKGROUND_PLAYBACK = booleanPreferencesKey("background_playback")
         val PAUSE_ON_UNPLUG = booleanPreferencesKey("pause_on_unplug")
+        val IGNORE_AUDIO_FOCUS = booleanPreferencesKey("ignore_audio_focus")
         val AUTO_DETECT_SONGS = booleanPreferencesKey("auto_detect_songs")
         val MUSIC_FILES_ONLY = booleanPreferencesKey("music_files_only")
         val MIN_DURATION_SEC = intPreferencesKey("min_duration_sec")
@@ -66,6 +67,7 @@ class AppSettingsRepository(context: Context) {
         val LAST_REPEAT_MODE = stringPreferencesKey("last_repeat_mode")
         val LAST_SHUFFLE = booleanPreferencesKey("last_shuffle")
         val LAST_SHUFFLE_ORDER_IDS_JSON = stringPreferencesKey("last_shuffle_order_ids_json")
+        val LAST_SHUFFLE_HISTORY_IDS_JSON = stringPreferencesKey("last_shuffle_history_ids_json")
     }
 
     companion object {
@@ -136,6 +138,7 @@ class AppSettingsRepository(context: Context) {
             pitchStepSemitones = prefs[Keys.PITCH_STEP_SEMITONES] ?: 0.10f,
             backgroundPlaybackEnabled = prefs[Keys.BACKGROUND_PLAYBACK] ?: true,
             pauseOnHeadsetUnplug = prefs[Keys.PAUSE_ON_UNPLUG] ?: true,
+            ignoreAudioFocus = prefs[Keys.IGNORE_AUDIO_FOCUS] ?: false,
             autoDetectNewSongs = prefs[Keys.AUTO_DETECT_SONGS] ?: true,
             musicFilesOnly = prefs[Keys.MUSIC_FILES_ONLY] ?: false,
             minTrackDurationSec = prefs[Keys.MIN_DURATION_SEC] ?: 1,
@@ -160,7 +163,8 @@ class AppSettingsRepository(context: Context) {
             lastCustomQueue = prefs[Keys.LAST_CUSTOM_QUEUE] ?: false,
             lastRepeatMode = RepeatModeState.fromName(prefs[Keys.LAST_REPEAT_MODE] ?: ""),
             lastShuffleEnabled = prefs[Keys.LAST_SHUFFLE] ?: false,
-            lastShuffleOrderIds = decodeStringList(prefs[Keys.LAST_SHUFFLE_ORDER_IDS_JSON])
+            lastShuffleOrderIds = decodeStringList(prefs[Keys.LAST_SHUFFLE_ORDER_IDS_JSON]),
+            lastShuffleHistoryIds = decodeStringList(prefs[Keys.LAST_SHUFFLE_HISTORY_IDS_JSON])
         )
     }
 
@@ -198,6 +202,10 @@ class AppSettingsRepository(context: Context) {
 
     suspend fun setPauseOnHeadsetUnplug(enabled: Boolean) {
         context.dataStore.edit { it[Keys.PAUSE_ON_UNPLUG] = enabled }
+    }
+
+    suspend fun setIgnoreAudioFocus(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.IGNORE_AUDIO_FOCUS] = enabled }
     }
 
     suspend fun setAutoDetectNewSongs(enabled: Boolean) {
@@ -307,7 +315,8 @@ class AppSettingsRepository(context: Context) {
         isCustomQueue: Boolean,
         repeatMode: RepeatModeState,
         shuffleEnabled: Boolean,
-        shuffleOrderIds: List<String> = emptyList()
+        shuffleOrderIds: List<String> = emptyList(),
+        shuffleHistoryIds: List<String> = emptyList()
     ) {
         context.dataStore.edit {
             it[Keys.LAST_TRACK_ID] = trackId
@@ -323,6 +332,11 @@ class AppSettingsRepository(context: Context) {
             it[Keys.LAST_SHUFFLE] = shuffleEnabled
             it[Keys.LAST_SHUFFLE_ORDER_IDS_JSON] = if (shuffleEnabled && shuffleOrderIds.isNotEmpty()) {
                 JSONArray(shuffleOrderIds.take(500)).toString()
+            } else {
+                "[]"
+            }
+            it[Keys.LAST_SHUFFLE_HISTORY_IDS_JSON] = if (shuffleEnabled && shuffleHistoryIds.isNotEmpty()) {
+                JSONArray(shuffleHistoryIds.takeLast(30)).toString()
             } else {
                 "[]"
             }
@@ -446,7 +460,7 @@ class AppSettingsRepository(context: Context) {
                         AudioTrackItem(
                             id = o.optString("id"),
                             title = o.optString("title"),
-                            artist = o.optString("artist", "<unknown artist>"),
+                            artist = o.optString("artist", "Unknown Artist"),
                             album = o.optString("album", "Imported"),
                             folderName = o.optString("folderName", "Imported"),
                             uri = o.optString("uri"),

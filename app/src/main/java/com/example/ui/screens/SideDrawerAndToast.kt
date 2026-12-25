@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -55,7 +54,6 @@ import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderDrawer
 import com.example.ui.theme.ErrorToastBg
-import com.example.ui.theme.ErrorToastBorder
 import com.example.ui.theme.ErrorToastText
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
@@ -66,7 +64,6 @@ import com.example.ui.theme.SurfaceToast
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.ToastBorder
 
 @Composable
 fun SideDrawerContent(
@@ -310,19 +307,16 @@ fun FloatingToastBanner(
     modifier: Modifier = Modifier
 ) {
     val bgColor = if (isError) ErrorToastBg else SurfaceToast
-    val borderColor = if (isError) ErrorToastBorder else ToastBorder
     val textColor = if (isError) ErrorToastText else TextPrimary
     Row(
         modifier = modifier
-            .statusBarsPadding()
-            .padding(top = 60.dp, start = 16.dp, end = 16.dp)
+            .padding(horizontal = 16.dp)
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(bgColor)
-            .border(1.dp, borderColor, CircleShape)
             .testTag(if (isError) "error_banner" else "toast_banner")
             .clickable(onClick = onDismiss)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {

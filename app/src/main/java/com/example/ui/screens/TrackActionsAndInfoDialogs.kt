@@ -6,7 +6,6 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import androidx.core.net.toUri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +58,6 @@ import com.example.ui.components.TrackArtworkBox
 import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
-import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.OutfitFont
@@ -93,6 +94,8 @@ fun SongOptionsBottomSheet(
     onRenameFile: (() -> Unit)?,
     onDeleteFile: (() -> Unit)?,
     onRemoveFromList: (() -> Unit)?,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val accent = LocalAppAccent.current
@@ -183,6 +186,22 @@ fun SongOptionsBottomSheet(
                     onClick = onDeleteFile
                 )
             }
+            if (onMoveUp != null) {
+                SheetActionRow(
+                    label = "Move Up",
+                    icon = AppVectors.KeyboardArrowUp,
+                    testTagName = "song_option_move_up",
+                    onClick = onMoveUp
+                )
+            }
+            if (onMoveDown != null) {
+                SheetActionRow(
+                    label = "Move Down",
+                    icon = AppVectors.KeyboardArrowDown,
+                    testTagName = "song_option_move_down",
+                    onClick = onMoveDown
+                )
+            }
             if (onRemoveFromList != null) {
                 SheetActionRow(
                     label = if (isInsidePlaylist) "Remove from Playlist" else "Remove from Library",
@@ -253,7 +272,6 @@ fun ExportAudioDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -431,7 +449,6 @@ fun RenameTrackDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -447,7 +464,6 @@ fun RenameTrackDialog(
                     .fillMaxWidth()
                     .clip(CircleShape)
                     .background(SurfaceInput)
-                    .border(1.dp, BorderSubtle, CircleShape)
                     .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
                 if (nameInput.isEmpty() && placeholder.isNotEmpty()) {
@@ -463,6 +479,15 @@ fun RenameTrackDialog(
                     onValueChange = { nameInput = it },
                     singleLine = true,
                     cursorBrush = SolidColor(accent.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (nameInput.isNotBlank()) {
+                                onConfirmRename(nameInput.trim())
+                                onDismiss()
+                            }
+                        }
+                    ),
                     textStyle = TextStyle(
                         fontFamily = InterFont,
                         fontSize = 14.sp,
@@ -534,7 +559,6 @@ fun DeleteConfirmDialog(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -692,11 +716,11 @@ fun TrackInfoDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 520.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(SurfaceSheet)
-                .border(1.dp, BorderSheet, RoundedCornerShape(22.dp))
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = "Track Info",
@@ -705,34 +729,41 @@ fun TrackInfoDialog(
                 fontSize = 17.sp,
                 color = accent.primary
             )
-            InfoLine("Title", track.title)
-            InfoLine("Artist", track.artist)
-            InfoLine("Album", track.album)
-            InfoLine("Folder", track.folderName)
-            InfoLine("Duration", formatTimeMs(track.durationMs))
-            techMeta.sampleRateHz?.let { sr ->
-                InfoLine("Sample Rate", "${String.format(Locale.US, "%.1f", sr / 1000f)} kHz")
-            }
-            techMeta.bitrateKbps?.let { kbps ->
-                InfoLine("Bitrate", "$kbps kbps")
-            }
-            techMeta.channelCount?.let { ch ->
-                InfoLine("Channels", if (ch == 1) "Mono" else if (ch == 2) "Stereo" else "$ch ch")
-            }
-            if (track.mimeType.isNotBlank()) InfoLine("Format", track.mimeType)
-            if (track.sizeBytes > 0L) {
-                val mb = track.sizeBytes / (1024f * 1024f)
-                InfoLine("Size", String.format(Locale.US, "%.2f MB", mb))
-            }
-            val locationDisplay = remember(track.uri) {
-                val parsed = track.uri.toUri()
-                when (parsed.scheme) {
-                    "file" -> parsed.path?.let { File(it).parent ?: it } ?: track.uri
-                    else -> parsed.lastPathSegment ?: track.folderName
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                InfoLine("Title", track.title)
+                InfoLine("Artist", track.artist)
+                InfoLine("Album", track.album)
+                InfoLine("Folder", track.folderName)
+                InfoLine("Duration", formatTimeMs(track.durationMs))
+                techMeta.sampleRateHz?.let { sr ->
+                    InfoLine("Sample Rate", "${String.format(Locale.US, "%.1f", sr / 1000f)} kHz")
                 }
+                techMeta.bitrateKbps?.let { kbps ->
+                    InfoLine("Bitrate", "$kbps kbps")
+                }
+                techMeta.channelCount?.let { ch ->
+                    InfoLine("Channels", if (ch == 1) "Mono" else if (ch == 2) "Stereo" else "$ch ch")
+                }
+                if (track.mimeType.isNotBlank()) InfoLine("Format", formatAudioMimeLabel(track.mimeType))
+                if (track.sizeBytes > 0L) {
+                    val mb = track.sizeBytes / (1024f * 1024f)
+                    InfoLine("Size", String.format(Locale.US, "%.2f MB", mb))
+                }
+                val locationDisplay = remember(track.uri) {
+                    val parsed = track.uri.toUri()
+                    when (parsed.scheme) {
+                        "file" -> parsed.path?.let { File(it).parent ?: it } ?: track.uri
+                        else -> parsed.lastPathSegment ?: track.folderName
+                    }
+                }
+                InfoLine("Source", locationDisplay)
             }
-            InfoLine("Source", locationDisplay)
-            Spacer(modifier = Modifier.height(6.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -782,3 +813,21 @@ private fun InfoLine(label: String, value: String) {
         )
     }
 }
+
+internal fun formatAudioMimeLabel(mimeType: String): String {
+    return when (mimeType.trim().lowercase(Locale.US)) {
+        "audio/mpeg", "audio/mp3" -> "MP3"
+        "audio/mp4", "audio/x-m4a", "audio/m4a" -> "M4A"
+        "audio/wav", "audio/x-wav", "audio/wave" -> "WAV"
+        "audio/flac", "audio/x-flac" -> "FLAC"
+        "audio/ogg", "application/ogg" -> "OGG"
+        "audio/aac", "audio/x-aac" -> "AAC"
+        "audio/opus" -> "OPUS"
+        else -> mimeType
+            .substringAfter("/", mimeType)
+            .removePrefix("x-")
+            .uppercase(Locale.US)
+            .ifBlank { mimeType }
+    }
+}
+
