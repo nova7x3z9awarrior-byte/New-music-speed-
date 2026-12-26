@@ -106,13 +106,10 @@ enum class AppAccentTheme(
     val accentArgb: Long,
     val accentHoverArgb: Long
 ) {
-    SOLID_ORANGE("Solid Orange", 0xFFF58A2CL, 0xFFFF9A40L),
-    ELECTRIC_LIME("Electric Lime", 0xFFC6F600L, 0xFFD4FF1AL),
-    CYAN_PULSE("Cyan Pulse", 0xFF00E5FFL, 0xFF5CF0FFL),
-    AMBER_GOLD("Amber Gold", 0xFFFFB800L, 0xFFFFCE4DL),
-    CRIMSON_NEON("Apple Rose", 0xFFFA243CL, 0xFFFF4760L),
-    VIOLET_WAVE("Violet Wave", 0xFFA855F7L, 0xFFC084FCL),
-    EMERALD_MINT("Emerald Mint", 0xFF10F59EL, 0xFF56FABBL);
+    CRIMSON_NEON("Apple Rose", 0xFFFB334BL, 0xFFFB516AL),
+    APPLE_CRIMSON("Apple Pink", 0xFFFB4159L, 0xFFFB516AL),
+    APPLE_CORAL("Apple Coral", 0xFFFB516AL, 0xFFFF6E84L),
+    CLASSIC_WHITE("Monochrome", 0xFFFDFBFEL, 0xFFE5DFE8L);
 
     companion object {
         fun fromName(name: String): AppAccentTheme =

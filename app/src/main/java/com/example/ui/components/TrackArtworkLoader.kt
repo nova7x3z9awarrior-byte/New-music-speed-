@@ -69,6 +69,16 @@ object TrackArtworkLoader {
         synchronized(ambientPaletteCache) { ambientPaletteCache.put(uriKey, palette) }
     }
 
+    fun clearAllCaches() {
+        synchronized(missingArtworkCache) {
+            missingArtworkCache.evictAll()
+        }
+        synchronized(ambientPaletteCache) {
+            ambientPaletteCache.evictAll()
+        }
+        cachedLoader?.memoryCache?.clear()
+    }
+
     suspend fun extractAmbientPalette(
         context: Context,
         trackUri: String?

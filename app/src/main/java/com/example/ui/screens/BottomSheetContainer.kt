@@ -245,7 +245,10 @@ internal fun BottomSheetContainer(
                         )
                     }
                 }
-                .clickable(enabled = false) {}
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp)
         ) {

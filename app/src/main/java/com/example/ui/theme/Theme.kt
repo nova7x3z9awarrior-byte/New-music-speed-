@@ -26,9 +26,9 @@ fun accentColorsForTheme(theme: AppAccentTheme): AppAccentColors {
         Color(theme.accentHoverArgb)
     }
     val onPrimary = if (primary.luminance() > 0.42f) {
-        Color(0xFF0A0A0C)
+        Color(0xFF040304)
     } else {
-        Color.White
+        Color(0xFFFDFBFE)
     }
     return AppAccentColors(
         primary = primary,

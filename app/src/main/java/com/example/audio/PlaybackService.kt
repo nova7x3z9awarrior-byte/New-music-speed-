@@ -602,21 +602,21 @@ internal class EmbeddedTrackBitmapLoader(context: Context) : BitmapLoader {
 
             // Dark matte surface matching the app's artwork container
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#181C24")
+                color = Color.parseColor("#040304")
                 style = Paint.Style.FILL
             }
             canvas.drawRect(0f, 0f, s, s, bgPaint)
 
             // Subtle inner circular badge so the note feels grounded
             val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#232936")
+                color = Color.parseColor("#31101D")
                 style = Paint.Style.FILL
             }
             canvas.drawCircle(s * 0.5f, s * 0.5f, s * 0.34f, badgePaint)
 
-            // Crisp beamed eighth-note icon in app accent orange
+            // Crisp beamed eighth-note icon in Apple Music rose-red
             val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#F58A2C")
+                color = Color.parseColor("#FB334B")
                 style = Paint.Style.FILL
             }
 

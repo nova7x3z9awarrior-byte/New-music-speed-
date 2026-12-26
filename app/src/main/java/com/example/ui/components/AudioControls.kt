@@ -300,7 +300,7 @@ fun AudioSeekbar(
 
     Box(
         modifier = modifier
-            .height(36.dp)
+            .height(48.dp)
             .testTag("audio_seekbar")
             .pointerInput(Unit) {
                 detectTapGestures { offset ->

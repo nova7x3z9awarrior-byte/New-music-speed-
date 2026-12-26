@@ -2,7 +2,11 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -59,11 +63,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -107,6 +115,7 @@ import com.example.ui.components.SharpChevronRightIcon
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.SharpSearchIcon
 import com.example.ui.components.TrackArtworkBox
+import com.example.ui.components.liquidGlassCapsule
 import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
@@ -166,6 +175,8 @@ fun LibraryScreen(
     onBackupPlaylists: () -> Unit,
     onRestorePlaylists: () -> Unit,
     onExportPlaylist: (PlaylistItem, Boolean) -> Unit,
+    ambientGlowPrimary: Color = Color(0xFF9C2555),
+    ambientGlowSecondary: Color = Color(0xFF56237E),
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAppAccent.current
@@ -228,8 +239,8 @@ fun LibraryScreen(
         }
     }
 
-    val edgeThresholdPx = with(density) { 42.dp.toPx() }
-    val swipeTriggerPx = with(density) { 36.dp.toPx() }
+    val edgeThresholdPx = with(density) { 24.dp.toPx() }
+    val swipeTriggerPx = with(density) { 44.dp.toPx() }
     var overscrollRightPx by remember { mutableFloatStateOf(0f) }
 
     val drawerNestedScrollConnection = remember(pagerState) {
@@ -548,16 +559,36 @@ fun LibraryScreen(
             }
         }
 
-        // Top Linear Loading Bar when scanning
+        // Top Linear Loading Bar + Pulsing Status Label when scanning
         AnimatedVisibility(visible = state.isScanning) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .testTag("library_scan_progress"),
-                color = accent.primary,
-                trackColor = TrackBg
+            val scanPulse = rememberInfiniteTransition(label = "scanPulse")
+            val textAlpha by scanPulse.animateFloat(
+                initialValue = 0.45f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 750),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "scanTextAlpha"
             )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .testTag("library_scan_progress"),
+                    color = accent.primary,
+                    trackColor = TrackBg
+                )
+                Text(
+                    text = "Scanning library…",
+                    fontFamily = InterFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.5.sp,
+                    color = accent.primary.copy(alpha = textAlpha),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
+                )
+            }
         }
 
         // Swipeable Main Content Area
@@ -577,7 +608,7 @@ fun LibraryScreen(
                             if (!change.pressed) break
                             val dx = change.position.x - startX
                             val dy = change.position.y - startY
-                            if (!triggered && fromLeftEdge && dx > swipeTriggerPx && abs(dx) > abs(dy) * 1.15f) {
+                            if (!triggered && fromLeftEdge && dx > swipeTriggerPx && abs(dx) > abs(dy) * 1.6f) {
                                 triggered = true
                                 change.consume()
                                 currentOnOpenDrawer()
@@ -690,7 +721,7 @@ fun LibraryScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(
                                         start = 16.dp,
-                                        end = 16.dp,
+                                        end = 28.dp,
                                         top = 4.dp,
                                         bottom = bottomInsetPadding.calculateBottomPadding() + 16.dp
                                     )
@@ -840,6 +871,11 @@ fun LibraryScreen(
                                                             )
                                                         }
                                                     }
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    SharpChevronRightIcon(
+                                                        color = TextDim,
+                                                        size = 16.dp
+                                                    )
                                                 }
                                                 if (idx < summaries.lastIndex) {
                                                     HorizontalDivider(
@@ -929,7 +965,7 @@ fun LibraryScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(
                                         start = 16.dp,
-                                        end = 16.dp,
+                                        end = 28.dp,
                                         top = 4.dp,
                                         bottom = bottomInsetPadding.calculateBottomPadding() + 16.dp
                                     )
@@ -991,19 +1027,73 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
 
-        // Apple Music Bottom Navigation Tab Bar
-        AppleMusicTabBar(
-            tabs = tabs,
-            selectedIndex = pagerState.currentPage,
-            onTabSelected = { index, tab ->
-                onSelectTab(tab)
-                scope.launch {
-                    pagerState.animateScrollToPage(index)
-                }
-            }
-        )
+            // Luminous ambient color bleed blooming behind BOTH the floating tab pill & Mini Player
+            val bottomGlowHeight = bottomInsetPadding.calculateBottomPadding() + 96.dp
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(bottomGlowHeight)
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val baseFade = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.36f to ambientGlowPrimary.copy(alpha = 0.09f),
+                            0.68f to ambientGlowPrimary.copy(alpha = 0.24f),
+                            1.0f to Color(0xFF040304).copy(alpha = 0.88f)
+                        )
+                        val leftPool = Brush.radialGradient(
+                            colors = listOf(
+                                ambientGlowPrimary.copy(alpha = 0.56f),
+                                ambientGlowPrimary.copy(alpha = 0.18f),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * 0.24f, h * 0.72f),
+                            radius = w * 0.56f
+                        )
+                        val rightPool = Brush.radialGradient(
+                            colors = listOf(
+                                ambientGlowSecondary.copy(alpha = 0.50f),
+                                ambientGlowSecondary.copy(alpha = 0.16f),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * 0.76f, h * 0.68f),
+                            radius = w * 0.56f
+                        )
+                        val centerBloom = Brush.radialGradient(
+                            colors = listOf(
+                                accent.primary.copy(alpha = 0.30f),
+                                Color.Transparent
+                            ),
+                            center = Offset(w * 0.50f, h * 0.86f),
+                            radius = w * 0.48f
+                        )
+                        onDrawBehind {
+                            drawRect(brush = baseFade)
+                            drawRect(brush = leftPool)
+                            drawRect(brush = rightPool)
+                            drawRect(brush = centerBloom)
+                        }
+                    }
+            )
+
+            // Single Full-Width Floating iOS 26 Liquid Glass Bottom Tab Pill
+            AppleMusicTabBar(
+                tabs = tabs,
+                selectedIndex = pagerState.currentPage,
+                primaryGlow = ambientGlowPrimary,
+                secondaryGlow = ambientGlowSecondary,
+                onTabSelected = { index, tab ->
+                    onSelectTab(tab)
+                    scope.launch {
+                        pagerState.animateScrollToPage(index)
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
     }
 
     if (sortDialogOpen) {
@@ -1022,29 +1112,46 @@ fun LibraryScreen(
 private fun AppleMusicTabBar(
     tabs: List<LibraryTab>,
     selectedIndex: Int,
-    onTabSelected: (Int, LibraryTab) -> Unit
+    primaryGlow: Color,
+    secondaryGlow: Color,
+    onTabSelected: (Int, LibraryTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val accent = LocalAppAccent.current
-    Column(
-        modifier = Modifier
+    val activeBubbleBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.10f)
+            )
+        )
+    }
+
+    Box(
+        modifier = modifier
             .fillMaxWidth()
-            .background(TabBarSurface)
+            .navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
     ) {
-        HorizontalDivider(thickness = 0.5.dp, color = DividerColor)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .height(60.dp)
-                .padding(horizontal = 4.dp),
+                .liquidGlassCapsule(
+                    primaryGlow = primaryGlow,
+                    secondaryGlow = secondaryGlow,
+                    baseAlpha = 0.46f
+                )
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEachIndexed { index, tab ->
                 val selected = index == selectedIndex
-                val tint = if (selected) accent.primary else TextMuted
+                val tint = if (selected) accent.primary else TextPrimary
                 val iconVec = when (tab) {
                     LibraryTab.SONGS -> if (selected) AppVectors.LibraryMusicFilled else AppVectors.LibraryMusic
-                    LibraryTab.PLAYLISTS -> AppVectors.PlaylistPlay
+                    LibraryTab.PLAYLISTS -> if (selected) AppVectors.PlaylistPlayFilled else AppVectors.PlaylistPlay
                     LibraryTab.ALBUMS -> if (selected) AppVectors.AlbumFilled else AppVectors.Album
                     LibraryTab.ARTISTS -> if (selected) AppVectors.PersonFilled else AppVectors.Person
                     LibraryTab.OTHER -> if (selected) AppVectors.FolderFilled else AppVectors.Folder
@@ -1052,8 +1159,11 @@ private fun AppleMusicTabBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .then(
+                            if (selected) Modifier.background(activeBubbleBrush) else Modifier
+                        )
                         .testTag("tab_${tab.label.lowercase()}")
                         .semantics {
                             role = Role.Tab
@@ -1062,7 +1172,7 @@ private fun AppleMusicTabBar(
                         .premiumClickable(pressScale = 0.90f) {
                             onTabSelected(index, tab)
                         }
-                        .padding(vertical = 6.dp),
+                        .padding(horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -1070,16 +1180,18 @@ private fun AppleMusicTabBar(
                         imageVector = iconVec,
                         contentDescription = null,
                         tint = tint,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = tab.label,
                         fontFamily = InterFont,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
+                        letterSpacing = (-0.2).sp,
                         color = tint,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1290,16 +1402,14 @@ private fun TrackListColumn(
                 .testTag("library_song_list"),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                end = 6.dp,
+                end = 28.dp,
                 top = 4.dp,
                 bottom = bottomPadding.calculateBottomPadding() + 14.dp
             )
         ) {
             if (headerContent != null) {
                 item(key = "header_actions") {
-                    Box(modifier = Modifier.padding(end = 10.dp)) {
-                        headerContent()
-                    }
+                    headerContent()
                 }
             }
             itemsIndexed(tracks, key = { _, it -> it.id }, contentType = { _, _ -> "track" }) { idx, track ->
@@ -1601,7 +1711,7 @@ private fun GroupedTracksView(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
-                    end = 16.dp,
+                    end = 28.dp,
                     top = 4.dp,
                     bottom = bottomPadding.calculateBottomPadding() + 14.dp
                 )

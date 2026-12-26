@@ -45,6 +45,7 @@ import com.example.data.PlaylistItem
 import com.example.data.RepeatModeState
 import com.example.data.SortOrder
 import com.example.data.TrackDspPreset
+import com.example.ui.components.TrackArtworkLoader
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -140,7 +141,7 @@ data class MusicPlayerUiState(
     val musicFilesOnly: Boolean = false,
     val minTrackDurationSec: Int = 1,
     val sortOrder: SortOrder = SortOrder.DATE_NEWEST,
-    val accentTheme: AppAccentTheme = AppAccentTheme.SOLID_ORANGE,
+    val accentTheme: AppAccentTheme = AppAccentTheme.CRIMSON_NEON,
     val sleepTimerRemainingSec: Int = 0,
     val sleepTimerSelectedMinutes: Int = 0,
     val hasAudioPermission: Boolean = false,
@@ -804,6 +805,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         refreshJob = viewModelScope.launch {
             if (showScanBar) {
                 _uiState.update { it.copy(isScanning = true) }
+            }
+            if (announceCount) {
+                TrackArtworkLoader.clearAllCaches()
             }
             val newDeviceTracks = if (hasPermission) {
                 val minMs = (latestPrefs.minTrackDurationSec.coerceAtLeast(1)) * 1000L

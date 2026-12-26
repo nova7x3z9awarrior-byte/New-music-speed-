@@ -81,40 +81,49 @@ object AppVectors {
         }
     }
 
-    // SF: heart.fill
+    // SF: star.fill (Apple Music iOS Favorite)
     val Favorite: ImageVector by lazy {
-        icon("HeartFill") {
-            path(fill = ink) {
-                moveTo(12f, 20.6f)
-                curveTo(11.65f, 20.6f, 11.3f, 20.46f, 11.04f, 20.22f)
-                curveTo(6.15f, 15.86f, 2.5f, 12.66f, 2.5f, 8.65f)
-                curveTo(2.5f, 5.65f, 4.86f, 3.4f, 7.7f, 3.4f)
-                curveTo(9.45f, 3.4f, 11.02f, 4.28f, 12f, 5.68f)
-                curveTo(12.98f, 4.28f, 14.55f, 3.4f, 16.3f, 3.4f)
-                curveTo(19.14f, 3.4f, 21.5f, 5.65f, 21.5f, 8.65f)
-                curveTo(21.5f, 12.66f, 17.85f, 15.86f, 12.96f, 20.22f)
-                curveTo(12.7f, 20.46f, 12.35f, 20.6f, 12f, 20.6f)
+        icon("StarFill") {
+            path(
+                fill = ink,
+                stroke = ink,
+                strokeLineWidth = 1.2f,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 2.8f)
+                lineTo(14.78f, 8.48f)
+                lineTo(21.05f, 9.38f)
+                lineTo(16.52f, 13.78f)
+                lineTo(17.59f, 20.02f)
+                lineTo(12f, 17.08f)
+                lineTo(6.41f, 20.02f)
+                lineTo(7.48f, 13.78f)
+                lineTo(2.95f, 9.38f)
+                lineTo(9.22f, 8.48f)
                 close()
             }
         }
     }
 
-    // SF: heart
+    // SF: star (Apple Music iOS Favorite outline)
     val FavoriteBorder: ImageVector by lazy {
-        icon("Heart") {
+        icon("StarOutline") {
             path(
                 stroke = ink,
-                strokeLineWidth = 1.9f,
+                strokeLineWidth = 1.8f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             ) {
-                moveTo(12f, 20.1f)
-                curveTo(6.9f, 15.55f, 3f, 12.3f, 3f, 8.65f)
-                curveTo(3f, 5.95f, 5.08f, 3.9f, 7.7f, 3.9f)
-                curveTo(9.4f, 3.9f, 10.95f, 4.8f, 12f, 6.22f)
-                curveTo(13.05f, 4.8f, 14.6f, 3.9f, 16.3f, 3.9f)
-                curveTo(18.92f, 3.9f, 21f, 5.95f, 21f, 8.65f)
-                curveTo(21f, 12.3f, 17.1f, 15.55f, 12f, 20.1f)
+                moveTo(12f, 3.0f)
+                lineTo(14.7f, 8.52f)
+                lineTo(20.8f, 9.4f)
+                lineTo(16.4f, 13.68f)
+                lineTo(17.44f, 19.75f)
+                lineTo(12f, 16.88f)
+                lineTo(6.56f, 19.75f)
+                lineTo(7.6f, 13.68f)
+                lineTo(3.2f, 9.4f)
+                lineTo(9.3f, 8.52f)
                 close()
             }
         }
@@ -370,6 +379,31 @@ object AppVectors {
                 curveTo(12.8f, 15.3f, 14.0f, 14.4f, 15.4f, 14.4f)
                 curveTo(16.6f, 14.4f, 17.5f, 15.1f, 17.5f, 16.2f)
                 curveTo(17.5f, 17.6f, 16.4f, 18.8f, 15.0f, 18.8f)
+                close()
+            }
+        }
+    }
+
+    // SF: music.note.list (filled active tab variant)
+    val PlaylistPlayFilled: ImageVector by lazy {
+        icon("MusicNoteListFilled") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 2.45f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3.5f, 6.5f); lineTo(13.5f, 6.5f)
+                moveTo(3.5f, 11.5f); lineTo(11.6f, 11.5f)
+                moveTo(3.5f, 16.5f); lineTo(9.4f, 16.5f)
+                moveTo(17.0f, 16.8f); lineTo(17.0f, 6.0f); lineTo(20.9f, 4.9f)
+            }
+            path(fill = ink) {
+                moveTo(14.8f, 19.3f)
+                curveTo(13.2f, 19.3f, 12.1f, 18.2f, 12.2f, 16.7f)
+                curveTo(12.3f, 15.1f, 13.7f, 14.1f, 15.4f, 14.1f)
+                curveTo(16.8f, 14.1f, 17.9f, 15.0f, 17.9f, 16.3f)
+                curveTo(17.9f, 17.9f, 16.5f, 19.3f, 14.8f, 19.3f)
                 close()
             }
         }

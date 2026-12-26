@@ -6,6 +6,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,6 +97,7 @@ fun SettingsScreen(
     onBackupPlaylists: () -> Unit,
     onRestorePlaylists: () -> Unit,
     onResetAllEffects: () -> Unit,
+    backLabel: String = "Library",
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -103,6 +107,10 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(BgMain)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {}
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -131,7 +139,7 @@ fun SettingsScreen(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Library",
+                    text = backLabel,
                     fontFamily = InterFont,
                     fontWeight = FontWeight.Medium,
                     fontSize = 16.sp,
@@ -239,7 +247,7 @@ fun SettingsScreen(
                             pair.forEach { theme ->
                                 val selected = theme == state.accentTheme
                                 val themeColor = Color(theme.accentArgb)
-                                val checkTint = if (themeColor.luminance() > 0.42f) Color(0xFF0A0A0C) else Color.White
+                                val checkTint = if (themeColor.luminance() > 0.42f) Color(0xFF040304) else Color(0xFFFDFBFE)
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
@@ -423,7 +431,8 @@ fun SettingsScreen(
                     ) {
                         IosSettingsBadge(
                             icon = AppVectors.Visibility,
-                            badgeColor = Color(0xFF5E5CE6)
+                            badgeColor = Color(0xFF31101D),
+                            iconTint = accent.primary
                         )
                         Text(
                             text = "Hidden Songs",
@@ -444,7 +453,7 @@ fun SettingsScreen(
                             fontSize = 14.sp,
                             color = if (state.hiddenTracks.isNotEmpty()) accent.primary else TextMuted
                         )
-                        SharpChevronRightIcon(color = Color(0xFF636366), size = 14.dp)
+                        SharpChevronRightIcon(color = Color(0xFF665F68), size = 14.dp)
                     }
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
@@ -468,7 +477,8 @@ fun SettingsScreen(
                 SettingsActionRow(
                     label = "Export All Playlists (JSON)",
                     icon = AppVectors.FileDownload,
-                    badgeColor = Color(0xFF0A84FF),
+                    badgeColor = Color(0xFF31101D),
+                    iconTint = accent.primary,
                     tint = TextPrimary,
                     testTagName = "settings_export_playlists",
                     onClick = onBackupPlaylists
@@ -477,7 +487,8 @@ fun SettingsScreen(
                 SettingsActionRow(
                     label = "Import Playlists (JSON / M3U8)",
                     icon = AppVectors.FileUpload,
-                    badgeColor = Color(0xFF30D158),
+                    badgeColor = Color(0xFF31101D),
+                    iconTint = accent.hover,
                     tint = TextPrimary,
                     testTagName = "settings_import_playlists",
                     onClick = onRestorePlaylists
@@ -531,7 +542,8 @@ private fun SettingsSectionCard(
 @Composable
 private fun IosSettingsBadge(
     icon: ImageVector,
-    badgeColor: Color
+    badgeColor: Color,
+    iconTint: Color = Color(0xFFFDFBFE)
 ) {
     Box(
         modifier = Modifier
@@ -543,7 +555,7 @@ private fun IosSettingsBadge(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color.White,
+            tint = iconTint,
             modifier = Modifier.size(16.dp)
         )
     }
@@ -556,6 +568,7 @@ private fun SettingsActionRow(
     tint: Color,
     testTagName: String,
     badgeColor: Color? = null,
+    iconTint: Color = Color(0xFFFDFBFE),
     onClick: () -> Unit
 ) {
     Row(
@@ -570,7 +583,7 @@ private fun SettingsActionRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (badgeColor != null) {
-            IosSettingsBadge(icon = icon, badgeColor = badgeColor)
+            IosSettingsBadge(icon = icon, badgeColor = badgeColor, iconTint = iconTint)
         } else {
             Icon(
                 imageVector = icon,
@@ -588,7 +601,7 @@ private fun SettingsActionRow(
             modifier = Modifier.weight(1f)
         )
         if (badgeColor != null) {
-            SharpChevronRightIcon(color = Color(0xFF636366), size = 14.dp)
+            SharpChevronRightIcon(color = Color(0xFF665F68), size = 14.dp)
         }
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +57,7 @@ import com.example.data.ExportFormat
 import com.example.ui.components.AppVectors
 import com.example.ui.components.TrackArtworkBox
 import com.example.ui.components.premiumClickable
+import com.example.ui.theme.AccentAppleRed
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
@@ -551,7 +553,6 @@ fun DeleteConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val accent = LocalAppAccent.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -599,7 +600,7 @@ fun DeleteConfirmDialog(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
-                        .background(accent.primary)
+                        .background(AccentAppleRed)
                         .premiumClickable(pressScale = 0.95f) {
                             onConfirm()
                             onDismiss()
@@ -612,7 +613,7 @@ fun DeleteConfirmDialog(
                         fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
-                        color = accent.onPrimary
+                        color = Color.White
                     )
                 }
             }

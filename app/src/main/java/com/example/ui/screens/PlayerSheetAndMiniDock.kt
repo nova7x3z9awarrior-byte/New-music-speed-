@@ -3,8 +3,14 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -15,10 +21,12 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -107,6 +116,7 @@ import com.example.ui.components.TransportRewindIcon
 import com.example.ui.components.TransportShuffleIcon
 import com.example.ui.components.TransportShuffleOffIcon
 import com.example.ui.components.UnipolarSleekSlider
+import com.example.ui.components.liquidGlassCapsule
 import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.DividerSubtle
@@ -139,6 +149,8 @@ fun MiniPlayerDock(
     onTogglePlayPause: () -> Unit,
     onSwipeNext: () -> Unit,
     onSwipePrev: () -> Unit,
+    ambientGlowPrimary: Color = Color(0xFF9C2555),
+    ambientGlowSecondary: Color = Color(0xFF56237E),
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAppAccent.current
@@ -174,6 +186,12 @@ fun MiniPlayerDock(
         }
     }
 
+    val density = LocalDensity.current
+    val axisLockXPx = with(density) { 20.dp.toPx() }
+    val axisLockYPx = with(density) { 12.dp.toPx() }
+    val swipeTrackPx = with(density) { 56.dp.toPx() }
+    val openDragPx = with(density) { 56.dp.toPx() }
+
     var dragAxisDecided by remember { mutableStateOf<String?>(null) }
     var totalDx by remember { mutableFloatStateOf(0f) }
     var totalDy by remember { mutableFloatStateOf(0f) }
@@ -181,19 +199,17 @@ fun MiniPlayerDock(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 14.dp)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(
-                    elevation = 14.dp,
-                    shape = RoundedCornerShape(16.dp),
-                    ambientColor = Color.Black.copy(alpha = 0.6f),
-                    spotColor = Color.Black.copy(alpha = 0.6f)
+                .height(60.dp)
+                .liquidGlassCapsule(
+                    primaryGlow = ambientGlowPrimary,
+                    secondaryGlow = ambientGlowSecondary,
+                    baseAlpha = 0.48f
                 )
-                .clip(RoundedCornerShape(16.dp))
-                .background(MiniPlayerSurface)
                 .testTag("mini_player_dock")
                 .semantics {
                     role = Role.Button
@@ -213,27 +229,25 @@ fun MiniPlayerDock(
                             totalDx += dragAmount.x
                             totalDy += dragAmount.y
                             if (dragAxisDecided == null) {
-                                if (abs(totalDy) > 10f && abs(totalDy) >= abs(totalDx)) {
+                                if (abs(totalDy) > axisLockYPx && abs(totalDy) >= abs(totalDx)) {
                                     dragAxisDecided = "vertical"
-                                } else if (abs(totalDx) > 14f && abs(totalDx) > abs(totalDy)) {
+                                } else if (abs(totalDx) > axisLockXPx && abs(totalDx) > abs(totalDy)) {
                                     dragAxisDecided = "horizontal"
                                 }
                             }
                             if (dragAxisDecided == "vertical") {
                                 change.consume()
-                                if (totalDy < 0f) {
-                                    onDragUpDelta(-totalDy)
-                                }
+                                onDragUpDelta((-totalDy).coerceAtLeast(0f))
                             } else if (dragAxisDecided == "horizontal") {
                                 change.consume()
                             }
                         },
                         onDragEnd = {
                             when (dragAxisDecided) {
-                                "vertical" -> onDragUpEnd(-totalDy > 90f)
+                                "vertical" -> onDragUpEnd(-totalDy > openDragPx)
                                 "horizontal" -> {
-                                    if (totalDx < -70f) onSwipeNext()
-                                    else if (totalDx > 70f) onSwipePrev()
+                                    if (totalDx < -swipeTrackPx) onSwipeNext()
+                                    else if (totalDx > swipeTrackPx) onSwipePrev()
                                 }
                             }
                             dragAxisDecided = null
@@ -244,83 +258,89 @@ fun MiniPlayerDock(
                         }
                     )
                 }
+                .padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TrackArtworkBox(
-                        trackUri = state.currentTrack?.uri,
-                        iconTint = accent.primary,
-                        boxSize = 44.dp,
-                        shape = RoundedCornerShape(9.dp),
-                        backgroundColor = SurfaceArtInactive,
-                        iconSize = 19.dp
+                TrackArtworkBox(
+                    trackUri = state.currentTrack?.uri,
+                    iconTint = accent.primary,
+                    boxSize = 40.dp,
+                    shape = RoundedCornerShape(10.dp),
+                    backgroundColor = SurfaceArtInactive,
+                    iconSize = 18.dp
+                )
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        fontFamily = OutfitFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        letterSpacing = (-0.2).sp,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = title,
-                            fontFamily = OutfitFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.5.sp,
-                            letterSpacing = (-0.2).sp,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = metaText,
-                            style = TextStyle(
-                                fontFamily = InterFont,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = if (effectsActive) accent.primary else TextMuted,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SharpIconButton(
-                        onClick = onTogglePlayPause,
-                        contentDescriptionText = if (state.isPlaying) "Pause" else "Play",
-                        testTagName = "mini_play_button",
-                        touchSize = 48.dp
-                    ) {
-                        if (state.isPlaying) {
-                            TransportPauseIcon(color = TextPrimary, size = 22.dp)
-                        } else {
-                            TransportPlayIcon(color = TextPrimary, size = 22.dp)
-                        }
-                    }
-
-                    if (state.queue.size > 1) {
-                        SharpIconButton(
-                            onClick = onSwipeNext,
-                            contentDescriptionText = "Next Track",
-                            testTagName = "mini_next_button",
-                            touchSize = 48.dp
-                        ) {
-                            TransportNextIcon(color = TextPrimary, size = 20.dp)
-                        }
-                    }
+                    Text(
+                        text = metaText,
+                        style = TextStyle(
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.5.sp,
+                            color = if (effectsActive) accent.primary else TextPrimary.copy(alpha = 0.74f),
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
-            MiniProgressStrip(progressFlow = progressFlow)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SharpIconButton(
+                    onClick = { if (state.queue.size > 1) onSwipePrev() else onTapExpand() },
+                    contentDescriptionText = "Previous Track",
+                    testTagName = "mini_prev_button",
+                    touchSize = 48.dp
+                ) {
+                    TransportPrevIcon(
+                        color = if (state.queue.size > 1) TextPrimary else TextPrimary.copy(alpha = 0.40f),
+                        size = 19.dp
+                    )
+                }
+
+                SharpIconButton(
+                    onClick = onTogglePlayPause,
+                    contentDescriptionText = if (state.isPlaying) "Pause" else "Play",
+                    testTagName = "mini_play_button",
+                    touchSize = 48.dp
+                ) {
+                    if (state.isPlaying) {
+                        TransportPauseIcon(color = TextPrimary, size = 21.dp)
+                    } else {
+                        TransportPlayIcon(color = TextPrimary, size = 21.dp)
+                    }
+                }
+
+                SharpIconButton(
+                    onClick = { if (state.queue.size > 1) onSwipeNext() else onTapExpand() },
+                    contentDescriptionText = "Next Track",
+                    testTagName = "mini_next_button",
+                    touchSize = 48.dp
+                ) {
+                    TransportNextIcon(
+                        color = if (state.queue.size > 1) TextPrimary else TextPrimary.copy(alpha = 0.40f),
+                        size = 19.dp
+                    )
+                }
+            }
         }
     }
 }
@@ -413,8 +433,9 @@ fun FullPlayerScreen(
         ambientPalette = TrackArtworkLoader.extractAmbientPalette(context, state.currentTrack?.uri)
     }
 
-    val targetTop = ambientPalette?.topColor ?: Color(0xFF28282C)
-    val targetBottom = ambientPalette?.bottomColor ?: Color(0xFF101012)
+    // Exact Open UI Apple Music sampled idle tones (#31101D plum -> #260C16 wine -> #040304 velvet black)
+    val targetTop = ambientPalette?.topColor ?: Color(0xFF31101D)
+    val targetBottom = ambientPalette?.bottomColor ?: Color(0xFF260C16)
     val bgTop by animateColorAsState(
         targetValue = targetTop,
         animationSpec = tween(durationMillis = 650),
@@ -425,6 +446,40 @@ fun FullPlayerScreen(
         animationSpec = tween(durationMillis = 650),
         label = "playerAmbientBottom"
     )
+
+    // Subtle living aura drift active only while playing (zero idle GPU work when paused)
+    val glowPhase = if (state.isPlaying) {
+        val ambientMotion = rememberInfiniteTransition(label = "playerAmbientGlow")
+        ambientMotion.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "glowDrift"
+        ).value
+    } else {
+        0.5f
+    }
+
+    // Spring-bounced Apple Music star favorite animation
+    val favScale = remember { Animatable(1f) }
+    var favMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(isCurrentFavorite) {
+        if (!favMounted) {
+            favMounted = true
+            return@LaunchedEffect
+        }
+        favScale.snapTo(0.72f)
+        favScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.42f,
+                stiffness = 520f
+            )
+        )
+    }
 
     val effectsActive = remember(
         state.tempoPercent,
@@ -448,6 +503,7 @@ fun FullPlayerScreen(
         label = "heroArtworkScale"
     )
 
+    val dismissDragPx = with(LocalDensity.current) { 56.dp.toPx() }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -457,21 +513,41 @@ fun FullPlayerScreen(
                         colors = listOf(
                             bgTop,
                             bgBottom,
-                            Color(0xFF0A0A0C)
+                            Color(0xFF040304)
                         )
                     )
                 )
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.06f),
+                            Color.White.copy(alpha = 0.05f + glowPhase * 0.035f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.5f, size.height * 0.24f),
-                        radius = size.width * 0.85f
+                        center = Offset(
+                            size.width * (0.36f + glowPhase * 0.28f),
+                            size.height * (0.20f + glowPhase * 0.08f)
+                        ),
+                        radius = size.width * 0.92f
+                    )
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accent.primary.copy(alpha = if (state.isPlaying) 0.10f + (1f - glowPhase) * 0.05f else 0.05f),
+                            Color.Transparent
+                        ),
+                        center = Offset(
+                            size.width * (0.68f - glowPhase * 0.30f),
+                            size.height * 0.42f
+                        ),
+                        radius = size.width * 0.78f
                     )
                 )
             }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {}
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -486,12 +562,10 @@ fun FullPlayerScreen(
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
                             headerDragDy += dragAmount
-                            if (headerDragDy > 0f) {
-                                onHeaderDragDownDelta(headerDragDy)
-                            }
+                            onHeaderDragDownDelta(headerDragDy.coerceAtLeast(0f))
                         },
                         onDragEnd = {
-                            onHeaderDragDownEnd(headerDragDy > 140f)
+                            onHeaderDragDownEnd(headerDragDy > dismissDragPx)
                             headerDragDy = 0f
                         },
                         onDragCancel = {
@@ -629,7 +703,7 @@ fun FullPlayerScreen(
                                 onOpenSleepTimerDialog()
                             }
                         )
-                        HorizontalDivider(thickness = 1.dp, color = BorderSheet)
+                        HorizontalDivider(thickness = 0.5.dp, color = BorderSheet)
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -938,7 +1012,12 @@ fun FullPlayerScreen(
                                 imageVector = if (isCurrentFavorite) AppVectors.Favorite else AppVectors.FavoriteBorder,
                                 contentDescription = null,
                                 tint = if (isCurrentFavorite) accent.primary else Color.White,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer {
+                                        scaleX = favScale.value
+                                        scaleY = favScale.value
+                                    }
                             )
                         }
                         SharpIconButton(
@@ -1011,10 +1090,24 @@ fun FullPlayerScreen(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (state.isPlaying) {
-                        TransportPauseIcon(color = Color.White, size = 44.dp)
-                    } else {
-                        TransportPlayIcon(color = Color.White, size = 44.dp)
+                    AnimatedContent(
+                        targetState = state.isPlaying,
+                        transitionSpec = {
+                            (fadeIn(tween(110)) + scaleIn(
+                                initialScale = 0.72f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.55f,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            )) togetherWith (fadeOut(tween(80)) + scaleOut(targetScale = 0.76f))
+                        },
+                        label = "playPauseMorph"
+                    ) { playing ->
+                        if (playing) {
+                            TransportPauseIcon(color = Color.White, size = 44.dp)
+                        } else {
+                            TransportPlayIcon(color = Color.White, size = 44.dp)
+                        }
                     }
                 }
 
@@ -1109,7 +1202,7 @@ fun FullPlayerScreen(
                                     fontFamily = OutfitFont,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 8.5.sp,
-                                    color = Color(0xFF0A0A0C)
+                                    color = Color(0xFF040304)
                                 )
                             }
                         }
@@ -1146,7 +1239,7 @@ fun FullPlayerScreen(
                         Icon(
                             imageVector = if (showEffectsPanel) AppVectors.Album else AppVectors.TuneEqualizer,
                             contentDescription = null,
-                            tint = if (showEffectsPanel) Color(0xFF0A0A0C) else Color.White,
+                            tint = if (showEffectsPanel) Color(0xFF040304) else Color.White,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
@@ -1154,7 +1247,7 @@ fun FullPlayerScreen(
                             fontFamily = InterFont,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
-                            color = if (showEffectsPanel) Color(0xFF0A0A0C) else Color.White,
+                            color = if (showEffectsPanel) Color(0xFF040304) else Color.White,
                             maxLines = 1
                         )
                     }
@@ -1553,7 +1646,7 @@ private fun StudioEffectsPanel(
                         fontFamily = InterFont,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.sp,
-                        color = if (selected) Color(0xFF0A0A0C) else Color.White,
+                        color = if (selected) Color(0xFF040304) else Color.White,
                         maxLines = 1
                     )
                 }
@@ -1677,7 +1770,7 @@ private fun StudioEffectsPanel(
                                     fontFamily = InterFont,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 11.5.sp,
-                                    color = if (selected) Color(0xFF0A0A0C) else Color.White,
+                                    color = if (selected) Color(0xFF040304) else Color.White,
                                     maxLines = 1
                                 )
                             }
@@ -1745,6 +1838,7 @@ private fun ReverbMixSliderRow(
     testTagName: String,
     onFractionChange: (Float) -> Unit
 ) {
+    val step = 0.05f
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1769,14 +1863,43 @@ private fun ReverbMixSliderRow(
                 )
             )
         }
-        UnipolarSleekSlider(
-            fraction = fraction,
-            onFractionChange = onFractionChange,
-            trackHeightDp = trackThicknessDp.coerceAtMost(6f),
-            contentDescriptionText = "$label Slider",
-            testTagName = testTagName,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SharpIconButton(
+                onClick = { onFractionChange((fraction - step).coerceIn(0f, 1f)) },
+                contentDescriptionText = "Decrease $label",
+                testTagName = "${testTagName}_minus_button",
+                touchSize = 48.dp,
+                visualCircleSize = 28.dp,
+                visualCircleColor = Color.White.copy(alpha = 0.10f),
+                repeatOnHold = true
+            ) {
+                SharpMinusIcon(color = Color.White, size = 12.dp)
+            }
+
+            UnipolarSleekSlider(
+                fraction = fraction,
+                onFractionChange = onFractionChange,
+                trackHeightDp = trackThicknessDp.coerceAtMost(6f),
+                contentDescriptionText = "$label Slider",
+                testTagName = testTagName,
+                modifier = Modifier.weight(1f)
+            )
+
+            SharpIconButton(
+                onClick = { onFractionChange((fraction + step).coerceIn(0f, 1f)) },
+                contentDescriptionText = "Increase $label",
+                testTagName = "${testTagName}_plus_button",
+                touchSize = 48.dp,
+                visualCircleSize = 28.dp,
+                visualCircleColor = Color.White.copy(alpha = 0.10f),
+                repeatOnHold = true
+            ) {
+                SharpPlusIcon(color = Color.White, size = 12.dp)
+            }
+        }
     }
 }
 
