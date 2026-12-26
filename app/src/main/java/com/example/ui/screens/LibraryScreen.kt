@@ -63,15 +63,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -115,7 +111,6 @@ import com.example.ui.components.SharpChevronRightIcon
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.SharpSearchIcon
 import com.example.ui.components.TrackArtworkBox
-import com.example.ui.components.liquidGlassCapsule
 import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
@@ -175,8 +170,6 @@ fun LibraryScreen(
     onBackupPlaylists: () -> Unit,
     onRestorePlaylists: () -> Unit,
     onExportPlaylist: (PlaylistItem, Boolean) -> Unit,
-    ambientGlowPrimary: Color = Color(0xFF9C2555),
-    ambientGlowSecondary: Color = Color(0xFF56237E),
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAppAccent.current
@@ -1027,73 +1020,19 @@ fun LibraryScreen(
                     }
                 }
             }
-
-            // Luminous ambient color bleed blooming behind BOTH the floating tab pill & Mini Player
-            val bottomGlowHeight = bottomInsetPadding.calculateBottomPadding() + 96.dp
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(bottomGlowHeight)
-                    .drawWithCache {
-                        val w = size.width
-                        val h = size.height
-                        val baseFade = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.36f to ambientGlowPrimary.copy(alpha = 0.09f),
-                            0.68f to ambientGlowPrimary.copy(alpha = 0.24f),
-                            1.0f to Color(0xFF040304).copy(alpha = 0.88f)
-                        )
-                        val leftPool = Brush.radialGradient(
-                            colors = listOf(
-                                ambientGlowPrimary.copy(alpha = 0.56f),
-                                ambientGlowPrimary.copy(alpha = 0.18f),
-                                Color.Transparent
-                            ),
-                            center = Offset(w * 0.24f, h * 0.72f),
-                            radius = w * 0.56f
-                        )
-                        val rightPool = Brush.radialGradient(
-                            colors = listOf(
-                                ambientGlowSecondary.copy(alpha = 0.50f),
-                                ambientGlowSecondary.copy(alpha = 0.16f),
-                                Color.Transparent
-                            ),
-                            center = Offset(w * 0.76f, h * 0.68f),
-                            radius = w * 0.56f
-                        )
-                        val centerBloom = Brush.radialGradient(
-                            colors = listOf(
-                                accent.primary.copy(alpha = 0.30f),
-                                Color.Transparent
-                            ),
-                            center = Offset(w * 0.50f, h * 0.86f),
-                            radius = w * 0.48f
-                        )
-                        onDrawBehind {
-                            drawRect(brush = baseFade)
-                            drawRect(brush = leftPool)
-                            drawRect(brush = rightPool)
-                            drawRect(brush = centerBloom)
-                        }
-                    }
-            )
-
-            // Single Full-Width Floating iOS 26 Liquid Glass Bottom Tab Pill
-            AppleMusicTabBar(
-                tabs = tabs,
-                selectedIndex = pagerState.currentPage,
-                primaryGlow = ambientGlowPrimary,
-                secondaryGlow = ambientGlowSecondary,
-                onTabSelected = { index, tab ->
-                    onSelectTab(tab)
-                    scope.launch {
-                        pagerState.animateScrollToPage(index)
-                    }
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
         }
+
+        // Apple Music Bottom Navigation Tab Bar
+        AppleMusicTabBar(
+            tabs = tabs,
+            selectedIndex = pagerState.currentPage,
+            onTabSelected = { index, tab ->
+                onSelectTab(tab)
+                scope.launch {
+                    pagerState.animateScrollToPage(index)
+                }
+            }
+        )
     }
 
     if (sortDialogOpen) {
@@ -1112,43 +1051,26 @@ fun LibraryScreen(
 private fun AppleMusicTabBar(
     tabs: List<LibraryTab>,
     selectedIndex: Int,
-    primaryGlow: Color,
-    secondaryGlow: Color,
-    onTabSelected: (Int, LibraryTab) -> Unit,
-    modifier: Modifier = Modifier
+    onTabSelected: (Int, LibraryTab) -> Unit
 ) {
     val accent = LocalAppAccent.current
-    val activeBubbleBrush = remember {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.28f),
-                Color.White.copy(alpha = 0.14f),
-                Color.White.copy(alpha = 0.10f)
-            )
-        )
-    }
-
-    Box(
-        modifier = modifier
+    Column(
+        modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+            .background(TabBarSurface)
     ) {
+        HorizontalDivider(thickness = 0.5.dp, color = DividerColor)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .height(60.dp)
-                .liquidGlassCapsule(
-                    primaryGlow = primaryGlow,
-                    secondaryGlow = secondaryGlow,
-                    baseAlpha = 0.46f
-                )
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEachIndexed { index, tab ->
                 val selected = index == selectedIndex
-                val tint = if (selected) accent.primary else TextPrimary
+                val tint = if (selected) accent.primary else TextMuted
                 val iconVec = when (tab) {
                     LibraryTab.SONGS -> if (selected) AppVectors.LibraryMusicFilled else AppVectors.LibraryMusic
                     LibraryTab.PLAYLISTS -> if (selected) AppVectors.PlaylistPlayFilled else AppVectors.PlaylistPlay
@@ -1159,11 +1081,8 @@ private fun AppleMusicTabBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .then(
-                            if (selected) Modifier.background(activeBubbleBrush) else Modifier
-                        )
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .testTag("tab_${tab.label.lowercase()}")
                         .semantics {
                             role = Role.Tab
@@ -1172,7 +1091,7 @@ private fun AppleMusicTabBar(
                         .premiumClickable(pressScale = 0.90f) {
                             onTabSelected(index, tab)
                         }
-                        .padding(horizontal = 2.dp),
+                        .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -1180,18 +1099,16 @@ private fun AppleMusicTabBar(
                         imageVector = iconVec,
                         contentDescription = null,
                         tint = tint,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = tab.label,
                         fontFamily = InterFont,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 10.sp,
-                        letterSpacing = (-0.2).sp,
+                        fontSize = 10.5.sp,
                         color = tint,
                         maxLines = 1,
-                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

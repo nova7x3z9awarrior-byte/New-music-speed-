@@ -116,7 +116,6 @@ import com.example.ui.components.TransportRewindIcon
 import com.example.ui.components.TransportShuffleIcon
 import com.example.ui.components.TransportShuffleOffIcon
 import com.example.ui.components.UnipolarSleekSlider
-import com.example.ui.components.liquidGlassCapsule
 import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.DividerSubtle
@@ -149,8 +148,6 @@ fun MiniPlayerDock(
     onTogglePlayPause: () -> Unit,
     onSwipeNext: () -> Unit,
     onSwipePrev: () -> Unit,
-    ambientGlowPrimary: Color = Color(0xFF9C2555),
-    ambientGlowSecondary: Color = Color(0xFF56237E),
     modifier: Modifier = Modifier
 ) {
     val accent = LocalAppAccent.current
@@ -199,17 +196,19 @@ fun MiniPlayerDock(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 10.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .liquidGlassCapsule(
-                    primaryGlow = ambientGlowPrimary,
-                    secondaryGlow = ambientGlowSecondary,
-                    baseAlpha = 0.48f
+                .shadow(
+                    elevation = 14.dp,
+                    shape = RoundedCornerShape(16.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.6f),
+                    spotColor = Color.Black.copy(alpha = 0.6f)
                 )
+                .clip(RoundedCornerShape(16.dp))
+                .background(MiniPlayerSurface)
                 .testTag("mini_player_dock")
                 .semantics {
                     role = Role.Button
@@ -258,89 +257,83 @@ fun MiniPlayerDock(
                         }
                     )
                 }
-                .padding(start = 10.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                TrackArtworkBox(
-                    trackUri = state.currentTrack?.uri,
-                    iconTint = accent.primary,
-                    boxSize = 40.dp,
-                    shape = RoundedCornerShape(10.dp),
-                    backgroundColor = SurfaceArtInactive,
-                    iconSize = 18.dp
-                )
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        fontFamily = OutfitFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        letterSpacing = (-0.2).sp,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = metaText,
-                        style = TextStyle(
-                            fontFamily = InterFont,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.5.sp,
-                            color = if (effectsActive) accent.primary else TextPrimary.copy(alpha = 0.74f),
-                            fontFeatureSettings = "tnum"
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SharpIconButton(
-                    onClick = { if (state.queue.size > 1) onSwipePrev() else onTapExpand() },
-                    contentDescriptionText = "Previous Track",
-                    testTagName = "mini_prev_button",
-                    touchSize = 48.dp
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TransportPrevIcon(
-                        color = if (state.queue.size > 1) TextPrimary else TextPrimary.copy(alpha = 0.40f),
-                        size = 19.dp
+                    TrackArtworkBox(
+                        trackUri = state.currentTrack?.uri,
+                        iconTint = accent.primary,
+                        boxSize = 44.dp,
+                        shape = RoundedCornerShape(9.dp),
+                        backgroundColor = SurfaceArtInactive,
+                        iconSize = 19.dp
                     )
-                }
 
-                SharpIconButton(
-                    onClick = onTogglePlayPause,
-                    contentDescriptionText = if (state.isPlaying) "Pause" else "Play",
-                    testTagName = "mini_play_button",
-                    touchSize = 48.dp
-                ) {
-                    if (state.isPlaying) {
-                        TransportPauseIcon(color = TextPrimary, size = 21.dp)
-                    } else {
-                        TransportPlayIcon(color = TextPrimary, size = 21.dp)
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            fontFamily = OutfitFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp,
+                            letterSpacing = (-0.2).sp,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = metaText,
+                            style = TextStyle(
+                                fontFamily = InterFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                color = if (effectsActive) accent.primary else TextMuted,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
-                SharpIconButton(
-                    onClick = { if (state.queue.size > 1) onSwipeNext() else onTapExpand() },
-                    contentDescriptionText = "Next Track",
-                    testTagName = "mini_next_button",
-                    touchSize = 48.dp
-                ) {
-                    TransportNextIcon(
-                        color = if (state.queue.size > 1) TextPrimary else TextPrimary.copy(alpha = 0.40f),
-                        size = 19.dp
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SharpIconButton(
+                        onClick = onTogglePlayPause,
+                        contentDescriptionText = if (state.isPlaying) "Pause" else "Play",
+                        testTagName = "mini_play_button",
+                        touchSize = 48.dp
+                    ) {
+                        if (state.isPlaying) {
+                            TransportPauseIcon(color = TextPrimary, size = 22.dp)
+                        } else {
+                            TransportPlayIcon(color = TextPrimary, size = 22.dp)
+                        }
+                    }
+
+                    if (state.queue.size > 1) {
+                        SharpIconButton(
+                            onClick = onSwipeNext,
+                            contentDescriptionText = "Next Track",
+                            testTagName = "mini_next_button",
+                            touchSize = 48.dp
+                        ) {
+                            TransportNextIcon(color = TextPrimary, size = 20.dp)
+                        }
+                    }
                 }
             }
+
+            MiniProgressStrip(progressFlow = progressFlow)
         }
     }
 }
@@ -355,7 +348,10 @@ private fun MiniProgressStrip(progressFlow: StateFlow<PlaybackProgress>) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 1.dp)
             .height(2.dp)
+            .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.08f))
     ) {
         if (frac > 0.002f) {
@@ -363,6 +359,7 @@ private fun MiniProgressStrip(progressFlow: StateFlow<PlaybackProgress>) {
                 modifier = Modifier
                     .fillMaxWidth(frac)
                     .height(2.dp)
+                    .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.72f))
             )
         }

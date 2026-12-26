@@ -17,7 +17,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -31,10 +30,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -51,9 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -72,8 +66,6 @@ import com.example.data.LibraryTab
 import com.example.data.PlaylistBackupManager
 import com.example.data.PlaylistItem
 import com.example.ui.MusicPlayerViewModel
-import com.example.ui.components.ArtworkAmbientPalette
-import com.example.ui.components.TrackArtworkLoader
 import com.example.ui.screens.CreateOrPickPlaylistDialog
 import com.example.ui.screens.DeleteConfirmDialog
 import com.example.ui.screens.EqualizerBottomSheet
@@ -470,41 +462,14 @@ fun MusicSpeedAppRoot(
             ) {
                 val density = LocalDensity.current
                 val containerHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
-                val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val floatingChromeHeightDp = 148.dp + navBarBottomDp
+                val miniDockHeightDp = 72.dp
 
-                // Ambient glow extracted strictly from the current track's own embedded artwork,
-                // falling back to luminous Apple Music rose-plum/violet when idle or no art exists.
-                var bottomAmbientPalette by remember { mutableStateOf<ArtworkAmbientPalette?>(null) }
-                LaunchedEffect(state.currentTrack?.uri) {
-                    bottomAmbientPalette = TrackArtworkLoader.extractAmbientPalette(
-                        context = context,
-                        trackUri = state.currentTrack?.uri
-                    )
-                }
-                val targetGlowPrimary = bottomAmbientPalette?.topColor?.let {
-                    lerp(it, Color(0xFFFB4159), 0.28f)
-                } ?: Color(0xFF9C2555)
-                val targetGlowSecondary = bottomAmbientPalette?.bottomColor?.let {
-                    lerp(it, Color(0xFF6B2A9E), 0.34f)
-                } ?: Color(0xFF56237E)
-                val ambientGlowPrimary by animateColorAsState(
-                    targetValue = targetGlowPrimary,
-                    animationSpec = tween(durationMillis = 650),
-                    label = "footerAmbientPrimary"
-                )
-                val ambientGlowSecondary by animateColorAsState(
-                    targetValue = targetGlowSecondary,
-                    animationSpec = tween(durationMillis = 650),
-                    label = "footerAmbientSecondary"
-                )
-
-                // Layer 1: Library Screen (handles horizontal tab pager + floating glass footer + drawer swipe)
+                // Layer 1: Library Screen (handles horizontal tab pager + bottom tab bar + drawer swipe)
                 Box(modifier = Modifier.fillMaxSize()) {
                     LibraryScreen(
                         state = state,
                         displayState = displayState,
-                        bottomInsetPadding = PaddingValues(bottom = floatingChromeHeightDp),
+                        bottomInsetPadding = PaddingValues(bottom = miniDockHeightDp + 12.dp),
                         onOpenDrawer = { drawerOpen = true },
                         onToggleSearch = { viewModel.toggleSearchVisible() },
                         onSearchQueryChange = { viewModel.updateSearchQuery(it) },
@@ -551,9 +516,7 @@ fun MusicSpeedAppRoot(
                         onDeletePlaylistClick = { deletePlaylistConfirmId = it.id },
                         onBackupPlaylists = launchBackupAllPlaylists,
                         onRestorePlaylists = launchRestorePlaylists,
-                        onExportPlaylist = launchExportSinglePlaylist,
-                        ambientGlowPrimary = ambientGlowPrimary,
-                        ambientGlowSecondary = ambientGlowSecondary
+                        onExportPlaylist = launchExportSinglePlaylist
                     )
 
                     if (showMiniDock) {
@@ -587,12 +550,10 @@ fun MusicSpeedAppRoot(
                             onTogglePlayPause = { viewModel.togglePlayPause() },
                             onSwipeNext = { viewModel.skipToNext() },
                             onSwipePrev = { viewModel.skipToPrevious() },
-                            ambientGlowPrimary = ambientGlowPrimary,
-                            ambientGlowSecondary = ambientGlowSecondary,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(bottom = 80.dp)
+                                .padding(bottom = 68.dp)
                                 .graphicsLayer {
                                     val t = (playerExpansion.value * 2.5f).coerceIn(0f, 1f)
                                     alpha = 1f - t
@@ -1109,7 +1070,7 @@ fun MusicSpeedAppRoot(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = if (settingsScreenOpen) 24.dp else 156.dp)
+                            .padding(bottom = if (settingsScreenOpen) 24.dp else 140.dp)
                     }
                 ) {
                     if (bannerMsg != null) {

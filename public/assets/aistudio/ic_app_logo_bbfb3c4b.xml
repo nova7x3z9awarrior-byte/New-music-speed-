@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <!-- Rear white rounded triangle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M239.0,98.8
+            C247.8,86.7 264.2,86.7 273.0,98.8
+            L341.9,198.0
+            C354.1,215.5 341.5,233.0 322.0,233.0
+            L190.0,233.0
+            C170.5,233.0 157.9,215.5 170.1,198.0
+            Z" />
+
+    <!-- Middle red rounded triangle -->
+    <path
+        android:fillColor="#F51F3A"
+        android:pathData="M239.0,139.2
+            C247.8,127.1 264.2,127.1 273.0,139.2
+            L354.8,257.0
+            C367.2,274.9 354.1,293.0 334.1,293.0
+            L177.9,293.0
+            C157.9,293.0 144.8,274.9 157.2,257.0
+            Z" />
+
+    <!-- Front red rounded triangle -->
+    <path
+        android:fillColor="#F51F3A"
+        android:pathData="M239.0,200.0
+            C247.8,187.9 264.2,187.9 273.0,200.0
+            L370.0,368.0
+            C382.8,386.5 369.2,427.0 346.5,427.0
+            L165.5,427.0
+            C142.8,427.0 129.2,386.5 142.0,368.0
+            Z" />
+</vector>

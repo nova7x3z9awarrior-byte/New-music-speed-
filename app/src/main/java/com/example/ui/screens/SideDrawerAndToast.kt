@@ -67,7 +67,6 @@ import com.example.ui.theme.ErrorToastText
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.OutfitFont
-import com.example.ui.theme.SplashBg
 import com.example.ui.theme.SurfaceArtInactive
 import com.example.ui.theme.SurfaceDrawer
 import com.example.ui.theme.SurfaceIcon
@@ -162,14 +161,16 @@ fun SideDrawerContent(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(11.dp))
-                    .background(SplashBg),
+                    .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    painter = painterResource(R.drawable.ic_app_logo),
                     contentDescription = "$appName Logo",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(2.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
