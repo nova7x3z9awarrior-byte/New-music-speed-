@@ -421,7 +421,7 @@ fun FullPlayerScreen(
     val context = LocalContext.current
     var topMenuExpanded by remember { mutableStateOf(false) }
     var showEffectsPanel by remember { mutableStateOf(false) }
-    var reverbDrawerExpanded by remember { mutableStateOf(true) }
+    var reverbDrawerExpanded by remember { mutableStateOf(false) }
     var headerDragDy by remember { mutableFloatStateOf(0f) }
 
     // Living ambient backdrop tint extracted strictly from the current track's embedded cover art
