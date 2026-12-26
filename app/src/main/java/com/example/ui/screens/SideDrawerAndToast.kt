@@ -51,7 +51,6 @@ import com.example.data.LibraryTab
 import com.example.ui.MusicPlayerUiState
 import com.example.ui.components.AppVectors
 import com.example.ui.components.premiumClickable
-import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderDrawer
 import com.example.ui.theme.ErrorToastBg
 import com.example.ui.theme.ErrorToastText
@@ -159,7 +158,7 @@ fun SideDrawerContent(
             }
         }
 
-        HorizontalDivider(thickness = 1.dp, color = BorderDrawer)
+        HorizontalDivider(thickness = 0.5.dp, color = BorderDrawer)
         Spacer(modifier = Modifier.height(10.dp))
 
         val inMainLibraryTab = state.activeTab == LibraryTab.SONGS ||
@@ -245,7 +244,7 @@ fun SideDrawerContent(
         )
 
         Spacer(modifier = Modifier.height(8.dp))
-        HorizontalDivider(thickness = 1.dp, color = BorderDrawer)
+        HorizontalDivider(thickness = 0.5.dp, color = BorderDrawer)
         Spacer(modifier = Modifier.height(8.dp))
 
         DrawerItem(
@@ -269,17 +268,17 @@ private fun DrawerItem(
     onClick: () -> Unit
 ) {
     val accent = LocalAppAccent.current
-    val contentColor = if (selected) BgMain else TextSecondary
+    val contentColor = if (selected) accent.primary else TextSecondary
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
             .minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .background(if (selected) accent.primary else Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) accent.tint else Color.Transparent)
             .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
-            .premiumClickable(pressScale = 0.965f, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .premiumClickable(pressScale = 0.97f, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -287,14 +286,14 @@ private fun DrawerItem(
             imageVector = icon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(19.dp)
         )
         Text(
             text = label,
             fontFamily = InterFont,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            fontSize = 14.sp,
-            color = contentColor
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontSize = 15.sp,
+            color = if (selected) accent.primary else TextPrimary
         )
     }
 }
@@ -313,7 +312,7 @@ fun FloatingToastBanner(
             .padding(horizontal = 16.dp)
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
-            .background(bgColor)
+            .background(bgColor.copy(alpha = 0.94f))
             .testTag(if (isError) "error_banner" else "toast_banner")
             .clickable(onClick = onDismiss)
             .padding(horizontal = 18.dp, vertical = 11.dp),

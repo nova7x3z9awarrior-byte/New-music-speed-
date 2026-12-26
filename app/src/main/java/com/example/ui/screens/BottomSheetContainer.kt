@@ -218,7 +218,7 @@ internal fun BottomSheetContainer(
                 .graphicsLayer {
                     translationY = displayedOffsetY
                 }
-                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(SurfaceSheet)
                 .nestedScroll(sheetNestedScroll)
                 .pointerInput(allowSwipeDismiss) {
@@ -247,12 +247,12 @@ internal fun BottomSheetContainer(
                 }
                 .clickable(enabled = false) {}
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .width(40.dp)
-                    .height(4.dp)
+                    .width(38.dp)
+                    .height(5.dp)
                     .clip(CircleShape)
                     .background(DragHandleColor)
                     .align(Alignment.CenterHorizontally)

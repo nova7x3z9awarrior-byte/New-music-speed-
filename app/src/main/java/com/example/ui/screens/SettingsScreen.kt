@@ -6,7 +6,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,8 +33,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,10 +50,10 @@ import com.example.audio.DspQualityMode
 import com.example.data.AppAccentTheme
 import com.example.ui.MusicPlayerUiState
 import com.example.ui.components.AppVectors
+import com.example.ui.components.SharpChevronRightIcon
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.premiumClickable
 import com.example.ui.theme.BgMain
-import com.example.ui.theme.DividerColor
 import com.example.ui.theme.DividerSubtle
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
@@ -57,12 +61,15 @@ import com.example.ui.theme.OutfitFont
 import com.example.ui.theme.SurfaceHover
 import com.example.ui.theme.SurfaceIcon
 import com.example.ui.theme.SurfaceSheet
+import com.example.ui.theme.SwitchTrackOff
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.TextSubtle
-import com.example.ui.theme.TrackBg
 
+/**
+ * Apple/iOS-style grouped OLED Settings screen with floating section labels,
+ * borderless #1C1C1E rounded cards, subtle hairline dividers, and iOS pill toggles.
+ */
 @Composable
 fun SettingsScreen(
     state: MusicPlayerUiState,
@@ -99,46 +106,55 @@ fun SettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top Header
-        Row(
+        // Authentic iOS Settings Navigation Bar (< Back + Large Display Title)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(BgMain)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = 10.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
         ) {
-            SharpIconButton(
-                onClick = onBack,
-                contentDescriptionText = "Back from Settings",
-                testTagName = "settings_back_button",
-                touchSize = 48.dp,
-                visualCircleSize = 40.dp
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .testTag("settings_back_button")
+                    .semantics { contentDescription = "Back from Settings" }
+                    .premiumClickable(pressScale = 0.92f, onClick = onBack)
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Icon(
                     imageVector = AppVectors.ArrowBack,
                     contentDescription = null,
-                    tint = TextPrimary,
-                    modifier = Modifier.size(18.dp)
+                    tint = accent.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Library",
+                    fontFamily = InterFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp,
+                    color = accent.primary
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Settings",
                 fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
-                letterSpacing = (-0.44).sp,
-                color = TextPrimary
+                fontSize = 31.sp,
+                letterSpacing = (-0.8).sp,
+                color = TextPrimary,
+                modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 2.dp)
             )
         }
-        HorizontalDivider(thickness = 1.dp, color = DividerColor)
 
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             // Section 1: Playback & Background
             SettingsSectionCard(title = "Playback & Background") {
@@ -153,7 +169,7 @@ fun SettingsScreen(
                     onCheckedChange = onBackgroundPlaybackChange,
                     testTagName = "setting_background_playback"
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsToggleRow(
                     title = "Pause on Headset Unplug",
                     subtitle = "Automatically pause when headphones or Bluetooth disconnect",
@@ -161,7 +177,7 @@ fun SettingsScreen(
                     onCheckedChange = onPauseOnHeadsetUnplugChange,
                     testTagName = "setting_headset_unplug"
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsToggleRow(
                     title = "Keep Playing Over Other Apps",
                     subtitle = "Never pause or stop when other apps play sound or video",
@@ -169,7 +185,7 @@ fun SettingsScreen(
                     onCheckedChange = onIgnoreAudioFocusChange,
                     testTagName = "setting_ignore_audio_focus"
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsToggleRow(
                     title = "Remember Effects Per Track",
                     subtitle = "Save Tempo, Pitch, Reverb & EQ individually per song",
@@ -177,7 +193,7 @@ fun SettingsScreen(
                     onCheckedChange = onRememberPerTrackChange,
                     testTagName = "setting_per_track_effects"
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsMultiRowChips(
                     title = when {
                         state.sleepTimerSelectedMinutes == DspEngineController.SLEEP_TIMER_END_OF_TRACK ->
@@ -206,12 +222,12 @@ fun SettingsScreen(
             }
 
             // Section 2: Appearance & Themes
-            SettingsSectionCard(title = "Appearance & Themes") {
+            SettingsSectionCard(title = "Appearance") {
                 Text(
-                    text = "Player Accent Theme",
+                    text = "Accent Color",
                     fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.5.sp,
+                    fontSize = 14.sp,
                     color = TextPrimary
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -223,21 +239,22 @@ fun SettingsScreen(
                             pair.forEach { theme ->
                                 val selected = theme == state.accentTheme
                                 val themeColor = Color(theme.accentArgb)
+                                val checkTint = if (themeColor.luminance() > 0.42f) Color(0xFF0A0A0C) else Color.White
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
                                         .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .background(if (selected) SurfaceHover else SurfaceIcon)
-                                        .premiumClickable(pressScale = 0.95f) { onAccentThemeSelected(theme) }
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) SurfaceHover else Color.White.copy(alpha = 0.05f))
+                                        .premiumClickable(pressScale = 0.96f) { onAccentThemeSelected(theme) }
                                         .testTag("theme_${theme.name.lowercase()}")
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(18.dp)
+                                            .size(20.dp)
                                             .clip(CircleShape)
                                             .background(themeColor),
                                         contentAlignment = Alignment.Center
@@ -246,17 +263,17 @@ fun SettingsScreen(
                                             Icon(
                                                 imageVector = AppVectors.Check,
                                                 contentDescription = null,
-                                                tint = BgMain,
-                                                modifier = Modifier.size(12.dp)
+                                                tint = checkTint,
+                                                modifier = Modifier.size(13.dp)
                                             )
                                         }
                                     }
                                     Text(
                                         text = theme.label,
                                         fontFamily = InterFont,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 12.5.sp,
-                                        color = if (selected) accent.primary else TextSecondary,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        color = if (selected) TextPrimary else TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -268,7 +285,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsChipRow(
                     title = "Slider Bar Thickness",
                     options = listOf(3f to "Thin", 6f to "Medium", 8f to "Thick"),
@@ -283,105 +300,97 @@ fun SettingsScreen(
                     text = "Pitch & Tempo Engine Mode",
                     fontFamily = InterFont,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.5.sp,
+                    fontSize = 14.sp,
                     color = TextPrimary
                 )
                 DspQualityMode.entries.forEach { mode ->
                     val selected = mode == state.dspQualityMode
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) SurfaceHover else SurfaceIcon)
-                            .premiumClickable(pressScale = 0.975f) { onQualityModeSelected(mode) }
-                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) accent.tint else Color.White.copy(alpha = 0.05f))
+                            .premiumClickable(pressScale = 0.98f) { onQualityModeSelected(mode) }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = mode.label,
-                            fontFamily = OutfitFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            color = if (selected) accent.primary else TextPrimary
-                        )
-                        Text(
-                            text = mode.subtitle,
-                            fontFamily = InterFont,
-                            fontSize = 11.5.sp,
-                            color = TextMuted
-                        )
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(
+                                text = mode.label,
+                                fontFamily = OutfitFont,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                color = if (selected) accent.primary else TextPrimary
+                            )
+                            Text(
+                                text = mode.subtitle,
+                                fontFamily = InterFont,
+                                fontSize = 12.sp,
+                                color = TextMuted
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = AppVectors.Check,
+                                contentDescription = "Selected",
+                                tint = accent.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsToggleRow(
                     title = "Preserve Vocal Formants",
-                    subtitle = "Prevents chipmunk or Darth Vader timbre during pitch shifts",
+                    subtitle = "Keeps voices natural during pitch shifts",
                     checked = state.preserveFormants,
                     onCheckedChange = onPreserveFormantsChange,
                     testTagName = "setting_preserve_formants"
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsToggleRow(
                     title = "Link Tempo & Pitch",
-                    subtitle = "Lock speed and musical pitch together like vinyl/turntable mode",
+                    subtitle = "Lock speed and pitch together like turntable mode",
                     checked = state.linkTempoAndPitch,
                     onCheckedChange = onLinkTempoPitchChange,
                     testTagName = "setting_link_tempo_pitch"
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsChipRow(
                     title = "Pitch +/- Button Step",
                     options = listOf(0.10f to "0.10 st", 0.50f to "0.50 st", 1.00f to "1.00 st"),
                     selectedValue = state.pitchStepSemitones,
                     onSelect = onPitchStepSelected
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsChipRow(
                     title = "Rewind / Forward Step",
                     options = listOf(5 to "5s", 10 to "10s", 15 to "15s", 30 to "30s"),
                     selectedValue = state.seekStepSeconds,
                     onSelect = onSeekStepSelected
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(SurfaceIcon)
-                        .premiumClickable(pressScale = 0.97f, onClick = onResetAllEffects)
-                        .testTag("settings_reset_effects")
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = AppVectors.RestartAlt,
-                        contentDescription = null,
-                        tint = accent.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Reset Tempo, Pitch, Reverb & EQ",
-                        fontFamily = InterFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
-                        color = accent.primary
-                    )
-                }
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
+                SettingsActionRow(
+                    label = "Reset Tempo, Pitch, Reverb & EQ",
+                    icon = AppVectors.RestartAlt,
+                    tint = accent.primary,
+                    testTagName = "settings_reset_effects",
+                    onClick = onResetAllEffects
+                )
             }
 
             // Section 4: Library & Scanning
             SettingsSectionCard(title = "Library & Scanning") {
                 SettingsToggleRow(
                     title = "Auto-Detect New Songs",
-                    subtitle = "Automatically add newly downloaded audio files to Library",
+                    subtitle = "Automatically add newly downloaded audio files",
                     checked = state.autoDetectNewSongs,
                     onCheckedChange = onAutoDetectNewSongsChange,
                     testTagName = "setting_auto_detect_songs"
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsToggleRow(
                     title = "Music Files Only",
                     subtitle = "Hide voice notes, WhatsApp clips & system sounds",
@@ -389,144 +398,90 @@ fun SettingsScreen(
                     onCheckedChange = onMusicFilesOnlyChange,
                     testTagName = "setting_music_files_only"
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 SettingsChipRow(
                     title = "Minimum Track Duration",
                     options = listOf(1 to "All (1s+)", 15 to "15s+", 30 to "30s+", 60 to "60s+"),
                     selectedValue = state.minTrackDurationSec,
                     onSelect = onMinTrackDurationSelected
                 )
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(SurfaceIcon)
-                        .premiumClickable(pressScale = 0.97f, onClick = onOpenHiddenTracks)
+                        .clip(RoundedCornerShape(10.dp))
+                        .premiumClickable(pressScale = 0.985f, onClick = onOpenHiddenTracks)
                         .testTag("settings_hidden_tracks")
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = AppVectors.Visibility,
-                            contentDescription = null,
-                            tint = if (state.hiddenTracks.isNotEmpty()) accent.primary else TextSecondary,
-                            modifier = Modifier.size(18.dp)
+                        IosSettingsBadge(
+                            icon = AppVectors.Visibility,
+                            badgeColor = Color(0xFF5E5CE6)
                         )
                         Text(
                             text = "Hidden Songs",
                             fontFamily = InterFont,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
                             color = TextPrimary
                         )
                     }
-                    Text(
-                        text = if (state.hiddenTracks.isEmpty()) "None" else "${state.hiddenTracks.size} hidden",
-                        fontFamily = InterFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = if (state.hiddenTracks.isNotEmpty()) accent.primary else TextMuted
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (state.hiddenTracks.isEmpty()) "None" else "${state.hiddenTracks.size}",
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            color = if (state.hiddenTracks.isNotEmpty()) accent.primary else TextMuted
+                        )
+                        SharpChevronRightIcon(color = Color(0xFF636366), size = 14.dp)
+                    }
                 }
-                HorizontalDivider(thickness = 1.dp, color = DividerSubtle)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(SurfaceIcon)
-                        .premiumClickable(pressScale = 0.97f, onClick = onRescanLibrary)
-                        .testTag("settings_rescan_library")
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = AppVectors.Refresh,
-                        contentDescription = null,
-                        tint = accent.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (state.isScanning) "Scanning Device Audio..." else "Rescan Device Library Now",
-                        fontFamily = InterFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
-                        color = accent.primary
-                    )
-                }
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
+                SettingsActionRow(
+                    label = if (state.isScanning) "Scanning Device Audio..." else "Rescan Device Library Now",
+                    icon = AppVectors.Refresh,
+                    tint = accent.primary,
+                    testTagName = "settings_rescan_library",
+                    onClick = onRescanLibrary
+                )
             }
 
             // Section 5: Playlist Backup & Restore
             SettingsSectionCard(title = "Playlist Backup") {
                 Text(
-                    text = "Back up only playlist names, song order, and smart metadata. Audio files are never copied.",
+                    text = "Back up playlist names, song order, and metadata. Audio files are never copied.",
                     fontFamily = InterFont,
-                    fontSize = 12.sp,
+                    fontSize = 12.5.sp,
                     color = TextMuted
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(SurfaceIcon)
-                        .premiumClickable(pressScale = 0.97f, onClick = onBackupPlaylists)
-                        .testTag("settings_export_playlists")
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = AppVectors.FileDownload,
-                        contentDescription = null,
-                        tint = accent.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Export All Playlists (JSON)",
-                        fontFamily = InterFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
-                        color = accent.primary
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(SurfaceIcon)
-                        .premiumClickable(pressScale = 0.97f, onClick = onRestorePlaylists)
-                        .testTag("settings_import_playlists")
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = AppVectors.FileUpload,
-                        contentDescription = null,
-                        tint = TextPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Import Playlists (JSON / M3U8)",
-                        fontFamily = InterFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.5.sp,
-                        color = TextPrimary
-                    )
-                }
+                SettingsActionRow(
+                    label = "Export All Playlists (JSON)",
+                    icon = AppVectors.FileDownload,
+                    badgeColor = Color(0xFF0A84FF),
+                    tint = TextPrimary,
+                    testTagName = "settings_export_playlists",
+                    onClick = onBackupPlaylists
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = DividerSubtle)
+                SettingsActionRow(
+                    label = "Import Playlists (JSON / M3U8)",
+                    icon = AppVectors.FileUpload,
+                    badgeColor = Color(0xFF30D158),
+                    tint = TextPrimary,
+                    testTagName = "settings_import_playlists",
+                    onClick = onRestorePlaylists
+                )
             }
 
             Text(
@@ -536,7 +491,7 @@ fun SettingsScreen(
                 color = TextMuted,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .padding(top = 4.dp, bottom = 10.dp)
+                    .padding(top = 4.dp, bottom = 14.dp)
             )
         }
     }
@@ -547,24 +502,94 @@ private fun SettingsSectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
-    val accent = LocalAppAccent.current
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(SurfaceSheet)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = title.uppercase(),
-            fontFamily = OutfitFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.5.sp,
-            letterSpacing = 0.8.sp,
-            color = accent.primary
+            fontFamily = InterFont,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            letterSpacing = 0.6.sp,
+            color = TextMuted,
+            modifier = Modifier.padding(horizontal = 14.dp)
         )
-        content()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceSheet)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun IosSettingsBadge(
+    icon: ImageVector,
+    badgeColor: Color
+) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(badgeColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    testTagName: String,
+    badgeColor: Color? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .premiumClickable(pressScale = 0.98f, onClick = onClick)
+            .testTag(testTagName)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (badgeColor != null) {
+            IosSettingsBadge(icon = icon, badgeColor = badgeColor)
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Text(
+            text = label,
+            fontFamily = InterFont,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            color = tint,
+            modifier = Modifier.weight(1f)
+        )
+        if (badgeColor != null) {
+            SharpChevronRightIcon(color = Color(0xFF636366), size = 14.dp)
+        }
     }
 }
 
@@ -578,16 +603,12 @@ private fun SettingsToggleRow(
 ) {
     val accent = LocalAppAccent.current
     val bgColor by animateColorAsState(
-        targetValue = if (checked) accent.primary else TrackBg,
+        targetValue = if (checked) accent.primary else SwitchTrackOff,
         label = "settingBg"
     )
-    val knobColor by animateColorAsState(
-        targetValue = if (checked) BgMain else TextSubtle,
-        label = "settingKnob"
-    )
     val knobOffset by animateDpAsState(
-        targetValue = if (checked) 27.dp else 5.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (checked) 22.dp else 2.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
         label = "settingKnobOffset"
     )
 
@@ -595,10 +616,10 @@ private fun SettingsToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .premiumClickable(pressScale = 0.985f) { onCheckedChange(!checked) }
             .testTag(testTagName)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -606,21 +627,21 @@ private fun SettingsToggleRow(
             Text(
                 text = title,
                 fontFamily = InterFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
                 color = TextPrimary
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 fontFamily = InterFont,
-                fontSize = 12.sp,
+                fontSize = 12.5.sp,
                 color = TextMuted
             )
         }
         Box(
             modifier = Modifier
-                .size(width = 52.dp, height = 30.dp)
+                .size(width = 51.dp, height = 31.dp)
                 .clip(CircleShape)
                 .background(bgColor),
             contentAlignment = Alignment.CenterStart
@@ -628,9 +649,15 @@ private fun SettingsToggleRow(
             Box(
                 modifier = Modifier
                     .offset(x = knobOffset)
-                    .size(20.dp)
+                    .size(27.dp)
+                    .shadow(
+                        elevation = 3.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.35f),
+                        spotColor = Color.Black.copy(alpha = 0.35f)
+                    )
                     .clip(CircleShape)
-                    .background(knobColor)
+                    .background(Color.White)
             )
         }
     }
@@ -648,29 +675,36 @@ private fun <T> SettingsChipRow(
         Text(
             text = title,
             fontFamily = InterFont,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.5.sp,
             color = TextPrimary
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
             options.forEach { (value, label) ->
                 val active = value == selectedValue
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(if (active) accent.primary else SurfaceIcon)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) accent.primary else Color.Transparent)
                         .premiumClickable(pressScale = 0.94f) { onSelect(value) }
-                        .padding(vertical = 9.dp),
+                        .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
                         fontFamily = InterFont,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         fontSize = 12.sp,
-                        color = if (active) BgMain else TextSecondary,
+                        color = if (active) accent.onPrimary else TextSecondary,
                         maxLines = 1
                     )
                 }
@@ -691,14 +725,18 @@ private fun <T> SettingsMultiRowChips(
         Text(
             text = title,
             fontFamily = InterFont,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.5.sp,
             color = TextPrimary
         )
         rows.forEach { options ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 options.forEach { (value, label) ->
                     val active = value == selectedValue
@@ -706,18 +744,18 @@ private fun <T> SettingsMultiRowChips(
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
-                            .clip(CircleShape)
-                            .background(if (active) accent.primary else SurfaceIcon)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) accent.primary else Color.Transparent)
                             .premiumClickable(pressScale = 0.94f) { onSelect(value) }
-                            .padding(vertical = 9.dp),
+                            .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
                             fontFamily = InterFont,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             fontSize = 12.sp,
-                            color = if (active) BgMain else TextSecondary,
+                            color = if (active) accent.onPrimary else TextSecondary,
                             maxLines = 1
                         )
                     }

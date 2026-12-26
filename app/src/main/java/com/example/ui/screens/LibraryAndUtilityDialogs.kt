@@ -49,7 +49,6 @@ import com.example.data.PlaylistItem
 import com.example.ui.PlaylistSummary
 import com.example.ui.components.AppVectors
 import com.example.ui.components.premiumClickable
-import com.example.ui.theme.BgMain
 import com.example.ui.theme.DividerColor
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
@@ -83,7 +82,7 @@ fun SleepTimerDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(SurfaceSheet)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -160,7 +159,7 @@ fun SleepTimerDialog(
                                 fontFamily = InterFont,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.5.sp,
-                                color = if (active) BgMain else TextSecondary
+                                color = if (active) accent.onPrimary else TextSecondary
                             )
                         }
                     }
@@ -189,7 +188,7 @@ fun SleepTimerDialog(
                         fontFamily = InterFont,
                         fontWeight = if (active60) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.5.sp,
-                        color = if (active60) BgMain else TextSecondary
+                        color = if (active60) accent.onPrimary else TextSecondary
                     )
                 }
                 Box(
@@ -211,7 +210,7 @@ fun SleepTimerDialog(
                         fontFamily = InterFont,
                         fontWeight = if (isEndOfTrack) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 12.5.sp,
-                        color = if (isEndOfTrack) BgMain else TextSecondary
+                        color = if (isEndOfTrack) accent.onPrimary else TextSecondary
                     )
                 }
             }
@@ -231,7 +230,7 @@ fun HiddenTracksDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(SurfaceSheet)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -327,7 +326,7 @@ fun HiddenTracksDialog(
                                     fontFamily = InterFont,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp,
-                                    color = BgMain
+                                    color = accent.onPrimary
                                 )
                             }
                         }
@@ -421,7 +420,7 @@ fun CreateOrPickPlaylistDialog(
                         Icon(
                             imageVector = AppVectors.PlaylistAdd,
                             contentDescription = "Create New Playlist",
-                            tint = BgMain,
+                            tint = accent.onPrimary,
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -499,7 +498,7 @@ fun CreateOrPickPlaylistDialog(
                                     Icon(
                                         imageVector = if (pl.isFavorites) AppVectors.Favorite else AppVectors.PlaylistPlay,
                                         contentDescription = null,
-                                        tint = if (alreadyAdded) BgMain else accent.primary,
+                                        tint = if (alreadyAdded) accent.onPrimary else accent.primary,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -531,7 +530,7 @@ fun CreateOrPickPlaylistDialog(
                                         Icon(
                                             imageVector = AppVectors.Check,
                                             contentDescription = "In playlist",
-                                            tint = BgMain,
+                                            tint = accent.onPrimary,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -562,7 +561,7 @@ fun CreateOrPickPlaylistDialog(
                             fontFamily = OutfitFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
-                            color = BgMain
+                            color = accent.onPrimary
                         )
                     }
                 }
@@ -660,7 +659,7 @@ fun CreateOrPickPlaylistDialog(
                             fontFamily = InterFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
-                            color = BgMain
+                            color = accent.onPrimary
                         )
                     }
                 }
@@ -721,7 +720,7 @@ fun NumericDspInputDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(SurfaceSheet)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -845,7 +844,7 @@ fun NumericDspInputDialog(
                             fontFamily = InterFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
-                            color = BgMain
+                            color = accent.onPrimary
                         )
                     }
                 }

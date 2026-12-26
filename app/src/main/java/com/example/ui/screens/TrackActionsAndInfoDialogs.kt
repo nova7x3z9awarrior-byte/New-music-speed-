@@ -56,7 +56,6 @@ import com.example.data.ExportFormat
 import com.example.ui.components.AppVectors
 import com.example.ui.components.TrackArtworkBox
 import com.example.ui.components.premiumClickable
-import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
@@ -107,10 +106,10 @@ fun SongOptionsBottomSheet(
             TrackArtworkBox(
                 trackUri = track.uri,
                 iconTint = accent.primary,
-                boxSize = 42.dp,
-                shape = CircleShape,
+                boxSize = 46.dp,
+                shape = RoundedCornerShape(10.dp),
                 backgroundColor = SurfaceIcon,
-                iconSize = 18.dp
+                iconSize = 20.dp
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -136,7 +135,7 @@ fun SongOptionsBottomSheet(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(thickness = 1.dp, color = BorderSheet)
+        HorizontalDivider(thickness = 0.5.dp, color = BorderSheet)
         Spacer(modifier = Modifier.height(8.dp))
 
         Column(
@@ -270,7 +269,7 @@ fun ExportAudioDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(SurfaceSheet)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -368,7 +367,7 @@ fun ExportAudioDialog(
                                 fontFamily = OutfitFont,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
-                                color = if (active) BgMain else TextPrimary,
+                                color = if (active) accent.onPrimary else TextPrimary,
                                 maxLines = 1,
                                 textAlign = TextAlign.Center
                             )
@@ -377,7 +376,7 @@ fun ExportAudioDialog(
                                 fontFamily = InterFont,
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 10.5.sp,
-                                color = if (active) BgMain.copy(alpha = 0.85f) else TextMuted,
+                                color = if (active) accent.onPrimary.copy(alpha = 0.85f) else TextMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center
@@ -423,7 +422,7 @@ fun ExportAudioDialog(
                             fontFamily = InterFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
-                            color = BgMain
+                            color = accent.onPrimary
                         )
                     }
                 }
@@ -447,7 +446,7 @@ fun RenameTrackDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(SurfaceSheet)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -536,7 +535,7 @@ fun RenameTrackDialog(
                         fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
-                        color = BgMain
+                        color = accent.onPrimary
                     )
                 }
             }
@@ -557,7 +556,7 @@ fun DeleteConfirmDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(SurfaceSheet)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -613,7 +612,7 @@ fun DeleteConfirmDialog(
                         fontFamily = InterFont,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
-                        color = BgMain
+                        color = accent.onPrimary
                     )
                 }
             }
@@ -717,7 +716,7 @@ fun TrackInfoDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(SurfaceSheet)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)

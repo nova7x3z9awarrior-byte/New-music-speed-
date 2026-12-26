@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -35,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -49,12 +49,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.BgMain
 import com.example.ui.theme.CenterTick
 import com.example.ui.theme.LocalAppAccent
-import com.example.ui.theme.ReverbSwitchBorder
 import com.example.ui.theme.SurfaceIcon
-import com.example.ui.theme.TextSubtle
+import com.example.ui.theme.SwitchTrackOff
 import com.example.ui.theme.TrackBg
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -62,7 +60,7 @@ import kotlin.math.abs
 import kotlin.math.min
 
 /**
- * Center-origin sleek slider matching .sleek-slider-wrap with white-ringed thumb dot in the Solid Dark UI.
+ * Apple Music-style slim translucent capsule center-origin slider that thickens smoothly on drag.
  */
 @Composable
 fun CenterOriginSleekSlider(
@@ -76,13 +74,17 @@ fun CenterOriginSleekSlider(
     var isDragging by remember { mutableStateOf(false) }
     val currentOnFractionChange by rememberUpdatedState(onFractionChange)
 
+    val heightScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.55f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "sliderHeightScale"
+    )
     val thumbScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.18f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (isDragging) 1.15f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "sliderThumbScale"
     )
     val accent = LocalAppAccent.current
-    val thumbColor = if (isDragging) accent.hover else accent.primary
     val clamped = fraction.coerceIn(0f, 1f)
 
     Box(
@@ -116,13 +118,12 @@ fun CenterOriginSleekSlider(
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val h = if (isDragging) (trackHeightDp + 1f).dp.toPx() else trackHeightDp.dp.toPx()
+            val h = (trackHeightDp.coerceIn(3f, 8f) * heightScale).dp.toPx()
             val cy = size.height / 2f
             val padX = 9.dp.toPx()
             val trackW = (size.width - padX * 2f).coerceAtLeast(1f)
             val corner = CornerRadius(h / 2f, h / 2f)
 
-            // Background track (#292E38)
             drawRoundRect(
                 color = TrackBg,
                 topLeft = Offset(padX, cy - h / 2f),
@@ -130,9 +131,9 @@ fun CenterOriginSleekSlider(
                 cornerRadius = corner
             )
 
-            // Center neutral tick (50%, #525968)
+            // Subtle neutral center tick (50%)
             val tickW = 2.dp.toPx()
-            val tickH = 12.dp.toPx()
+            val tickH = (h + 6.dp.toPx()).coerceAtLeast(12.dp.toPx())
             val centerX = padX + trackW * 0.5f
             drawRoundRect(
                 color = CenterTick,
@@ -141,7 +142,7 @@ fun CenterOriginSleekSlider(
                 cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
             )
 
-            // Center-origin accent fill
+            // Center-origin fill in luminous white / accent
             val thumbX = padX + trackW * clamped
             val fillLeft = min(centerX, thumbX)
             val fillWidth = abs(thumbX - centerX)
@@ -154,17 +155,16 @@ fun CenterOriginSleekSlider(
                 )
             }
 
-            // 17dp dot thumb with 2.5dp white ring
-            val outerR = 8.5.dp.toPx() * thumbScale
-            val borderW = 2.5.dp.toPx()
+            // Tactile white iOS UISlider knob with soft elevation halo
+            val outerR = (10.dp * thumbScale).toPx()
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.28f),
+                radius = outerR + 1.5.dp.toPx(),
+                center = Offset(thumbX, cy + 1.dp.toPx())
+            )
             drawCircle(
                 color = Color.White,
                 radius = outerR,
-                center = Offset(thumbX, cy)
-            )
-            drawCircle(
-                color = thumbColor,
-                radius = (outerR - borderW).coerceAtLeast(1f),
                 center = Offset(thumbX, cy)
             )
         }
@@ -172,7 +172,7 @@ fun CenterOriginSleekSlider(
 }
 
 /**
- * Left-origin sleek slider matching Solid Dark styling for Wet/Dry/Room & Bass Boost controls.
+ * Apple Music-style unipolar translucent capsule slider for Reverb mix & EQ boost.
  */
 @Composable
 fun UnipolarSleekSlider(
@@ -186,13 +186,17 @@ fun UnipolarSleekSlider(
     var isDragging by remember { mutableStateOf(false) }
     val currentOnFractionChange by rememberUpdatedState(onFractionChange)
 
+    val heightScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.55f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "uniSliderHeightScale"
+    )
     val thumbScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.18f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (isDragging) 1.15f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
         label = "uniSliderThumbScale"
     )
     val accent = LocalAppAccent.current
-    val thumbColor = if (isDragging) accent.hover else accent.primary
     val clamped = fraction.coerceIn(0f, 1f)
 
     Box(
@@ -226,7 +230,7 @@ fun UnipolarSleekSlider(
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val h = if (isDragging) (trackHeightDp + 1f).dp.toPx() else trackHeightDp.dp.toPx()
+            val h = (trackHeightDp.coerceIn(3f, 8f) * heightScale).dp.toPx()
             val cy = size.height / 2f
             val padX = 9.dp.toPx()
             val trackW = (size.width - padX * 2f).coerceAtLeast(1f)
@@ -250,16 +254,15 @@ fun UnipolarSleekSlider(
             }
 
             val thumbX = padX + fillW
-            val outerR = 7.5.dp.toPx() * thumbScale
-            val borderW = 2.2.dp.toPx()
+            val outerR = (9.5.dp * thumbScale).toPx()
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.28f),
+                radius = outerR + 1.5.dp.toPx(),
+                center = Offset(thumbX, cy + 1.dp.toPx())
+            )
             drawCircle(
                 color = Color.White,
                 radius = outerR,
-                center = Offset(thumbX, cy)
-            )
-            drawCircle(
-                color = thumbColor,
-                radius = (outerR - borderW).coerceAtLeast(1f),
                 center = Offset(thumbX, cy)
             )
         }
@@ -267,7 +270,8 @@ fun UnipolarSleekSlider(
 }
 
 /**
- * Audio playback seekbar matching .seekbar-wrap with white-ringed thumb dot in the Solid Dark UI.
+ * Iconic Apple Music playback scrubber: slim frosted capsule bar that swells gently on touch/drag
+ * with a clean glowing white progress fill.
  */
 @Composable
 fun AudioSeekbar(
@@ -284,39 +288,39 @@ fun AudioSeekbar(
     val currentOnCancel by rememberUpdatedState(onSeekCancel)
 
     val displayed = if (isDragging) dragFraction else progress.coerceIn(0f, 1f)
-    val thumbScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.18f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "seekThumbScale"
+    val trackHeightDp by animateDpAsState(
+        targetValue = if (isDragging) 12.dp else 6.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "appleSeekHeight"
     )
-    val accent = LocalAppAccent.current
-    val thumbColor = if (isDragging) accent.hover else accent.primary
+    val activeFillColor by animateColorAsState(
+        targetValue = if (isDragging) Color.White else Color.White.copy(alpha = 0.86f),
+        label = "appleSeekFill"
+    )
 
     Box(
         modifier = modifier
-            .height(48.dp)
+            .height(36.dp)
             .testTag("audio_seekbar")
             .pointerInput(Unit) {
-                val padX = 9.dp.toPx()
                 detectTapGestures { offset ->
-                    val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
-                    val f = ((offset.x - padX) / trackW).coerceIn(0f, 1f)
+                    val trackW = size.width.toFloat().coerceAtLeast(1f)
+                    val f = (offset.x / trackW).coerceIn(0f, 1f)
                     currentOnCommit(f)
                 }
             }
             .pointerInput(Unit) {
-                val padX = 9.dp.toPx()
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
-                        val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
-                        dragFraction = ((offset.x - padX) / trackW).coerceIn(0f, 1f)
+                        val trackW = size.width.toFloat().coerceAtLeast(1f)
+                        dragFraction = (offset.x / trackW).coerceIn(0f, 1f)
                         currentOnPreview(dragFraction)
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        val trackW = (size.width.toFloat() - padX * 2f).coerceAtLeast(1f)
-                        dragFraction = ((change.position.x - padX) / trackW).coerceIn(0f, 1f)
+                        val trackW = size.width.toFloat().coerceAtLeast(1f)
+                        dragFraction = (change.position.x / trackW).coerceIn(0f, 1f)
                         currentOnPreview(dragFraction)
                     },
                     onDragEnd = {
@@ -331,48 +335,33 @@ fun AudioSeekbar(
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val h = 6.dp.toPx()
+            val h = trackHeightDp.toPx()
             val cy = size.height / 2f
-            val padX = 9.dp.toPx()
-            val trackW = (size.width - padX * 2f).coerceAtLeast(1f)
+            val trackW = size.width.coerceAtLeast(1f)
             val corner = CornerRadius(h / 2f, h / 2f)
 
             drawRoundRect(
-                color = TrackBg,
-                topLeft = Offset(padX, cy - h / 2f),
+                color = Color.White.copy(alpha = 0.22f),
+                topLeft = Offset(0f, cy - h / 2f),
                 size = Size(trackW, h),
                 cornerRadius = corner
             )
 
-            val fillW = trackW * displayed
+            val fillW = (trackW * displayed).coerceAtLeast(if (displayed > 0.002f) h else 0f)
             if (fillW > 0.5f) {
                 drawRoundRect(
-                    color = accent.primary,
-                    topLeft = Offset(padX, cy - h / 2f),
-                    size = Size(fillW, h),
+                    color = activeFillColor,
+                    topLeft = Offset(0f, cy - h / 2f),
+                    size = Size(fillW.coerceAtMost(trackW), h),
                     cornerRadius = corner
                 )
             }
-
-            val thumbX = padX + fillW
-            val outerR = 8.5.dp.toPx() * thumbScale
-            val borderW = 2.5.dp.toPx()
-            drawCircle(
-                color = Color.White,
-                radius = outerR,
-                center = Offset(thumbX, cy)
-            )
-            drawCircle(
-                color = thumbColor,
-                radius = (outerR - borderW).coerceAtLeast(1f),
-                center = Offset(thumbX, cy)
-            )
         }
     }
 }
 
 /**
- * Solid pill Reverb toggle switch matching .reverb-switch (52dp x 30dp, CircleShape, 20dp knob).
+ * Authentic iOS-style pill toggle switch (white thumb, accent ON track, muted charcoal OFF track).
  */
 @Composable
 fun ReverbSquareSwitch(
@@ -382,16 +371,12 @@ fun ReverbSquareSwitch(
 ) {
     val accent = LocalAppAccent.current
     val bgColor by animateColorAsState(
-        targetValue = if (checked) accent.primary else TrackBg,
+        targetValue = if (checked) accent.primary else SwitchTrackOff,
         label = "reverbBg"
     )
-    val knobColor by animateColorAsState(
-        targetValue = if (checked) BgMain else TextSubtle,
-        label = "reverbKnob"
-    )
     val knobOffset by animateDpAsState(
-        targetValue = if (checked) 27.dp else 5.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (checked) 22.dp else 2.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
         label = "reverbKnobOffset"
     )
 
@@ -406,12 +391,12 @@ fun ReverbSquareSwitch(
                 indication = null,
                 onClick = onCheckedChange
             )
-            .padding(vertical = 9.dp),
+            .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(width = 52.dp, height = 30.dp)
+                .size(width = 51.dp, height = 31.dp)
                 .clip(CircleShape)
                 .background(bgColor),
             contentAlignment = Alignment.CenterStart
@@ -419,17 +404,23 @@ fun ReverbSquareSwitch(
             Box(
                 modifier = Modifier
                     .offset(x = knobOffset)
-                    .size(20.dp)
+                    .size(27.dp)
+                    .shadow(
+                        elevation = 3.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.35f),
+                        spotColor = Color.Black.copy(alpha = 0.35f)
+                    )
                     .clip(CircleShape)
-                    .background(knobColor)
+                    .background(Color.White)
             )
         }
     }
 }
 
 /**
- * Icon button with 48dp minimum touch target, optional solid circular inner background (.circle-btn),
- * and optional press-and-hold repeat.
+ * Icon button with 48dp minimum touch target, optional frosted circular inner background,
+ * and tactile Apple-style micro-scale press response.
  */
 @Composable
 fun SharpIconButton(
@@ -452,7 +443,7 @@ fun SharpIconButton(
     var isHoldPressed by remember { mutableStateOf(false) }
     val isPressed = isClickablePressed || isHoldPressed
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
+        targetValue = if (isPressed) 0.88f else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "iconBtnPressScale"
     )
@@ -535,22 +526,24 @@ fun SharpIconButton(
 
 /**
  * Album artwork thumbnail with strictly per-song embedded artwork extraction (keyed by trackUri),
- * smooth Coil crossfade, and branded MusicNote fallback when a song has no embedded cover art.
+ * smooth Coil crossfade, optional high-res hero decoding, and branded MusicNote fallback.
  */
 @Composable
 fun TrackArtworkBox(
     iconTint: Color,
     boxSize: Dp,
-    cornerRadius: Dp = 12.dp,
+    cornerRadius: Dp = 10.dp,
     iconSize: Dp = 18.dp,
     shape: Shape = RoundedCornerShape(cornerRadius),
     backgroundColor: Color = SurfaceIcon,
     trackUri: String? = null,
+    highRes: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val customLoader = remember(context) { TrackArtworkLoader.get(context) }
     val hasTrackUri = !trackUri.isNullOrBlank()
+    val requestMaxPx = if (highRes) 640 else 280
 
     Box(
         modifier = modifier
@@ -563,7 +556,7 @@ fun TrackArtworkBox(
         if (hasTrackUri) {
             coil.compose.AsyncImage(
                 model = coil.request.ImageRequest.Builder(context)
-                    .data(TrackArtworkRequest(trackUri = trackUri))
+                    .data(TrackArtworkRequest(trackUri = trackUri, maxSizePx = requestMaxPx))
                     .crossfade(true)
                     .build(),
                 imageLoader = customLoader,

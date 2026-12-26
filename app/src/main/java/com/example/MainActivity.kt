@@ -460,14 +460,14 @@ fun MusicSpeedAppRoot(
             ) {
                 val density = LocalDensity.current
                 val containerHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
-                val miniDockHeightDp = 76.dp
+                val miniDockHeightDp = 72.dp
 
-                // Layer 1: Library Screen (handles horizontal tab pager + left-edge/Songs drawer swipe)
+                // Layer 1: Library Screen (handles horizontal tab pager + bottom tab bar + drawer swipe)
                 Box(modifier = Modifier.fillMaxSize()) {
                     LibraryScreen(
                         state = state,
                         displayState = displayState,
-                        bottomInsetPadding = PaddingValues(bottom = miniDockHeightDp + 16.dp),
+                        bottomInsetPadding = PaddingValues(bottom = miniDockHeightDp + 12.dp),
                         onOpenDrawer = { drawerOpen = true },
                         onToggleSearch = { viewModel.toggleSearchVisible() },
                         onSearchQueryChange = { viewModel.updateSearchQuery(it) },
@@ -547,6 +547,8 @@ fun MusicSpeedAppRoot(
                             onSwipePrev = { viewModel.skipToPrevious() },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 68.dp)
                                 .graphicsLayer {
                                     val t = (playerExpansion.value * 2.5f).coerceIn(0f, 1f)
                                     alpha = 1f - t
@@ -1049,7 +1051,7 @@ fun MusicSpeedAppRoot(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = if (showFullPlayer || settingsScreenOpen) 20.dp else 88.dp)
+                        .padding(bottom = if (showFullPlayer || settingsScreenOpen) 24.dp else 140.dp)
                 ) {
                     if (bannerMsg != null) {
                         FloatingToastBanner(

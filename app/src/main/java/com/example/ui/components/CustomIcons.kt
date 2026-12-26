@@ -22,13 +22,15 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Custom crisp vector icons replacing material-icons-extended and material-icons-core to keep APK lean.
+ * SF Symbols-inspired iOS icon set with optical stroke weights, smooth rounded caps/joins,
+ * and Apple Music proportions — zero external icon-font overhead.
  */
 object AppVectors {
 
@@ -45,506 +47,881 @@ object AppVectors {
         autoMirror = autoMirror
     ).apply(block).build()
 
-    private val strokeFill = SolidColor(Color.Black)
+    private val ink = SolidColor(Color.Black)
 
+    // SF: chevron.left
     val ArrowBack: ImageVector by lazy {
-        icon("ArrowBack", autoMirror = true) {
-            path(fill = strokeFill) {
-                moveTo(20f, 11f); horizontalLineTo(7.83f); lineTo(13.42f, 5.41f)
-                lineTo(12f, 4f); lineTo(4f, 12f); lineTo(12f, 20f)
-                lineTo(13.41f, 18.59f); lineTo(7.83f, 13f); horizontalLineTo(20f); close()
+        icon("ChevronLeft", autoMirror = true) {
+            path(
+                stroke = ink,
+                strokeLineWidth = 2.15f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(15f, 4.5f)
+                lineTo(7.5f, 12f)
+                lineTo(15f, 19.5f)
             }
         }
     }
 
+    // SF: checkmark
     val Check: ImageVector by lazy {
-        icon("Check") {
-            path(fill = strokeFill) {
-                moveTo(9f, 16.17f); lineTo(4.83f, 12f); lineTo(3.41f, 13.41f)
-                lineTo(9f, 19f); lineTo(21f, 7f); lineTo(19.59f, 5.59f); close()
+        icon("Checkmark") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 2.2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4.5f, 12.7f)
+                lineTo(9.4f, 17.6f)
+                lineTo(19.5f, 6.4f)
             }
         }
     }
 
+    // SF: heart.fill
     val Favorite: ImageVector by lazy {
-        icon("Favorite") {
-            path(fill = strokeFill) {
-                moveTo(12f, 21.35f)
-                lineTo(10.55f, 20.03f)
-                curveTo(5.4f, 15.36f, 2f, 12.28f, 2f, 8.5f)
-                curveTo(2f, 5.42f, 4.42f, 3f, 7.5f, 3f)
-                curveTo(9.24f, 3f, 10.91f, 3.81f, 12f, 5.09f)
-                curveTo(13.09f, 3.81f, 14.76f, 3f, 16.5f, 3f)
-                curveTo(19.58f, 3f, 22f, 5.42f, 22f, 8.5f)
-                curveTo(22f, 12.28f, 18.6f, 15.36f, 13.45f, 20.04f)
-                lineTo(12f, 21.35f)
+        icon("HeartFill") {
+            path(fill = ink) {
+                moveTo(12f, 20.6f)
+                curveTo(11.65f, 20.6f, 11.3f, 20.46f, 11.04f, 20.22f)
+                curveTo(6.15f, 15.86f, 2.5f, 12.66f, 2.5f, 8.65f)
+                curveTo(2.5f, 5.65f, 4.86f, 3.4f, 7.7f, 3.4f)
+                curveTo(9.45f, 3.4f, 11.02f, 4.28f, 12f, 5.68f)
+                curveTo(12.98f, 4.28f, 14.55f, 3.4f, 16.3f, 3.4f)
+                curveTo(19.14f, 3.4f, 21.5f, 5.65f, 21.5f, 8.65f)
+                curveTo(21.5f, 12.66f, 17.85f, 15.86f, 12.96f, 20.22f)
+                curveTo(12.7f, 20.46f, 12.35f, 20.6f, 12f, 20.6f)
                 close()
             }
         }
     }
 
+    // SF: heart
     val FavoriteBorder: ImageVector by lazy {
-        icon("FavoriteBorder") {
-            path(fill = strokeFill) {
-                moveTo(16.5f, 3f)
-                curveTo(14.76f, 3f, 13.09f, 3.81f, 12f, 5.09f)
-                curveTo(10.91f, 3.81f, 9.24f, 3f, 7.5f, 3f)
-                curveTo(4.42f, 3f, 2f, 5.42f, 2f, 8.5f)
-                curveTo(2f, 12.28f, 5.4f, 15.36f, 10.55f, 20.04f)
-                lineTo(12f, 21.35f)
-                lineTo(13.45f, 20.03f)
-                curveTo(18.6f, 15.36f, 22f, 12.28f, 22f, 8.5f)
-                curveTo(22f, 5.42f, 19.58f, 3f, 16.5f, 3f)
-                close()
-                moveTo(12.1f, 18.55f)
-                lineTo(12f, 18.65f)
-                lineTo(11.9f, 18.55f)
-                curveTo(7.14f, 14.24f, 4f, 11.39f, 4f, 8.5f)
-                curveTo(4f, 6.5f, 5.5f, 5f, 7.5f, 5f)
-                curveTo(9.04f, 5f, 10.54f, 5.99f, 11.07f, 7.36f)
-                horizontalLineTo(12.94f)
-                curveTo(13.46f, 5.99f, 14.96f, 5f, 16.5f, 5f)
-                curveTo(18.5f, 5f, 20f, 6.5f, 20f, 8.5f)
-                curveTo(20f, 11.39f, 16.86f, 14.24f, 12.1f, 18.55f)
+        icon("Heart") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 20.1f)
+                curveTo(6.9f, 15.55f, 3f, 12.3f, 3f, 8.65f)
+                curveTo(3f, 5.95f, 5.08f, 3.9f, 7.7f, 3.9f)
+                curveTo(9.4f, 3.9f, 10.95f, 4.8f, 12f, 6.22f)
+                curveTo(13.05f, 4.8f, 14.6f, 3.9f, 16.3f, 3.9f)
+                curveTo(18.92f, 3.9f, 21f, 5.95f, 21f, 8.65f)
+                curveTo(21f, 12.3f, 17.1f, 15.55f, 12f, 20.1f)
                 close()
             }
         }
     }
 
+    // SF: xmark
     val Close: ImageVector by lazy {
-        icon("Close") {
-            path(fill = strokeFill) {
-                moveTo(19f, 6.41f); lineTo(17.59f, 5f); lineTo(12f, 10.59f)
-                lineTo(6.41f, 5f); lineTo(5f, 6.41f); lineTo(10.59f, 12f)
-                lineTo(5f, 17.59f); lineTo(6.41f, 19f); lineTo(12f, 13.41f)
-                lineTo(17.59f, 19f); lineTo(19f, 17.59f); lineTo(13.41f, 12f); close()
+        icon("Xmark") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(6.2f, 6.2f); lineTo(17.8f, 17.8f)
+                moveTo(17.8f, 6.2f); lineTo(6.2f, 17.8f)
             }
         }
     }
 
+    // SF: chevron.up
     val KeyboardArrowUp: ImageVector by lazy {
-        icon("KeyboardArrowUp") {
-            path(fill = strokeFill) {
-                moveTo(7.41f, 15.41f); lineTo(12f, 10.83f); lineTo(16.59f, 15.41f)
-                lineTo(18f, 14f); lineTo(12f, 8f); lineTo(6f, 14f); close()
+        icon("ChevronUp") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(6f, 15f)
+                lineTo(12f, 9f)
+                lineTo(18f, 15f)
             }
         }
     }
 
+    // SF: chevron.down
     val KeyboardArrowDown: ImageVector by lazy {
-        icon("KeyboardArrowDown") {
-            path(fill = strokeFill) {
-                moveTo(7.41f, 8.59f); lineTo(12f, 13.17f); lineTo(16.59f, 8.59f)
-                lineTo(18f, 10f); lineTo(12f, 16f); lineTo(6f, 10f); close()
+        icon("ChevronDown") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(6f, 9f)
+                lineTo(12f, 15f)
+                lineTo(18f, 9f)
             }
         }
     }
 
+    // SF: play.fill (rounded corners)
     val PlayArrow: ImageVector by lazy {
-        icon("PlayArrow") {
-            path(fill = strokeFill) {
-                moveTo(8f, 5.14f); verticalLineTo(19.14f); lineTo(19f, 12.14f); close()
+        icon("PlayFill") {
+            path(fill = ink) {
+                moveTo(7.4f, 4.9f)
+                curveTo(7.4f, 3.85f, 8.55f, 3.22f, 9.45f, 3.78f)
+                lineTo(19.65f, 10.88f)
+                curveTo(20.42f, 11.42f, 20.42f, 12.58f, 19.65f, 13.12f)
+                lineTo(9.45f, 20.22f)
+                curveTo(8.55f, 20.78f, 7.4f, 20.15f, 7.4f, 19.1f)
+                close()
             }
         }
     }
 
+    // SF: arrow.up.arrow.down
     val Sort: ImageVector by lazy {
-        icon("Sort") {
-            path(fill = strokeFill) {
-                moveTo(3f, 18f); horizontalLineTo(9f); verticalLineTo(16f); horizontalLineTo(3f); close()
-                moveTo(3f, 6f); verticalLineTo(8f); horizontalLineTo(21f); verticalLineTo(6f); close()
-                moveTo(3f, 13f); horizontalLineTo(15f); verticalLineTo(11f); horizontalLineTo(3f); close()
+        icon("ArrowUpArrowDown") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(8f, 19f); lineTo(8f, 5f)
+                moveTo(4.6f, 8.4f); lineTo(8f, 5f); lineTo(11.4f, 8.4f)
+                moveTo(16f, 5f); lineTo(16f, 19f)
+                moveTo(12.6f, 15.6f); lineTo(16f, 19f); lineTo(19.4f, 15.6f)
             }
         }
     }
 
+    // SF: shuffle (smooth S-curve crossing arrows)
     val Shuffle: ImageVector by lazy {
         icon("Shuffle") {
-            path(fill = strokeFill) {
-                moveTo(10.59f, 9.17f); lineTo(5.41f, 4f); lineTo(4f, 5.41f)
-                lineTo(9.17f, 10.58f); lineTo(10.59f, 9.17f); close()
-                moveTo(14.5f, 4f); lineTo(16.54f, 6.04f); lineTo(4f, 18.59f)
-                lineTo(5.41f, 20f); lineTo(17.96f, 7.46f); lineTo(20f, 9.5f); verticalLineTo(4f); close()
-                moveTo(14.83f, 13.41f); lineTo(13.42f, 14.82f); lineTo(16.55f, 17.95f)
-                lineTo(14.5f, 20f); horizontalLineTo(20f); verticalLineTo(14.5f)
-                lineTo(17.96f, 16.54f); close()
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                // Upper-right curve
+                moveTo(3.5f, 16.8f)
+                lineTo(6.2f, 16.8f)
+                curveTo(9.5f, 16.8f, 11.2f, 12f, 11.9f, 10.6f)
+                curveTo(12.7f, 9f, 14.2f, 7.2f, 17.5f, 7.2f)
+                lineTo(20.2f, 7.2f)
+                // Upper arrowhead
+                moveTo(17.6f, 4.4f); lineTo(20.5f, 7.2f); lineTo(17.6f, 10f)
+                // Lower-right curve
+                moveTo(3.5f, 7.2f)
+                lineTo(6.2f, 7.2f)
+                curveTo(8.1f, 7.2f, 9.4f, 8.3f, 10.3f, 9.8f)
+                moveTo(13.6f, 14.2f)
+                curveTo(14.6f, 15.7f, 15.9f, 16.8f, 17.5f, 16.8f)
+                lineTo(20.2f, 16.8f)
+                // Lower arrowhead
+                moveTo(17.6f, 14f); lineTo(20.5f, 16.8f); lineTo(17.6f, 19.6f)
             }
         }
     }
 
+    // SF: rectangle.stack (Apple Music Library outline)
     val LibraryMusic: ImageVector by lazy {
-        icon("LibraryMusic") {
-            path(fill = strokeFill) {
-                moveTo(20f, 2f); horizontalLineTo(8f); curveTo(6.9f, 2f, 6f, 2.9f, 6f, 4f)
-                verticalLineTo(16f); curveTo(6f, 17.1f, 6.9f, 18f, 8f, 18f); horizontalLineTo(20f)
-                curveTo(21.1f, 18f, 22f, 17.1f, 22f, 16f); verticalLineTo(4f)
-                curveTo(22f, 2.9f, 21.1f, 2f, 20f, 2f); close()
-                moveTo(20f, 16f); horizontalLineTo(8f); verticalLineTo(4f); horizontalLineTo(20f); close()
-                moveTo(12.5f, 14.5f); curveTo(13.88f, 14.5f, 15f, 13.38f, 15f, 12f)
-                verticalLineTo(7f); horizontalLineTo(17f); verticalLineTo(5f); horizontalLineTo(13.5f)
-                verticalLineTo(10.51f); curveTo(13.19f, 10.3f, 12.86f, 10.17f, 12.5f, 10.17f)
-                curveTo(11.12f, 10.17f, 10f, 11.29f, 10f, 12.67f)
-                curveTo(10f, 13.68f, 11.12f, 14.5f, 12.5f, 14.5f); close()
-                moveTo(4f, 6f); horizontalLineTo(2f); verticalLineTo(20f)
-                curveTo(2f, 21.1f, 2.9f, 22f, 4f, 22f); horizontalLineTo(18f); verticalLineTo(20f)
-                horizontalLineTo(4f); close()
+        icon("RectangleStack") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(7.5f, 3.2f); lineTo(16.5f, 3.2f)
+                moveTo(5.2f, 6.2f); lineTo(18.8f, 6.2f)
+                moveTo(5.4f, 9.2f)
+                lineTo(18.6f, 9.2f)
+                curveTo(19.9f, 9.2f, 20.8f, 10.1f, 20.8f, 11.4f)
+                lineTo(20.8f, 18.4f)
+                curveTo(20.8f, 19.7f, 19.9f, 20.6f, 18.6f, 20.6f)
+                lineTo(5.4f, 20.6f)
+                curveTo(4.1f, 20.6f, 3.2f, 19.7f, 3.2f, 18.4f)
+                lineTo(3.2f, 11.4f)
+                curveTo(3.2f, 10.1f, 4.1f, 9.2f, 5.4f, 9.2f)
+                close()
             }
         }
     }
 
+    // SF: rectangle.stack.fill (Apple Music Library active tab)
+    val LibraryMusicFilled: ImageVector by lazy {
+        icon("RectangleStackFill") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(7.5f, 3.4f); lineTo(16.5f, 3.4f)
+                moveTo(5.2f, 6.3f); lineTo(18.8f, 6.3f)
+            }
+            path(fill = ink) {
+                moveTo(5.4f, 8.8f)
+                lineTo(18.6f, 8.8f)
+                curveTo(20.1f, 8.8f, 21.1f, 9.8f, 21.1f, 11.3f)
+                lineTo(21.1f, 18.5f)
+                curveTo(21.1f, 20f, 20.1f, 21f, 18.6f, 21f)
+                lineTo(5.4f, 21f)
+                curveTo(3.9f, 21f, 2.9f, 20f, 2.9f, 18.5f)
+                lineTo(2.9f, 11.3f)
+                curveTo(2.9f, 9.8f, 3.9f, 8.8f, 5.4f, 8.8f)
+                close()
+            }
+        }
+    }
+
+    // SF: folder
     val Folder: ImageVector by lazy {
         icon("Folder") {
-            path(fill = strokeFill) {
-                moveTo(10f, 4f); horizontalLineTo(4f); curveTo(2.9f, 4f, 2.01f, 4.9f, 2.01f, 6f)
-                lineTo(2f, 18f); curveTo(2f, 19.1f, 2.9f, 20f, 4f, 20f); horizontalLineTo(20f)
-                curveTo(21.1f, 20f, 22f, 19.1f, 22f, 18f); verticalLineTo(8f)
-                curveTo(22f, 6.9f, 21.1f, 6f, 20f, 6f); horizontalLineTo(12f); close()
-                moveTo(20f, 18f); horizontalLineTo(4f); verticalLineTo(6f); horizontalLineTo(9.17f)
-                lineTo(11.17f, 8f); horizontalLineTo(20f); close()
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3f, 7.6f)
+                curveTo(3f, 6.1f, 4.1f, 5f, 5.6f, 5f)
+                lineTo(8.7f, 5f)
+                curveTo(9.4f, 5f, 10f, 5.3f, 10.4f, 5.8f)
+                lineTo(11.6f, 7.3f)
+                lineTo(18.4f, 7.3f)
+                curveTo(19.9f, 7.3f, 21f, 8.4f, 21f, 9.9f)
+                lineTo(21f, 17.2f)
+                curveTo(21f, 18.7f, 19.9f, 19.8f, 18.4f, 19.8f)
+                lineTo(5.6f, 19.8f)
+                curveTo(4.1f, 19.8f, 3f, 18.7f, 3f, 17.2f)
+                close()
             }
         }
     }
 
+    // SF: folder.fill
+    val FolderFilled: ImageVector by lazy {
+        icon("FolderFill") {
+            path(fill = ink) {
+                moveTo(2.6f, 7.4f)
+                curveTo(2.6f, 5.8f, 3.8f, 4.6f, 5.4f, 4.6f)
+                lineTo(8.8f, 4.6f)
+                curveTo(9.6f, 4.6f, 10.3f, 4.95f, 10.8f, 5.55f)
+                lineTo(12.1f, 7.1f)
+                lineTo(18.6f, 7.1f)
+                curveTo(20.2f, 7.1f, 21.4f, 8.3f, 21.4f, 9.9f)
+                lineTo(21.4f, 17.4f)
+                curveTo(21.4f, 19f, 20.2f, 20.2f, 18.6f, 20.2f)
+                lineTo(5.4f, 20.2f)
+                curveTo(3.8f, 20.2f, 2.6f, 19f, 2.6f, 17.4f)
+                close()
+            }
+        }
+    }
+
+    // SF: folder.badge.plus
     val CreateNewFolder: ImageVector by lazy {
-        icon("CreateNewFolder") {
-            path(fill = strokeFill) {
-                moveTo(20f, 6f); horizontalLineTo(12f); lineTo(10f, 4f); horizontalLineTo(4f)
-                curveTo(2.89f, 4f, 2.01f, 4.89f, 2.01f, 6f); lineTo(2f, 18f)
-                curveTo(2f, 19.11f, 2.89f, 20f, 4f, 20f); horizontalLineTo(20f)
-                curveTo(21.11f, 20f, 22f, 19.11f, 22f, 18f); verticalLineTo(8f)
-                curveTo(22f, 6.89f, 21.11f, 6f, 20f, 6f); close()
-                moveTo(20f, 18f); horizontalLineTo(4f); verticalLineTo(6f); horizontalLineTo(9.17f)
-                lineTo(11.17f, 8f); horizontalLineTo(20f); close()
-                moveTo(12f, 14f); horizontalLineTo(14f); verticalLineTo(16f); horizontalLineTo(16f)
-                verticalLineTo(14f); horizontalLineTo(18f); verticalLineTo(12f); horizontalLineTo(16f)
-                verticalLineTo(10f); horizontalLineTo(14f); verticalLineTo(12f); horizontalLineTo(12f); close()
+        icon("FolderBadgePlus") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(13.2f, 19.6f)
+                lineTo(5.6f, 19.6f)
+                curveTo(4.1f, 19.6f, 3f, 18.5f, 3f, 17f)
+                lineTo(3f, 7.6f)
+                curveTo(3f, 6.1f, 4.1f, 5f, 5.6f, 5f)
+                lineTo(8.7f, 5f)
+                curveTo(9.4f, 5f, 10f, 5.3f, 10.4f, 5.8f)
+                lineTo(11.6f, 7.3f)
+                lineTo(18.4f, 7.3f)
+                curveTo(19.9f, 7.3f, 21f, 8.4f, 21f, 9.9f)
+                lineTo(21f, 13.2f)
+                moveTo(18f, 14.5f); lineTo(18f, 20.5f)
+                moveTo(15f, 17.5f); lineTo(21f, 17.5f)
             }
         }
     }
 
+    // SF: music.note.list
     val PlaylistPlay: ImageVector by lazy {
-        icon("PlaylistPlay") {
-            path(fill = strokeFill) {
-                moveTo(3f, 10f); horizontalLineTo(14f); verticalLineTo(12f); horizontalLineTo(3f); close()
-                moveTo(3f, 6f); horizontalLineTo(14f); verticalLineTo(8f); horizontalLineTo(3f); close()
-                moveTo(3f, 14f); horizontalLineTo(10f); verticalLineTo(16f); horizontalLineTo(3f); close()
-                moveTo(16f, 13f); verticalLineTo(21f); lineTo(22f, 17f); close()
+        icon("MusicNoteList") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3.5f, 6.5f); lineTo(13.5f, 6.5f)
+                moveTo(3.5f, 11.5f); lineTo(11.8f, 11.5f)
+                moveTo(3.5f, 16.5f); lineTo(9.8f, 16.5f)
+                moveTo(17f, 16.8f); lineTo(17f, 6.2f); lineTo(20.6f, 5.1f)
+            }
+            path(fill = ink) {
+                moveTo(15.0f, 18.8f)
+                curveTo(13.6f, 18.8f, 12.6f, 17.8f, 12.7f, 16.6f)
+                curveTo(12.8f, 15.3f, 14.0f, 14.4f, 15.4f, 14.4f)
+                curveTo(16.6f, 14.4f, 17.5f, 15.1f, 17.5f, 16.2f)
+                curveTo(17.5f, 17.6f, 16.4f, 18.8f, 15.0f, 18.8f)
+                close()
             }
         }
     }
 
+    // SF: text.badge.plus
     val PlaylistAdd: ImageVector by lazy {
-        icon("PlaylistAdd") {
-            path(fill = strokeFill) {
-                moveTo(14f, 10f); horizontalLineTo(3f); verticalLineTo(12f); horizontalLineTo(14f); close()
-                moveTo(14f, 6f); horizontalLineTo(3f); verticalLineTo(8f); horizontalLineTo(14f); close()
-                moveTo(18f, 14f); verticalLineTo(10f); horizontalLineTo(16f); verticalLineTo(14f)
-                horizontalLineTo(12f); verticalLineTo(16f); horizontalLineTo(16f); verticalLineTo(20f)
-                horizontalLineTo(18f); verticalLineTo(16f); horizontalLineTo(22f); verticalLineTo(14f); close()
-                moveTo(3f, 16f); horizontalLineTo(10f); verticalLineTo(14f); horizontalLineTo(3f); close()
+        icon("TextBadgePlus") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(3.5f, 6.5f); lineTo(18.5f, 6.5f)
+                moveTo(3.5f, 11.5f); lineTo(14.5f, 11.5f)
+                moveTo(3.5f, 16.5f); lineTo(11f, 16.5f)
+                moveTo(17.5f, 13.5f); lineTo(17.5f, 19.5f)
+                moveTo(14.5f, 16.5f); lineTo(20.5f, 16.5f)
             }
         }
     }
 
+    // SF: list.bullet (Apple Music Playing Next)
     val QueueMusic: ImageVector by lazy {
-        icon("QueueMusic") {
-            path(fill = strokeFill) {
-                moveTo(15f, 6f); horizontalLineTo(3f); verticalLineTo(8f); horizontalLineTo(15f); close()
-                moveTo(15f, 10f); horizontalLineTo(3f); verticalLineTo(12f); horizontalLineTo(15f); close()
-                moveTo(3f, 16f); horizontalLineTo(11f); verticalLineTo(14f); horizontalLineTo(3f); close()
-                moveTo(17f, 6f); verticalLineTo(14.18f); curveTo(16.69f, 14.07f, 16.35f, 14f, 16f, 14f)
-                curveTo(14.34f, 14f, 13f, 15.34f, 13f, 17f)
-                curveTo(13f, 18.66f, 14.34f, 20f, 16f, 20f)
-                curveTo(17.66f, 20f, 19f, 18.66f, 19f, 17f); verticalLineTo(8f)
-                horizontalLineTo(22f); verticalLineTo(6f); close()
+        icon("ListBullet") {
+            path(fill = ink) {
+                moveTo(4.3f, 7.2f); curveTo(3.6f, 7.2f, 3f, 6.6f, 3f, 5.9f)
+                curveTo(3f, 5.2f, 3.6f, 4.6f, 4.3f, 4.6f)
+                curveTo(5f, 4.6f, 5.6f, 5.2f, 5.6f, 5.9f)
+                curveTo(5.6f, 6.6f, 5f, 7.2f, 4.3f, 7.2f); close()
+                moveTo(4.3f, 13.3f); curveTo(3.6f, 13.3f, 3f, 12.7f, 3f, 12f)
+                curveTo(3f, 11.3f, 3.6f, 10.7f, 4.3f, 10.7f)
+                curveTo(5f, 10.7f, 5.6f, 11.3f, 5.6f, 12f)
+                curveTo(5.6f, 12.7f, 5f, 13.3f, 4.3f, 13.3f); close()
+                moveTo(4.3f, 19.4f); curveTo(3.6f, 19.4f, 3f, 18.8f, 3f, 18.1f)
+                curveTo(3f, 17.4f, 3.6f, 16.8f, 4.3f, 16.8f)
+                curveTo(5f, 16.8f, 5.6f, 17.4f, 5.6f, 18.1f)
+                curveTo(5.6f, 18.8f, 5f, 19.4f, 4.3f, 19.4f); close()
+            }
+            path(
+                stroke = ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(8.5f, 5.9f); lineTo(20.5f, 5.9f)
+                moveTo(8.5f, 12f); lineTo(20.5f, 12f)
+                moveTo(8.5f, 18.1f); lineTo(20.5f, 18.1f)
             }
         }
     }
 
+    // SF: waveform
     val AudioFile: ImageVector by lazy {
-        icon("AudioFile") {
-            path(fill = strokeFill) {
-                moveTo(14f, 2f); horizontalLineTo(6f); curveTo(4.9f, 2f, 4f, 2.9f, 4f, 4f)
-                verticalLineTo(20f); curveTo(4f, 21.1f, 4.9f, 22f, 6f, 22f); horizontalLineTo(18f)
-                curveTo(19.1f, 22f, 20f, 21.1f, 20f, 20f); verticalLineTo(8f); close()
-                moveTo(18f, 20f); horizontalLineTo(6f); verticalLineTo(4f); horizontalLineTo(13f)
-                verticalLineTo(9f); horizontalLineTo(18f); close()
-                moveTo(16f, 11f); horizontalLineTo(13f); verticalLineTo(14.55f)
-                curveTo(12.53f, 14.21f, 11.96f, 14f, 11.33f, 14f)
-                curveTo(9.86f, 14f, 8.67f, 15.19f, 8.67f, 16.67f)
-                curveTo(8.67f, 18.14f, 9.86f, 19.33f, 11.33f, 19.33f)
-                curveTo(12.81f, 19.33f, 14f, 18.14f, 14f, 16.67f); verticalLineTo(13f)
-                horizontalLineTo(16f); close()
+        icon("Waveform") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(4f, 10.5f); lineTo(4f, 13.5f)
+                moveTo(8f, 7f); lineTo(8f, 17f)
+                moveTo(12f, 4f); lineTo(12f, 20f)
+                moveTo(16f, 7.8f); lineTo(16f, 16.2f)
+                moveTo(20f, 10.5f); lineTo(20f, 13.5f)
             }
         }
     }
 
+    // SF: arrow.clockwise
     val Refresh: ImageVector by lazy {
-        icon("Refresh") {
-            path(fill = strokeFill) {
-                moveTo(17.65f, 6.35f)
-                curveTo(16.2f, 4.9f, 14.21f, 4f, 12f, 4f)
-                curveTo(7.58f, 4f, 4.01f, 7.58f, 4.01f, 12f)
-                curveTo(4.01f, 16.42f, 7.58f, 20f, 12f, 20f)
-                curveTo(15.73f, 20f, 18.84f, 17.45f, 19.73f, 14f)
-                horizontalLineTo(17.65f)
-                curveTo(16.83f, 16.33f, 14.61f, 18f, 12f, 18f)
-                curveTo(8.69f, 18f, 6f, 15.31f, 6f, 12f)
-                curveTo(6f, 8.69f, 8.69f, 6f, 12f, 6f)
-                curveTo(13.66f, 6f, 15.14f, 6.69f, 16.22f, 7.78f)
-                lineTo(13f, 11f); horizontalLineTo(20f); verticalLineTo(4f); close()
+        icon("ArrowClockwise") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.95f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(18.6f, 8.2f)
+                curveTo(17.2f, 5.8f, 14.8f, 4.3f, 12f, 4.3f)
+                curveTo(7.75f, 4.3f, 4.3f, 7.75f, 4.3f, 12f)
+                curveTo(4.3f, 16.25f, 7.75f, 19.7f, 12f, 19.7f)
+                curveTo(15.6f, 19.7f, 18.6f, 17.2f, 19.45f, 13.85f)
+                moveTo(19.2f, 4.4f); lineTo(19.2f, 8.6f); lineTo(15f, 8.6f)
             }
         }
     }
 
+    // SF: arrow.counterclockwise
     val RestartAlt: ImageVector by lazy {
-        icon("RestartAlt") {
-            path(fill = strokeFill) {
-                moveTo(12f, 5f); verticalLineTo(1f); lineTo(7f, 6f); lineTo(12f, 11f); verticalLineTo(7f)
-                curveTo(15.31f, 7f, 18f, 9.69f, 18f, 13f)
-                curveTo(18f, 16.31f, 15.31f, 19f, 12f, 19f)
-                curveTo(8.69f, 19f, 6f, 16.31f, 6f, 13f); horizontalLineTo(4f)
-                curveTo(4f, 17.42f, 7.58f, 21f, 12f, 21f)
-                curveTo(16.42f, 21f, 20f, 17.42f, 20f, 13f)
-                curveTo(20f, 8.58f, 16.42f, 5f, 12f, 5f); close()
+        icon("ArrowCounterclockwise") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.95f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(5.4f, 8.2f)
+                curveTo(6.8f, 5.8f, 9.2f, 4.3f, 12f, 4.3f)
+                curveTo(16.25f, 4.3f, 19.7f, 7.75f, 19.7f, 12f)
+                curveTo(19.7f, 16.25f, 16.25f, 19.7f, 12f, 19.7f)
+                curveTo(8.4f, 19.7f, 5.4f, 17.2f, 4.55f, 13.85f)
+                moveTo(4.8f, 4.4f); lineTo(4.8f, 8.6f); lineTo(9f, 8.6f)
             }
         }
     }
 
+    // SF: gearshape
     val Settings: ImageVector by lazy {
-        icon("Settings") {
-            path(fill = strokeFill) {
-                moveTo(19.14f, 12.94f); curveTo(19.18f, 12.64f, 19.2f, 12.33f, 19.2f, 12f)
-                curveTo(19.2f, 11.68f, 19.18f, 11.36f, 19.13f, 11.06f); lineTo(21.16f, 9.48f)
-                curveTo(21.34f, 9.34f, 21.39f, 9.07f, 21.28f, 8.87f); lineTo(19.36f, 5.55f)
-                curveTo(19.24f, 5.33f, 18.99f, 5.26f, 18.77f, 5.33f); lineTo(16.38f, 6.29f)
-                curveTo(15.88f, 5.91f, 15.35f, 5.59f, 14.76f, 5.35f); lineTo(14.4f, 2.81f)
-                curveTo(14.36f, 2.57f, 14.16f, 2.4f, 13.92f, 2.4f); horizontalLineTo(10.08f)
-                curveTo(9.84f, 2.4f, 9.65f, 2.57f, 9.61f, 2.81f); lineTo(9.25f, 5.35f)
-                curveTo(8.66f, 5.59f, 8.12f, 5.92f, 7.63f, 6.29f); lineTo(5.24f, 5.33f)
-                curveTo(5.02f, 5.25f, 4.77f, 5.33f, 4.65f, 5.55f); lineTo(2.74f, 8.87f)
-                curveTo(2.62f, 9.08f, 2.66f, 9.34f, 2.86f, 9.48f); lineTo(4.89f, 11.06f)
-                curveTo(4.84f, 11.36f, 4.8f, 11.69f, 4.8f, 12f)
-                curveTo(4.8f, 12.31f, 4.82f, 12.64f, 4.87f, 12.94f); lineTo(2.84f, 14.52f)
-                curveTo(2.66f, 14.66f, 2.61f, 14.93f, 2.72f, 15.13f); lineTo(4.64f, 18.45f)
-                curveTo(4.76f, 18.67f, 5.01f, 18.74f, 5.23f, 18.67f); lineTo(7.62f, 17.71f)
-                curveTo(8.12f, 18.09f, 8.65f, 18.41f, 9.24f, 18.65f); lineTo(9.6f, 21.19f)
-                curveTo(9.65f, 21.43f, 9.84f, 21.6f, 10.08f, 21.6f); horizontalLineTo(13.92f)
-                curveTo(14.16f, 21.6f, 14.36f, 21.43f, 14.39f, 21.19f); lineTo(14.75f, 18.65f)
-                curveTo(15.34f, 18.41f, 15.88f, 18.09f, 16.37f, 17.71f); lineTo(18.76f, 18.67f)
-                curveTo(18.98f, 18.75f, 19.23f, 18.67f, 19.35f, 18.45f); lineTo(21.27f, 15.13f)
-                curveTo(21.39f, 14.91f, 21.34f, 14.66f, 21.15f, 14.52f); close()
-                moveTo(12f, 15.6f); curveTo(10.02f, 15.6f, 8.4f, 13.98f, 8.4f, 12f)
-                curveTo(8.4f, 10.02f, 10.02f, 8.4f, 12f, 8.4f)
-                curveTo(13.98f, 8.4f, 15.6f, 10.02f, 15.6f, 12f)
-                curveTo(15.6f, 13.98f, 13.98f, 15.6f, 12f, 15.6f); close()
+        icon("Gearshape") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(10.3f, 3.6f)
+                curveTo(10.5f, 2.8f, 11.2f, 2.3f, 12f, 2.3f)
+                curveTo(12.8f, 2.3f, 13.5f, 2.8f, 13.7f, 3.6f)
+                lineTo(14.1f, 4.9f)
+                curveTo(14.7f, 5.1f, 15.2f, 5.4f, 15.7f, 5.8f)
+                lineTo(17f, 5.3f)
+                curveTo(17.8f, 5f, 18.7f, 5.3f, 19.1f, 6f)
+                curveTo(19.5f, 6.7f, 19.4f, 7.6f, 18.8f, 8.2f)
+                lineTo(17.8f, 9.1f)
+                curveTo(18f, 9.7f, 18.1f, 10.3f, 18.1f, 10.9f)
+                lineTo(19.4f, 11.3f)
+                curveTo(20.2f, 11.5f, 20.8f, 12.2f, 20.8f, 13f)
+                curveTo(20.8f, 13.8f, 20.2f, 14.5f, 19.4f, 14.7f)
+                lineTo(18.1f, 15.1f)
+                curveTo(17.9f, 15.7f, 17.6f, 16.2f, 17.2f, 16.7f)
+                lineTo(17.7f, 18f)
+                curveTo(18f, 18.8f, 17.7f, 19.7f, 17f, 20.1f)
+                curveTo(16.3f, 20.5f, 15.4f, 20.4f, 14.8f, 19.8f)
+                lineTo(13.9f, 18.8f)
+                curveTo(13.3f, 19f, 12.7f, 19.1f, 12f, 19.1f)
+                curveTo(11.3f, 19.1f, 10.7f, 19f, 10.1f, 18.8f)
+                lineTo(9.2f, 19.8f)
+                curveTo(8.6f, 20.4f, 7.7f, 20.5f, 7f, 20.1f)
+                curveTo(6.3f, 19.7f, 6f, 18.8f, 6.3f, 18f)
+                lineTo(6.8f, 16.7f)
+                curveTo(6.4f, 16.2f, 6.1f, 15.7f, 5.9f, 15.1f)
+                lineTo(4.6f, 14.7f)
+                curveTo(3.8f, 14.5f, 3.2f, 13.8f, 3.2f, 13f)
+                curveTo(3.2f, 12.2f, 3.8f, 11.5f, 4.6f, 11.3f)
+                lineTo(5.9f, 10.9f)
+                curveTo(5.9f, 10.3f, 6f, 9.7f, 6.2f, 9.1f)
+                lineTo(5.2f, 8.2f)
+                curveTo(4.6f, 7.6f, 4.5f, 6.7f, 4.9f, 6f)
+                curveTo(5.3f, 5.3f, 6.2f, 5f, 7f, 5.3f)
+                lineTo(8.3f, 5.8f)
+                curveTo(8.8f, 5.4f, 9.3f, 5.1f, 9.9f, 4.9f)
+                close()
+            }
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.75f
+            ) {
+                moveTo(15f, 12f)
+                curveTo(15f, 13.66f, 13.66f, 15f, 12f, 15f)
+                curveTo(10.34f, 15f, 9f, 13.66f, 9f, 12f)
+                curveTo(9f, 10.34f, 10.34f, 9f, 12f, 9f)
+                curveTo(13.66f, 9f, 15f, 10.34f, 15f, 12f)
+                close()
             }
         }
     }
 
+    // SF: trash
     val DeleteOutline: ImageVector by lazy {
-        icon("DeleteOutline") {
-            path(fill = strokeFill) {
-                moveTo(6f, 19f); curveTo(6f, 20.1f, 6.9f, 21f, 8f, 21f); horizontalLineTo(16f)
-                curveTo(17.1f, 21f, 18f, 20.1f, 18f, 19f); verticalLineTo(7f); horizontalLineTo(6f); close()
-                moveTo(8f, 9f); horizontalLineTo(16f); verticalLineTo(19f); horizontalLineTo(8f); close()
-                moveTo(15.5f, 4f); lineTo(14.5f, 3f); horizontalLineTo(9.5f); lineTo(8.5f, 4f)
-                horizontalLineTo(5f); verticalLineTo(6f); horizontalLineTo(19f); verticalLineTo(4f); close()
+        icon("Trash") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4f, 6.5f); lineTo(20f, 6.5f)
+                moveTo(9f, 6.5f); lineTo(9f, 4.8f)
+                curveTo(9f, 4f, 9.7f, 3.4f, 10.5f, 3.4f)
+                lineTo(13.5f, 3.4f)
+                curveTo(14.3f, 3.4f, 15f, 4f, 15f, 4.8f)
+                lineTo(15f, 6.5f)
+                moveTo(6.2f, 6.5f)
+                lineTo(7.1f, 18.6f)
+                curveTo(7.2f, 19.8f, 8.2f, 20.6f, 9.4f, 20.6f)
+                lineTo(14.6f, 20.6f)
+                curveTo(15.8f, 20.6f, 16.8f, 19.8f, 16.9f, 18.6f)
+                lineTo(17.8f, 6.5f)
+                moveTo(10.2f, 10.6f); lineTo(10.5f, 16.6f)
+                moveTo(13.8f, 10.6f); lineTo(13.5f, 16.6f)
             }
         }
     }
 
+    // SF: square.and.arrow.up (iconic iOS Share button!)
     val Share: ImageVector by lazy {
-        icon("Share") {
-            path(fill = strokeFill) {
-                moveTo(18f, 16.08f); curveTo(17.24f, 16.08f, 16.56f, 16.38f, 16.04f, 16.85f)
-                lineTo(8.91f, 12.7f); curveTo(8.96f, 12.47f, 9f, 12.24f, 9f, 12f)
-                curveTo(9f, 11.76f, 8.96f, 11.53f, 8.91f, 11.3f); lineTo(15.96f, 7.19f)
-                curveTo(16.5f, 7.69f, 17.21f, 8f, 18f, 8f)
-                curveTo(19.66f, 8f, 21f, 6.66f, 21f, 5f)
-                curveTo(21f, 3.34f, 19.66f, 2f, 18f, 2f)
-                curveTo(16.34f, 2f, 15f, 3.34f, 15f, 5f)
-                curveTo(15f, 5.24f, 15.04f, 5.47f, 15.09f, 5.7f); lineTo(8.04f, 9.81f)
-                curveTo(7.5f, 9.31f, 6.79f, 9f, 6f, 9f)
-                curveTo(4.34f, 9f, 3f, 10.34f, 3f, 12f)
-                curveTo(3f, 13.66f, 4.34f, 15f, 6f, 15f)
-                curveTo(6.79f, 15f, 7.5f, 14.69f, 8.04f, 14.19f); lineTo(15.16f, 18.35f)
-                curveTo(15.11f, 18.56f, 15.08f, 18.78f, 15.08f, 19f)
-                curveTo(15.08f, 20.61f, 16.39f, 21.92f, 18f, 21.92f)
-                curveTo(19.61f, 21.92f, 20.92f, 20.61f, 20.92f, 19f)
-                curveTo(20.92f, 17.39f, 19.61f, 16.08f, 18f, 16.08f); close()
+        icon("SquareAndArrowUp") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                // Arrow shaft & head
+                moveTo(12f, 14.5f); lineTo(12f, 3.5f)
+                moveTo(8.3f, 7.2f); lineTo(12f, 3.5f); lineTo(15.7f, 7.2f)
+                // Open rounded square box
+                moveTo(8.6f, 9.6f)
+                lineTo(6.8f, 9.6f)
+                curveTo(5.5f, 9.6f, 4.6f, 10.5f, 4.6f, 11.8f)
+                lineTo(4.6f, 18.2f)
+                curveTo(4.6f, 19.5f, 5.5f, 20.4f, 6.8f, 20.4f)
+                lineTo(17.2f, 20.4f)
+                curveTo(18.5f, 20.4f, 19.4f, 19.5f, 19.4f, 18.2f)
+                lineTo(19.4f, 11.8f)
+                curveTo(19.4f, 10.5f, 18.5f, 9.6f, 17.2f, 9.6f)
+                lineTo(15.4f, 9.6f)
             }
         }
     }
 
+    // SF: square.and.arrow.down
     val FileDownload: ImageVector by lazy {
-        icon("FileDownload") {
-            path(fill = strokeFill) {
-                moveTo(19f, 9f); horizontalLineTo(15f); verticalLineTo(3f); horizontalLineTo(9f)
-                verticalLineTo(9f); horizontalLineTo(5f); lineTo(12f, 16f); close()
-                moveTo(5f, 18f); verticalLineTo(20f); horizontalLineTo(19f); verticalLineTo(18f); close()
+        icon("SquareAndArrowDown") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 3.5f); lineTo(12f, 14.6f)
+                moveTo(8.4f, 11f); lineTo(12f, 14.6f); lineTo(15.6f, 11f)
+                moveTo(8.6f, 9.2f)
+                lineTo(6.8f, 9.2f)
+                curveTo(5.5f, 9.2f, 4.6f, 10.1f, 4.6f, 11.4f)
+                lineTo(4.6f, 18.2f)
+                curveTo(4.6f, 19.5f, 5.5f, 20.4f, 6.8f, 20.4f)
+                lineTo(17.2f, 20.4f)
+                curveTo(18.5f, 20.4f, 19.4f, 19.5f, 19.4f, 18.2f)
+                lineTo(19.4f, 11.4f)
+                curveTo(19.4f, 10.1f, 18.5f, 9.2f, 17.2f, 9.2f)
+                lineTo(15.4f, 9.2f)
             }
         }
     }
 
+    // SF: arrow.up.doc
     val FileUpload: ImageVector by lazy {
-        icon("FileUpload") {
-            path(fill = strokeFill) {
-                moveTo(9f, 16f); horizontalLineTo(15f); verticalLineTo(10f); horizontalLineTo(19f)
-                lineTo(12f, 3f); lineTo(5f, 10f); horizontalLineTo(9f); close()
-                moveTo(5f, 18f); verticalLineTo(20f); horizontalLineTo(19f); verticalLineTo(18f); close()
+        icon("ArrowUpDoc") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(7.4f, 3.5f)
+                lineTo(13.6f, 3.5f)
+                lineTo(18.6f, 8.5f)
+                lineTo(18.6f, 18.4f)
+                curveTo(18.6f, 19.6f, 17.7f, 20.5f, 16.5f, 20.5f)
+                lineTo(7.4f, 20.5f)
+                curveTo(6.2f, 20.5f, 5.4f, 19.6f, 5.4f, 18.4f)
+                lineTo(5.4f, 5.6f)
+                curveTo(5.4f, 4.4f, 6.2f, 3.5f, 7.4f, 3.5f)
+                close()
+                moveTo(13.4f, 3.8f); lineTo(13.4f, 8.6f); lineTo(18.3f, 8.6f)
+                moveTo(12f, 16.8f); lineTo(12f, 11.2f)
+                moveTo(9.4f, 13.8f); lineTo(12f, 11.2f); lineTo(14.6f, 13.8f)
             }
         }
     }
 
+    // SF: info.circle
     val Info: ImageVector by lazy {
-        icon("Info") {
-            path(fill = strokeFill) {
-                moveTo(11f, 7f); horizontalLineTo(13f); verticalLineTo(9f); horizontalLineTo(11f); close()
-                moveTo(11f, 11f); horizontalLineTo(13f); verticalLineTo(17f); horizontalLineTo(11f); close()
-                moveTo(12f, 2f); curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
-                curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
-                curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
-                curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f); close()
-                moveTo(12f, 20f); curveTo(7.59f, 20f, 4f, 16.41f, 4f, 12f)
-                curveTo(4f, 7.59f, 7.59f, 4f, 12f, 4f)
-                curveTo(16.41f, 4f, 20f, 7.59f, 20f, 12f)
-                curveTo(20f, 16.41f, 16.41f, 20f, 12f, 20f); close()
+        icon("InfoCircle") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f
+            ) {
+                moveTo(20.6f, 12f)
+                curveTo(20.6f, 16.75f, 16.75f, 20.6f, 12f, 20.6f)
+                curveTo(7.25f, 20.6f, 3.4f, 16.75f, 3.4f, 12f)
+                curveTo(3.4f, 7.25f, 7.25f, 3.4f, 12f, 3.4f)
+                curveTo(16.75f, 3.4f, 20.6f, 7.25f, 20.6f, 12f)
+                close()
+            }
+            path(
+                stroke = ink,
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(12f, 11.3f); lineTo(12f, 16.4f)
+            }
+            path(fill = ink) {
+                moveTo(12f, 9.1f)
+                curveTo(11.3f, 9.1f, 10.75f, 8.55f, 10.75f, 7.85f)
+                curveTo(10.75f, 7.15f, 11.3f, 6.6f, 12f, 6.6f)
+                curveTo(12.7f, 6.6f, 13.25f, 7.15f, 13.25f, 7.85f)
+                curveTo(13.25f, 8.55f, 12.7f, 9.1f, 12f, 9.1f)
+                close()
             }
         }
     }
 
+    // SF: square.and.pencil
     val EditRename: ImageVector by lazy {
-        icon("EditRename") {
-            path(fill = strokeFill) {
-                moveTo(3f, 17.25f); verticalLineTo(21f); horizontalLineTo(6.75f)
-                lineTo(17.81f, 9.94f); lineTo(14.06f, 6.19f); close()
-                moveTo(20.71f, 7.04f); curveTo(21.1f, 6.65f, 21.1f, 6.02f, 20.71f, 5.63f)
-                lineTo(18.37f, 3.29f); curveTo(17.98f, 2.9f, 17.35f, 2.9f, 16.96f, 3.29f)
-                lineTo(15.13f, 5.12f); lineTo(18.88f, 8.87f); close()
+        icon("SquareAndPencil") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12.4f, 5f)
+                lineTo(6.6f, 5f)
+                curveTo(5.1f, 5f, 4f, 6.1f, 4f, 7.6f)
+                lineTo(4f, 17.6f)
+                curveTo(4f, 19.1f, 5.1f, 20.2f, 6.6f, 20.2f)
+                lineTo(16.6f, 20.2f)
+                curveTo(18.1f, 20.2f, 19.2f, 19.1f, 19.2f, 17.6f)
+                lineTo(19.2f, 11.8f)
+                moveTo(11f, 13.4f)
+                lineTo(18.6f, 5.8f)
+                curveTo(19.3f, 5.1f, 19.3f, 4f, 18.6f, 3.3f)
+                curveTo(17.9f, 2.6f, 16.8f, 2.6f, 16.1f, 3.3f)
+                lineTo(8.5f, 10.9f)
+                lineTo(8f, 14f)
+                close()
             }
         }
     }
 
+    // SF: opticaldisc (Albums outline)
     val Album: ImageVector by lazy {
-        icon("Album") {
-            path(fill = strokeFill) {
-                moveTo(12f, 2f); curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
-                curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
-                curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
-                curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f); close()
-                moveTo(12f, 20f); curveTo(7.59f, 20f, 4f, 16.41f, 4f, 12f)
-                curveTo(4f, 7.59f, 7.59f, 4f, 12f, 4f)
-                curveTo(16.41f, 4f, 20f, 7.59f, 20f, 12f)
-                curveTo(20f, 16.41f, 16.41f, 20f, 12f, 20f); close()
-                moveTo(12f, 7.5f); curveTo(9.52f, 7.5f, 7.5f, 9.52f, 7.5f, 12f)
-                curveTo(7.5f, 14.48f, 9.52f, 16.5f, 12f, 16.5f)
-                curveTo(14.48f, 16.5f, 16.5f, 14.48f, 16.5f, 12f)
-                curveTo(16.5f, 9.52f, 14.48f, 7.5f, 12f, 7.5f); close()
-                moveTo(12f, 13f); curveTo(11.45f, 13f, 11f, 12.55f, 11f, 12f)
-                curveTo(11f, 11.45f, 11.45f, 11f, 12f, 11f)
-                curveTo(12.55f, 11f, 13f, 11.45f, 13f, 12f)
-                curveTo(13f, 12.55f, 12.55f, 13f, 12f, 13f); close()
+        icon("OpticalDisc") {
+            path(stroke = ink, strokeLineWidth = 1.85f) {
+                moveTo(20.8f, 12f)
+                curveTo(20.8f, 16.86f, 16.86f, 20.8f, 12f, 20.8f)
+                curveTo(7.14f, 20.8f, 3.2f, 16.86f, 3.2f, 12f)
+                curveTo(3.2f, 7.14f, 7.14f, 3.2f, 12f, 3.2f)
+                curveTo(16.86f, 3.2f, 20.8f, 7.14f, 20.8f, 12f)
+                close()
+                moveTo(15.2f, 12f)
+                curveTo(15.2f, 13.77f, 13.77f, 15.2f, 12f, 15.2f)
+                curveTo(10.23f, 15.2f, 8.8f, 13.77f, 8.8f, 12f)
+                curveTo(8.8f, 10.23f, 10.23f, 8.8f, 12f, 8.8f)
+                curveTo(13.77f, 8.8f, 15.2f, 10.23f, 15.2f, 12f)
+                close()
+            }
+            path(fill = ink) {
+                moveTo(13.2f, 12f)
+                curveTo(13.2f, 12.66f, 12.66f, 13.2f, 12f, 13.2f)
+                curveTo(11.34f, 13.2f, 10.8f, 12.66f, 10.8f, 12f)
+                curveTo(10.8f, 11.34f, 11.34f, 10.8f, 12f, 10.8f)
+                curveTo(12.66f, 10.8f, 13.2f, 11.34f, 13.2f, 12f)
+                close()
             }
         }
     }
 
+    // SF: opticaldisc.fill (Albums active tab)
+    val AlbumFilled: ImageVector by lazy {
+        icon("OpticalDiscFill") {
+            path(
+                fill = ink,
+                pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            ) {
+                moveTo(21.1f, 12f)
+                curveTo(21.1f, 17.03f, 17.03f, 21.1f, 12f, 21.1f)
+                curveTo(6.97f, 21.1f, 2.9f, 17.03f, 2.9f, 12f)
+                curveTo(2.9f, 6.97f, 6.97f, 2.9f, 12f, 2.9f)
+                curveTo(17.03f, 2.9f, 21.1f, 6.97f, 21.1f, 12f)
+                close()
+                moveTo(15.2f, 12f)
+                curveTo(15.2f, 13.77f, 13.77f, 15.2f, 12f, 15.2f)
+                curveTo(10.23f, 15.2f, 8.8f, 13.77f, 8.8f, 12f)
+                curveTo(8.8f, 10.23f, 10.23f, 8.8f, 12f, 8.8f)
+                curveTo(13.77f, 8.8f, 15.2f, 10.23f, 15.2f, 12f)
+                close()
+            }
+            path(fill = ink) {
+                moveTo(13.3f, 12f)
+                curveTo(13.3f, 12.72f, 12.72f, 13.3f, 12f, 13.3f)
+                curveTo(11.28f, 13.3f, 10.7f, 12.72f, 10.7f, 12f)
+                curveTo(10.7f, 11.28f, 11.28f, 10.7f, 12f, 10.7f)
+                curveTo(12.72f, 10.7f, 13.3f, 11.28f, 13.3f, 12f)
+                close()
+            }
+        }
+    }
+
+    // SF: person.crop.circle (Artists outline)
     val Person: ImageVector by lazy {
-        icon("Person") {
-            path(fill = strokeFill) {
-                moveTo(12f, 6f); curveTo(13.1f, 6f, 14f, 6.9f, 14f, 8f)
-                curveTo(14f, 9.1f, 13.1f, 10f, 12f, 10f)
-                curveTo(10.9f, 10f, 10f, 9.1f, 10f, 8f)
-                curveTo(10f, 6.9f, 10.9f, 6f, 12f, 6f); close()
-                moveTo(12f, 15f); curveTo(14.7f, 15f, 17.8f, 16.29f, 18f, 17.01f)
-                verticalLineTo(18f); horizontalLineTo(6f); verticalLineTo(17f)
-                curveTo(6.2f, 16.29f, 9.3f, 15f, 12f, 15f); close()
-                moveTo(12f, 4f); curveTo(9.79f, 4f, 8f, 5.79f, 8f, 8f)
-                curveTo(8f, 10.21f, 9.79f, 12f, 12f, 12f)
-                curveTo(14.21f, 12f, 16f, 10.21f, 16f, 8f)
-                curveTo(16f, 5.79f, 14.21f, 4f, 12f, 4f); close()
-                moveTo(12f, 13f); curveTo(9.33f, 13f, 4f, 14.34f, 4f, 17f)
-                verticalLineTo(20f); horizontalLineTo(20f); verticalLineTo(17f)
-                curveTo(20f, 14.34f, 14.67f, 13f, 12f, 13f); close()
+        icon("PersonCircle") {
+            path(stroke = ink, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round) {
+                moveTo(20.6f, 12f)
+                curveTo(20.6f, 16.75f, 16.75f, 20.6f, 12f, 20.6f)
+                curveTo(7.25f, 20.6f, 3.4f, 16.75f, 3.4f, 12f)
+                curveTo(3.4f, 7.25f, 7.25f, 3.4f, 12f, 3.4f)
+                curveTo(16.75f, 3.4f, 20.6f, 7.25f, 20.6f, 12f)
+                close()
+                moveTo(14.8f, 9.6f)
+                curveTo(14.8f, 11.15f, 13.55f, 12.4f, 12f, 12.4f)
+                curveTo(10.45f, 12.4f, 9.2f, 11.15f, 9.2f, 9.6f)
+                curveTo(9.2f, 8.05f, 10.45f, 6.8f, 12f, 6.8f)
+                curveTo(13.55f, 6.8f, 14.8f, 8.05f, 14.8f, 9.6f)
+                close()
+                moveTo(6.3f, 18.2f)
+                curveTo(7.5f, 16.1f, 9.6f, 14.9f, 12f, 14.9f)
+                curveTo(14.4f, 14.9f, 16.5f, 16.1f, 17.7f, 18.2f)
             }
         }
     }
 
+    // SF: person.crop.circle.fill (Artists active tab)
+    val PersonFilled: ImageVector by lazy {
+        icon("PersonCircleFill") {
+            path(
+                fill = ink,
+                pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            ) {
+                moveTo(21.1f, 12f)
+                curveTo(21.1f, 17.03f, 17.03f, 21.1f, 12f, 21.1f)
+                curveTo(6.97f, 21.1f, 2.9f, 17.03f, 2.9f, 12f)
+                curveTo(2.9f, 6.97f, 6.97f, 2.9f, 12f, 2.9f)
+                curveTo(17.03f, 2.9f, 21.1f, 6.97f, 21.1f, 12f)
+                close()
+                moveTo(15.1f, 9.4f)
+                curveTo(15.1f, 11.11f, 13.71f, 12.5f, 12f, 12.5f)
+                curveTo(10.29f, 12.5f, 8.9f, 11.11f, 8.9f, 9.4f)
+                curveTo(8.9f, 7.69f, 10.29f, 6.3f, 12f, 6.3f)
+                curveTo(13.71f, 6.3f, 15.1f, 7.69f, 15.1f, 9.4f)
+                close()
+                moveTo(18.2f, 18.2f)
+                curveTo(16.8f, 15.6f, 14.5f, 14.5f, 12f, 14.5f)
+                curveTo(9.5f, 14.5f, 7.2f, 15.6f, 5.8f, 18.2f)
+                curveTo(7.4f, 19.6f, 9.6f, 20.4f, 12f, 20.4f)
+                curveTo(14.4f, 20.4f, 16.6f, 19.6f, 18.2f, 18.2f)
+                close()
+            }
+        }
+    }
+
+    // SF: slider.horizontal.3 (signature iOS controls icon)
     val TuneEqualizer: ImageVector by lazy {
-        icon("TuneEqualizer") {
-            path(fill = strokeFill) {
-                moveTo(3f, 17f); verticalLineTo(19f); horizontalLineTo(9f); verticalLineTo(17f); close()
-                moveTo(3f, 5f); verticalLineTo(7f); horizontalLineTo(13f); verticalLineTo(5f); close()
-                moveTo(13f, 21f); verticalLineTo(19f); horizontalLineTo(21f); verticalLineTo(17f)
-                horizontalLineTo(13f); verticalLineTo(15f); horizontalLineTo(11f); verticalLineTo(21f); close()
-                moveTo(7f, 9f); verticalLineTo(11f); horizontalLineTo(3f); verticalLineTo(13f)
-                horizontalLineTo(7f); verticalLineTo(15f); horizontalLineTo(9f); verticalLineTo(9f); close()
-                moveTo(21f, 13f); verticalLineTo(11f); horizontalLineTo(11f); verticalLineTo(13f); close()
-                moveTo(15f, 9f); horizontalLineTo(17f); verticalLineTo(7f); horizontalLineTo(21f)
-                verticalLineTo(5f); horizontalLineTo(17f); verticalLineTo(3f); horizontalLineTo(15f); close()
+        icon("SliderHorizontal3") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(3.5f, 6.5f); lineTo(7.4f, 6.5f)
+                moveTo(11.6f, 6.5f); lineTo(20.5f, 6.5f)
+                moveTo(3.5f, 12f); lineTo(12.4f, 12f)
+                moveTo(16.6f, 12f); lineTo(20.5f, 12f)
+                moveTo(3.5f, 17.5f); lineTo(6.4f, 17.5f)
+                moveTo(10.6f, 17.5f); lineTo(20.5f, 17.5f)
+            }
+            path(stroke = ink, strokeLineWidth = 1.85f) {
+                // Knob 1
+                moveTo(11.6f, 6.5f)
+                curveTo(11.6f, 7.66f, 10.66f, 8.6f, 9.5f, 8.6f)
+                curveTo(8.34f, 8.6f, 7.4f, 7.66f, 7.4f, 6.5f)
+                curveTo(7.4f, 5.34f, 8.34f, 4.4f, 9.5f, 4.4f)
+                curveTo(10.66f, 4.4f, 11.6f, 5.34f, 11.6f, 6.5f); close()
+                // Knob 2
+                moveTo(16.6f, 12f)
+                curveTo(16.6f, 13.16f, 15.66f, 14.1f, 14.5f, 14.1f)
+                curveTo(13.34f, 14.1f, 12.4f, 13.16f, 12.4f, 12f)
+                curveTo(12.4f, 10.84f, 13.34f, 9.9f, 14.5f, 9.9f)
+                curveTo(15.66f, 9.9f, 16.6f, 10.84f, 16.6f, 12f); close()
+                // Knob 3
+                moveTo(10.6f, 17.5f)
+                curveTo(10.6f, 18.66f, 9.66f, 19.6f, 8.5f, 19.6f)
+                curveTo(7.34f, 19.6f, 6.4f, 18.66f, 6.4f, 17.5f)
+                curveTo(6.4f, 16.34f, 7.34f, 15.4f, 8.5f, 15.4f)
+                curveTo(9.66f, 15.4f, 10.6f, 16.34f, 10.6f, 17.5f); close()
             }
         }
     }
 
+    // SF: eye.slash
     val VisibilityOff: ImageVector by lazy {
-        icon("VisibilityOff") {
-            path(fill = strokeFill) {
-                moveTo(12f, 6f); curveTo(15.79f, 6f, 19.17f, 8.13f, 20.82f, 11.5f)
-                curveTo(20.23f, 12.72f, 19.39f, 13.77f, 18.39f, 14.62f); lineTo(19.8f, 16.03f)
-                curveTo(21.19f, 14.87f, 22.3f, 13.31f, 23f, 11.5f)
-                curveTo(21.27f, 7.11f, 17f, 4f, 12f, 4f)
-                curveTo(10.73f, 4f, 9.51f, 4.2f, 8.36f, 4.57f); lineTo(10.01f, 6.22f)
-                curveTo(10.66f, 6.08f, 11.32f, 6f, 12f, 6f); close()
-                moveTo(2.01f, 3.87f); lineTo(4.69f, 6.55f)
-                curveTo(3.06f, 7.83f, 1.77f, 9.53f, 1f, 11.5f)
-                curveTo(2.73f, 15.89f, 7f, 19f, 12f, 19f)
-                curveTo(13.52f, 19f, 14.97f, 18.7f, 16.3f, 18.18f); lineTo(19.73f, 21.61f)
-                lineTo(21.14f, 20.2f); lineTo(3.42f, 2.46f); close()
-                moveTo(12f, 17f); curveTo(8.21f, 17f, 4.83f, 14.87f, 3.18f, 11.5f)
-                curveTo(3.87f, 10.08f, 4.91f, 8.88f, 6.17f, 8.03f); lineTo(8.05f, 9.91f)
-                curveTo(7.71f, 10.39f, 7.5f, 10.97f, 7.5f, 11.6f)
-                curveTo(7.5f, 13.26f, 8.84f, 14.6f, 10.5f, 14.6f)
-                curveTo(11.13f, 14.6f, 11.71f, 14.39f, 12.19f, 14.05f); lineTo(14.67f, 16.53f)
-                curveTo(13.82f, 16.84f, 12.93f, 17f, 12f, 17f); close()
+        icon("EyeSlash") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4f, 4f); lineTo(20f, 20f)
+                moveTo(9.8f, 6.3f)
+                curveTo(10.5f, 6.1f, 11.2f, 6f, 12f, 6f)
+                curveTo(16.6f, 6f, 20f, 9.5f, 21.3f, 12f)
+                curveTo(20.6f, 13.3f, 19.4f, 14.9f, 17.7f, 16.1f)
+                moveTo(14.5f, 17.5f)
+                curveTo(13.7f, 17.8f, 12.9f, 18f, 12f, 18f)
+                curveTo(7.4f, 18f, 4f, 14.5f, 2.7f, 12f)
+                curveTo(3.5f, 10.4f, 4.9f, 8.7f, 6.9f, 7.4f)
+                moveTo(9.9f, 9.9f)
+                curveTo(9.4f, 10.5f, 9.1f, 11.2f, 9.1f, 12f)
+                curveTo(9.1f, 13.6f, 10.4f, 14.9f, 12f, 14.9f)
+                curveTo(12.8f, 14.9f, 13.5f, 14.6f, 14.1f, 14.1f)
             }
         }
     }
 
+    // SF: eye
     val Visibility: ImageVector by lazy {
-        icon("Visibility") {
-            path(fill = strokeFill) {
-                moveTo(12f, 6f); curveTo(15.79f, 6f, 19.17f, 8.13f, 20.82f, 11.5f)
-                curveTo(19.17f, 14.87f, 15.79f, 17f, 12f, 17f)
-                curveTo(8.21f, 17f, 4.83f, 14.87f, 3.18f, 11.5f)
-                curveTo(4.83f, 8.13f, 8.21f, 6f, 12f, 6f); close()
-                moveTo(12f, 4f); curveTo(7f, 4f, 2.73f, 7.11f, 1f, 11.5f)
-                curveTo(2.73f, 15.89f, 7f, 19f, 12f, 19f)
-                curveTo(17f, 19f, 21.27f, 15.89f, 23f, 11.5f)
-                curveTo(21.27f, 7.11f, 17f, 4f, 12f, 4f); close()
-                moveTo(12f, 9f); curveTo(13.38f, 9f, 14.5f, 10.12f, 14.5f, 11.5f)
-                curveTo(14.5f, 12.88f, 13.38f, 14f, 12f, 14f)
-                curveTo(10.62f, 14f, 9.5f, 12.88f, 9.5f, 11.5f)
-                curveTo(9.5f, 10.12f, 10.62f, 9f, 12f, 9f); close()
+        icon("Eye") {
+            path(
+                stroke = ink,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(2.6f, 12f)
+                curveTo(4f, 8.9f, 7.6f, 5.8f, 12f, 5.8f)
+                curveTo(16.4f, 5.8f, 20f, 8.9f, 21.4f, 12f)
+                curveTo(20f, 15.1f, 16.4f, 18.2f, 12f, 18.2f)
+                curveTo(7.6f, 18.2f, 4f, 15.1f, 2.6f, 12f)
+                close()
+                moveTo(15f, 12f)
+                curveTo(15f, 13.66f, 13.66f, 15f, 12f, 15f)
+                curveTo(10.34f, 15f, 9f, 13.66f, 9f, 12f)
+                curveTo(9f, 10.34f, 10.34f, 9f, 12f, 9f)
+                curveTo(13.66f, 9f, 15f, 10.34f, 15f, 12f)
+                close()
             }
         }
     }
 
+    // SF: moon.fill (smooth Apple crescent moon)
     val Bedtime: ImageVector by lazy {
-        icon("Bedtime") {
-            path(fill = strokeFill) {
-                moveTo(11.1f, 12.08f)
-                curveTo(8.77f, 7.57f, 10.6f, 3.6f, 11.63f, 2.01f)
-                curveTo(6.27f, 2.2f, 1.98f, 6.59f, 1.98f, 12f)
-                curveTo(1.98f, 17.52f, 6.46f, 22f, 11.98f, 22f)
-                curveTo(15.27f, 22f, 18.18f, 20.41f, 20.01f, 17.96f)
-                curveTo(16.05f, 17.8f, 13.08f, 15.9f, 11.1f, 12.08f); close()
+        icon("MoonFill") {
+            path(fill = ink) {
+                moveTo(19.9f, 14.9f)
+                curveTo(18.7f, 15.4f, 17.4f, 15.7f, 16f, 15.7f)
+                curveTo(10.6f, 15.7f, 6.3f, 11.4f, 6.3f, 6f)
+                curveTo(6.3f, 4.9f, 6.5f, 3.8f, 6.9f, 2.8f)
+                curveTo(3.9f, 4.4f, 2f, 7.6f, 2f, 11.3f)
+                curveTo(2f, 16.8f, 6.5f, 21.2f, 12f, 21.2f)
+                curveTo(15.6f, 21.2f, 18.7f, 19.3f, 20.5f, 16.4f)
+                curveTo(20.9f, 15.7f, 20.6f, 14.6f, 19.9f, 14.9f)
+                close()
             }
         }
     }
 }
 
 /**
- * Solid single eighth-note icon matching M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z in the Solid Dark UI.
+ * Iconic Apple Music double-beamed note glyph (SF: music.note.2) used for tracks without embedded art.
  */
 @Composable
 fun MusicNoteBoxIcon(
@@ -554,26 +931,52 @@ fun MusicNoteBoxIcon(
 ) {
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        drawCircle(
+
+        // Slanted top connecting beam
+        val beam = Path().apply {
+            moveTo(9.1f * s, 5.7f * s)
+            lineTo(18.7f * s, 3.4f * s)
+            cubicTo(19.35f * s, 3.25f * s, 19.9f * s, 3.72f * s, 19.9f * s, 4.38f * s)
+            lineTo(19.9f * s, 7.2f * s)
+            lineTo(9.1f * s, 9.8f * s)
+            close()
+        }
+        drawPath(beam, color = color)
+
+        // Left & right stems
+        drawRoundRect(
             color = color,
-            radius = 4f * s,
-            center = Offset(10f * s, 17f * s)
+            topLeft = Offset(9.1f * s, 6.4f * s),
+            size = Size(1.9f * s, 11.4f * s),
+            cornerRadius = CornerRadius(0.95f * s, 0.95f * s)
         )
-        drawRect(
+        drawRoundRect(
             color = color,
-            topLeft = Offset(12f * s, 3f * s),
-            size = Size(2f * s, 14f * s)
+            topLeft = Offset(18.0f * s, 4.3f * s),
+            size = Size(1.9f * s, 11.4f * s),
+            cornerRadius = CornerRadius(0.95f * s, 0.95f * s)
         )
-        drawRect(
-            color = color,
-            topLeft = Offset(12f * s, 3f * s),
-            size = Size(6f * s, 4f * s)
-        )
+
+        // Tilted oval noteheads (signature Apple Music silhouette)
+        rotate(degrees = -18f, pivot = Offset(7.4f * s, 17.6f * s)) {
+            drawOval(
+                color = color,
+                topLeft = Offset(3.9f * s, 15.1f * s),
+                size = Size(7.1f * s, 5.1f * s)
+            )
+        }
+        rotate(degrees = -18f, pivot = Offset(16.3f * s, 15.6f * s)) {
+            drawOval(
+                color = color,
+                topLeft = Offset(12.8f * s, 13.1f * s),
+                size = Size(7.1f * s, 5.1f * s)
+            )
+        }
     }
 }
 
 /**
- * Three vertical solid circular dots matching the header & track 3-dot icon in the Solid Dark UI.
+ * Authentic iOS horizontal ellipsis (•••, SF: ellipsis) replacing Android vertical 3-dots.
  */
 @Composable
 fun DiamondMoreIcon(
@@ -583,20 +986,20 @@ fun DiamondMoreIcon(
 ) {
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val r = 2.05f * s
-        val ys = floatArrayOf(5f, 12f, 19f)
-        for (cy in ys) {
+        val r = 2.0f * s
+        val xs = floatArrayOf(5.2f, 12f, 18.8f)
+        for (cx in xs) {
             drawCircle(
                 color = color,
                 radius = r,
-                center = Offset(12f * s, cy * s)
+                center = Offset(cx * s, 12f * s)
             )
         }
     }
 }
 
 /**
- * Animated 3-bar equalizer indicator shown on the currently playing track pill.
+ * Animated 3-bar equalizer indicator shown on the currently playing track artwork.
  */
 @Composable
 fun EqualizerBars(
@@ -606,7 +1009,7 @@ fun EqualizerBars(
 ) {
     val transition = rememberInfiniteTransition(label = "eqBars")
     val b1 by transition.animateFloat(
-        initialValue = 0.35f,
+        initialValue = 0.32f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 360, easing = EaseInOut),
@@ -615,7 +1018,7 @@ fun EqualizerBars(
         label = "eq1"
     )
     val b2 by transition.animateFloat(
-        initialValue = 0.35f,
+        initialValue = 0.32f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 360, easing = EaseInOut),
@@ -625,7 +1028,7 @@ fun EqualizerBars(
         label = "eq2"
     )
     val b3 by transition.animateFloat(
-        initialValue = 0.35f,
+        initialValue = 0.32f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 360, easing = EaseInOut),
@@ -638,8 +1041,8 @@ fun EqualizerBars(
     Canvas(modifier = modifier.size(width = 13.dp, height = 14.dp)) {
         val barW = 2.5.dp.toPx()
         val gap = 2.5.dp.toPx()
-        val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-        val scales = if (isPlaying) floatArrayOf(b1, b2, b3) else floatArrayOf(0.38f, 0.38f, 0.38f)
+        val radius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+        val scales = if (isPlaying) floatArrayOf(b1, b2, b3) else floatArrayOf(0.36f, 0.36f, 0.36f)
         for (i in 0 until 3) {
             val h = (size.height * scales[i]).coerceAtLeast(barW)
             drawRoundRect(
@@ -652,6 +1055,7 @@ fun EqualizerBars(
     }
 }
 
+// SF: line.3.horizontal
 @Composable
 fun HamburgerMenuIcon(
     color: Color,
@@ -660,13 +1064,14 @@ fun HamburgerMenuIcon(
 ) {
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val sw = 2.2f * s
-        drawLine(color, Offset(4f * s, 7f * s), Offset(20f * s, 7f * s), sw, StrokeCap.Round)
-        drawLine(color, Offset(4f * s, 12f * s), Offset(16f * s, 12f * s), sw, StrokeCap.Round)
-        drawLine(color, Offset(4f * s, 17f * s), Offset(20f * s, 17f * s), sw, StrokeCap.Round)
+        val sw = 1.95f * s
+        drawLine(color, Offset(4f * s, 6.8f * s), Offset(20f * s, 6.8f * s), sw, StrokeCap.Round)
+        drawLine(color, Offset(4f * s, 12f * s), Offset(20f * s, 12f * s), sw, StrokeCap.Round)
+        drawLine(color, Offset(4f * s, 17.2f * s), Offset(20f * s, 17.2f * s), sw, StrokeCap.Round)
     }
 }
 
+// SF: magnifyingglass
 @Composable
 fun SharpSearchIcon(
     color: Color,
@@ -675,23 +1080,24 @@ fun SharpSearchIcon(
 ) {
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val sw = 2.1f * s
+        val sw = 1.95f * s
         drawCircle(
             color = color,
-            radius = 7f * s,
-            center = Offset(11f * s, 11f * s),
+            radius = 6.7f * s,
+            center = Offset(10.6f * s, 10.6f * s),
             style = Stroke(width = sw)
         )
         drawLine(
             color = color,
-            start = Offset(16.5f * s, 16.5f * s),
-            end = Offset(21f * s, 21f * s),
+            start = Offset(15.6f * s, 15.6f * s),
+            end = Offset(20.6f * s, 20.6f * s),
             strokeWidth = sw,
             cap = StrokeCap.Round
         )
     }
 }
 
+// SF: arrow.counterclockwise
 @Composable
 fun ResetCircleIcon(
     color: Color,
@@ -700,25 +1106,26 @@ fun ResetCircleIcon(
 ) {
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val sw = 2.1f * s
+        val sw = 2.0f * s
         drawArc(
             color = color,
-            startAngle = 0f,
-            sweepAngle = 315f,
+            startAngle = -140f,
+            sweepAngle = 295f,
             useCenter = false,
-            topLeft = Offset(3f * s, 3f * s),
-            size = Size(18f * s, 18f * s),
+            topLeft = Offset(3.8f * s, 3.8f * s),
+            size = Size(16.4f * s, 16.4f * s),
             style = Stroke(width = sw, cap = StrokeCap.Round)
         )
         val head = Path().apply {
-            moveTo(21f * s, 3f * s)
-            lineTo(21f * s, 9f * s)
-            lineTo(15f * s, 9f * s)
+            moveTo(4.6f * s, 3.8f * s)
+            lineTo(4.6f * s, 8.8f * s)
+            lineTo(9.6f * s, 8.8f * s)
         }
         drawPath(head, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
+// SF: chevron.down
 @Composable
 fun SharpChevronDownIcon(
     color: Color,
@@ -728,14 +1135,15 @@ fun SharpChevronDownIcon(
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f
         val path = Path().apply {
-            moveTo(6f * s, 9f * s)
-            lineTo(12f * s, 15f * s)
-            lineTo(18f * s, 9f * s)
+            moveTo(5.6f * s, 9f * s)
+            lineTo(12f * s, 15.4f * s)
+            lineTo(18.4f * s, 9f * s)
         }
-        drawPath(path, color = color, style = Stroke(2.2f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(path, color = color, style = Stroke(2.15f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
+// SF: chevron.right
 @Composable
 fun SharpChevronRightIcon(
     color: Color,
@@ -745,212 +1153,225 @@ fun SharpChevronRightIcon(
     Canvas(modifier = modifier.size(size)) {
         val s = this.size.minDimension / 24f
         val path = Path().apply {
-            moveTo(9f * s, 6f * s)
-            lineTo(15f * s, 12f * s)
-            lineTo(9f * s, 18f * s)
+            moveTo(9.2f * s, 5.6f * s)
+            lineTo(15.6f * s, 12f * s)
+            lineTo(9.2f * s, 18.4f * s)
         }
-        drawPath(path, color = color, style = Stroke(2.2f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(path, color = color, style = Stroke(2.15f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
+// SF: minus
 @Composable
 fun SharpMinusIcon(color: Color, size: Dp = 14.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        drawLine(color, Offset(5f * s, 12f * s), Offset(19f * s, 12f * s), 2.4f * s, StrokeCap.Round)
+        drawLine(color, Offset(5f * s, 12f * s), Offset(19f * s, 12f * s), 2.15f * s, StrokeCap.Round)
     }
 }
 
+// SF: plus
 @Composable
 fun SharpPlusIcon(color: Color, size: Dp = 14.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val sw = 2.4f * s
+        val sw = 2.15f * s
         drawLine(color, Offset(12f * s, 5f * s), Offset(12f * s, 19f * s), sw, StrokeCap.Round)
         drawLine(color, Offset(5f * s, 12f * s), Offset(19f * s, 12f * s), sw, StrokeCap.Round)
     }
 }
 
+// SF: play.fill
 @Composable
 fun TransportPlayIcon(color: Color, size: Dp = 28.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
         val path = Path().apply {
-            moveTo(8.2f * s, 5.2f * s)
-            cubicTo(8.2f * s, 4.15f * s, 9.35f * s, 3.52f * s, 10.23f * s, 4.08f * s)
-            lineTo(19.95f * s, 10.88f * s)
-            cubicTo(20.72f * s, 11.42f * s, 20.72f * s, 12.58f * s, 19.95f * s, 13.12f * s)
-            lineTo(10.23f * s, 19.92f * s)
-            cubicTo(9.35f * s, 20.48f * s, 8.2f * s, 19.85f * s, 8.2f * s, 18.8f * s)
+            moveTo(7.4f * s, 4.9f * s)
+            cubicTo(7.4f * s, 3.85f * s, 8.55f * s, 3.22f * s, 9.45f * s, 3.78f * s)
+            lineTo(19.65f * s, 10.88f * s)
+            cubicTo(20.42f * s, 11.42f * s, 20.42f * s, 12.58f * s, 19.65f * s, 13.12f * s)
+            lineTo(9.45f * s, 20.22f * s)
+            cubicTo(8.55f * s, 20.78f * s, 7.4f * s, 20.15f * s, 7.4f * s, 19.1f * s)
             close()
         }
         drawPath(path, color = color)
     }
 }
 
+// SF: pause.fill
 @Composable
 fun TransportPauseIcon(color: Color, size: Dp = 28.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val r = CornerRadius(1.6f * s, 1.6f * s)
+        val r = CornerRadius(1.9f * s, 1.9f * s)
         drawRoundRect(
             color = color,
-            topLeft = Offset(6.2f * s, 4.8f * s),
-            size = Size(4.2f * s, 14.4f * s),
+            topLeft = Offset(5.9f * s, 4.4f * s),
+            size = Size(4.6f * s, 15.2f * s),
             cornerRadius = r
         )
         drawRoundRect(
             color = color,
-            topLeft = Offset(13.6f * s, 4.8f * s),
-            size = Size(4.2f * s, 14.4f * s),
+            topLeft = Offset(13.5f * s, 4.4f * s),
+            size = Size(4.6f * s, 15.2f * s),
             cornerRadius = r
         )
     }
 }
 
+// SF: repeat (authentic smooth rounded-corner iOS repeat glyph)
 @Composable
 fun TransportRepeatIcon(color: Color, size: Dp = 20.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val path = Path().apply {
-            moveTo(7f * s, 7f * s)
-            lineTo(17f * s, 7f * s)
-            lineTo(17f * s, 10f * s)
-            lineTo(21f * s, 6f * s)
-            lineTo(17f * s, 2f * s)
-            lineTo(17f * s, 5f * s)
-            lineTo(5f * s, 5f * s)
-            lineTo(5f * s, 11f * s)
-            lineTo(7f * s, 11f * s)
-            close()
+        val st = Stroke(1.95f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val p = Path().apply {
+            // Top horizontal + left curve
+            moveTo(3.6f * s, 10.8f * s)
+            lineTo(3.6f * s, 9.6f * s)
+            cubicTo(3.6f * s, 7.6f * s, 5.1f * s, 6.2f * s, 7.1f * s, 6.2f * s)
+            lineTo(19.2f * s, 6.2f * s)
+            // Top arrowhead
+            moveTo(16.4f * s, 3.4f * s)
+            lineTo(19.4f * s, 6.2f * s)
+            lineTo(16.4f * s, 9.0f * s)
 
-            moveTo(17f * s, 17f * s)
-            lineTo(7f * s, 17f * s)
-            lineTo(7f * s, 14f * s)
-            lineTo(3f * s, 18f * s)
-            lineTo(7f * s, 22f * s)
-            lineTo(7f * s, 19f * s)
-            lineTo(19f * s, 19f * s)
-            lineTo(19f * s, 13f * s)
-            lineTo(17f * s, 13f * s)
-            close()
+            // Bottom horizontal + right curve
+            moveTo(20.4f * s, 13.2f * s)
+            lineTo(20.4f * s, 14.4f * s)
+            cubicTo(20.4f * s, 16.4f * s, 18.9f * s, 17.8f * s, 16.9f * s, 17.8f * s)
+            lineTo(4.8f * s, 17.8f * s)
+            // Bottom arrowhead
+            moveTo(7.6f * s, 15.0f * s)
+            lineTo(4.6f * s, 17.8f * s)
+            lineTo(7.6f * s, 20.6f * s)
         }
-        drawPath(path, color = color)
+        drawPath(p, color = color, style = st)
     }
 }
 
+// SF: backward.end.fill
 @Composable
 fun TransportPrevIcon(color: Color, size: Dp = 21.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
         drawRoundRect(
             color = color,
-            topLeft = Offset(5.2f * s, 5.4f * s),
-            size = Size(2.7f * s, 13.2f * s),
-            cornerRadius = CornerRadius(1.35f * s, 1.35f * s)
+            topLeft = Offset(4.8f * s, 5.2f * s),
+            size = Size(2.6f * s, 13.6f * s),
+            cornerRadius = CornerRadius(1.3f * s, 1.3f * s)
         )
         val tri = Path().apply {
-            moveTo(18.5f * s, 6.2f * s)
-            lineTo(10.1f * s, 11.4f * s)
-            cubicTo(9.45f * s, 11.8f * s, 9.45f * s, 12.2f * s, 10.1f * s, 12.6f * s)
-            lineTo(18.5f * s, 17.8f * s)
-            cubicTo(19.15f * s, 18.2f * s, 19.6f * s, 17.85f * s, 19.6f * s, 17.1f * s)
-            lineTo(19.6f * s, 6.9f * s)
-            cubicTo(19.6f * s, 6.15f * s, 19.15f * s, 5.8f * s, 18.5f * s, 6.2f * s)
+            moveTo(18.6f * s, 5.9f * s)
+            lineTo(9.4f * s, 11.35f * s)
+            cubicTo(8.75f * s, 11.75f * s, 8.75f * s, 12.25f * s, 9.4f * s, 12.65f * s)
+            lineTo(18.6f * s, 18.1f * s)
+            cubicTo(19.3f * s, 18.5f * s, 19.8f * s, 18.1f * s, 19.8f * s, 17.3f * s)
+            lineTo(19.8f * s, 6.7f * s)
+            cubicTo(19.8f * s, 5.9f * s, 19.3f * s, 5.5f * s, 18.6f * s, 5.9f * s)
             close()
         }
         drawPath(tri, color = color)
     }
 }
 
+// SF: forward.end.fill
 @Composable
 fun TransportNextIcon(color: Color, size: Dp = 21.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
         val tri = Path().apply {
-            moveTo(5.5f * s, 6.2f * s)
-            lineTo(13.9f * s, 11.4f * s)
-            cubicTo(14.55f * s, 11.8f * s, 14.55f * s, 12.2f * s, 13.9f * s, 12.6f * s)
-            lineTo(5.5f * s, 17.8f * s)
-            cubicTo(4.85f * s, 18.2f * s, 4.4f * s, 17.85f * s, 4.4f * s, 17.1f * s)
-            lineTo(4.4f * s, 6.9f * s)
-            cubicTo(4.4f * s, 6.15f * s, 4.85f * s, 5.8f * s, 5.5f * s, 6.2f * s)
+            moveTo(5.4f * s, 5.9f * s)
+            lineTo(14.6f * s, 11.35f * s)
+            cubicTo(15.25f * s, 11.75f * s, 15.25f * s, 12.25f * s, 14.6f * s, 12.65f * s)
+            lineTo(5.4f * s, 18.1f * s)
+            cubicTo(4.7f * s, 18.5f * s, 4.2f * s, 18.1f * s, 4.2f * s, 17.3f * s)
+            lineTo(4.2f * s, 6.7f * s)
+            cubicTo(4.2f * s, 5.9f * s, 4.7f * s, 5.5f * s, 5.4f * s, 5.9f * s)
             close()
         }
         drawPath(tri, color = color)
         drawRoundRect(
             color = color,
-            topLeft = Offset(16.1f * s, 5.4f * s),
-            size = Size(2.7f * s, 13.2f * s),
-            cornerRadius = CornerRadius(1.35f * s, 1.35f * s)
+            topLeft = Offset(16.6f * s, 5.2f * s),
+            size = Size(2.6f * s, 13.6f * s),
+            cornerRadius = CornerRadius(1.3f * s, 1.3f * s)
         )
     }
 }
 
+// SF: backward.fill
 @Composable
 fun TransportRewindIcon(color: Color, size: Dp = 24.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
         fun filledLeftTriangle(tipX: Float, backX: Float): Path = Path().apply {
-            moveTo(backX * s, 6.7f * s)
+            moveTo(backX * s, 6.6f * s)
             lineTo((tipX + 0.6f) * s, 11.45f * s)
             cubicTo((tipX - 0.05f) * s, 11.82f * s, (tipX - 0.05f) * s, 12.18f * s, (tipX + 0.6f) * s, 12.55f * s)
-            lineTo(backX * s, 17.3f * s)
-            cubicTo((backX + 0.65f) * s, 17.7f * s, (backX + 1.05f) * s, 17.35f * s, (backX + 1.05f) * s, 16.65f * s)
-            lineTo((backX + 1.05f) * s, 7.35f * s)
-            cubicTo((backX + 1.05f) * s, 6.65f * s, (backX + 0.65f) * s, 6.3f * s, backX * s, 6.7f * s)
+            lineTo(backX * s, 17.4f * s)
+            cubicTo((backX + 0.68f) * s, 17.8f * s, (backX + 1.1f) * s, 17.4f * s, (backX + 1.1f) * s, 16.65f * s)
+            lineTo((backX + 1.1f) * s, 7.35f * s)
+            cubicTo((backX + 1.1f) * s, 6.6f * s, (backX + 0.68f) * s, 6.2f * s, backX * s, 6.6f * s)
             close()
         }
-        drawPath(filledLeftTriangle(tipX = 3.2f, backX = 10.7f), color = color)
-        drawPath(filledLeftTriangle(tipX = 12.2f, backX = 19.7f), color = color)
+        drawPath(filledLeftTriangle(tipX = 2.8f, backX = 10.6f), color = color)
+        drawPath(filledLeftTriangle(tipX = 11.9f, backX = 19.7f), color = color)
     }
 }
 
+// SF: forward.fill
 @Composable
 fun TransportForwardIcon(color: Color, size: Dp = 24.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
         fun filledRightTriangle(backX: Float, tipX: Float): Path = Path().apply {
-            moveTo(backX * s, 6.7f * s)
+            moveTo(backX * s, 6.6f * s)
             lineTo((tipX - 0.6f) * s, 11.45f * s)
             cubicTo((tipX + 0.05f) * s, 11.82f * s, (tipX + 0.05f) * s, 12.18f * s, (tipX - 0.6f) * s, 12.55f * s)
-            lineTo(backX * s, 17.3f * s)
-            cubicTo((backX - 0.65f) * s, 17.7f * s, (backX - 1.05f) * s, 17.35f * s, (backX - 1.05f) * s, 16.65f * s)
-            lineTo((backX - 1.05f) * s, 7.35f * s)
-            cubicTo((backX - 1.05f) * s, 6.65f * s, (backX - 0.65f) * s, 6.3f * s, backX * s, 6.7f * s)
+            lineTo(backX * s, 17.4f * s)
+            cubicTo((backX - 0.68f) * s, 17.8f * s, (backX - 1.1f) * s, 17.4f * s, (backX - 1.1f) * s, 16.65f * s)
+            lineTo((backX - 1.1f) * s, 7.35f * s)
+            cubicTo((backX - 1.1f) * s, 6.6f * s, (backX - 0.68f) * s, 6.2f * s, backX * s, 6.6f * s)
             close()
         }
-        drawPath(filledRightTriangle(backX = 4.3f, tipX = 11.8f), color = color)
-        drawPath(filledRightTriangle(backX = 13.3f, tipX = 20.8f), color = color)
+        drawPath(filledRightTriangle(backX = 4.3f, tipX = 12.1f), color = color)
+        drawPath(filledRightTriangle(backX = 13.4f, tipX = 21.2f), color = color)
     }
 }
 
+// SF: shuffle (inactive/muted outline version)
 @Composable
 fun TransportShuffleOffIcon(color: Color, size: Dp = 20.dp) {
-    Canvas(modifier = Modifier.size(size)) {
-        val s = this.size.minDimension / 24f
-        val st = Stroke(2.1f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val p = Path().apply {
-            moveTo(4f * s, 8f * s); lineTo(19f * s, 8f * s)
-            moveTo(16f * s, 5f * s); lineTo(19f * s, 8f * s); lineTo(16f * s, 11f * s)
-            moveTo(4f * s, 16f * s); lineTo(19f * s, 16f * s)
-            moveTo(16f * s, 13f * s); lineTo(19f * s, 16f * s); lineTo(16f * s, 19f * s)
-        }
-        drawPath(p, color = color, style = st)
-    }
+    TransportShuffleIcon(color = color, size = size)
 }
 
+// SF: shuffle (smooth crossing S-curves)
 @Composable
 fun TransportShuffleIcon(color: Color, size: Dp = 20.dp) {
     Canvas(modifier = Modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        val st = Stroke(2.1f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val st = Stroke(1.95f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val p = Path().apply {
-            moveTo(16f * s, 3f * s); lineTo(21f * s, 3f * s); lineTo(21f * s, 8f * s)
-            moveTo(4f * s, 20f * s); lineTo(21f * s, 3f * s)
-            moveTo(21f * s, 16f * s); lineTo(21f * s, 21f * s); lineTo(16f * s, 21f * s)
-            moveTo(15f * s, 15f * s); lineTo(21f * s, 21f * s)
-            moveTo(4f * s, 4f * s); lineTo(9f * s, 9f * s)
+            moveTo(3.4f * s, 16.8f * s)
+            lineTo(6.1f * s, 16.8f * s)
+            cubicTo(9.4f * s, 16.8f * s, 11.1f * s, 12f * s, 11.9f * s, 10.6f * s)
+            cubicTo(12.7f * s, 9.0f * s, 14.2f * s, 7.2f * s, 17.5f * s, 7.2f * s)
+            lineTo(20.2f * s, 7.2f * s)
+            moveTo(17.5f * s, 4.4f * s)
+            lineTo(20.4f * s, 7.2f * s)
+            lineTo(17.5f * s, 10.0f * s)
+
+            moveTo(3.4f * s, 7.2f * s)
+            lineTo(6.1f * s, 7.2f * s)
+            cubicTo(8.0f * s, 7.2f * s, 9.3f * s, 8.3f * s, 10.2f * s, 9.8f * s)
+            moveTo(13.6f * s, 14.2f * s)
+            cubicTo(14.6f * s, 15.7f * s, 15.9f * s, 16.8f * s, 17.5f * s, 16.8f * s)
+            lineTo(20.2f * s, 16.8f * s)
+            moveTo(17.5f * s, 14.0f * s)
+            lineTo(20.4f * s, 16.8f * s)
+            lineTo(17.5f * s, 19.6f * s)
         }
         drawPath(p, color = color, style = st)
     }

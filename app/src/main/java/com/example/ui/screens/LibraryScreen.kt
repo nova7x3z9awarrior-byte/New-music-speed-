@@ -6,12 +6,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,7 +33,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -66,19 +64,23 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInParent
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -89,8 +91,6 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.AudioTrackItem
 import com.example.data.LibraryTab
@@ -103,35 +103,41 @@ import com.example.ui.components.DiamondMoreIcon
 import com.example.ui.components.EqualizerBars
 import com.example.ui.components.HamburgerMenuIcon
 import com.example.ui.components.MusicNoteBoxIcon
+import com.example.ui.components.SharpChevronRightIcon
 import com.example.ui.components.SharpIconButton
 import com.example.ui.components.SharpSearchIcon
 import com.example.ui.components.TrackArtworkBox
 import com.example.ui.components.premiumClickable
-import com.example.ui.theme.ActiveSubtextOnAccent
 import com.example.ui.theme.BgMain
 import com.example.ui.theme.BorderSheet
-import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.DividerColor
+import com.example.ui.theme.DividerSubtle
 import com.example.ui.theme.InterFont
 import com.example.ui.theme.LocalAppAccent
 import com.example.ui.theme.OutfitFont
 import com.example.ui.theme.SurfaceArtInactive
-import com.example.ui.theme.SurfaceDrawer
 import com.example.ui.theme.SurfaceIcon
 import com.example.ui.theme.SurfaceInput
 import com.example.ui.theme.SurfaceMenu
 import com.example.ui.theme.SurfaceSheet
+import com.example.ui.theme.TabBarSurface
 import com.example.ui.theme.TextDim
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.TextSubtle
 import com.example.ui.theme.TrackBg
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/**
+ * Apple Music-inspired OLED Library screen featuring bold display titles,
+ * iconic side-by-side Play / Shuffle rounded pills, square-rounded artwork rows
+ * with inset hairline dividers, and a bottom navigation tab bar.
+ */
 @Composable
 fun LibraryScreen(
     state: MusicPlayerUiState,
@@ -170,9 +176,6 @@ fun LibraryScreen(
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val tabs = LibraryTab.entries
-    val tabRowScrollState = rememberScrollState()
-    var tabRowViewportWidthPx by remember { mutableFloatStateOf(0f) }
-    val tabCenterOffsetsPx = remember { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
 
     // Preserved LazyListStates across tab switches and pager disposal
     val songsListState = rememberLazyListState()
@@ -194,7 +197,6 @@ fun LibraryScreen(
     val currentOnSelectTab by rememberUpdatedState(onSelectTab)
     val currentOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
 
-    // Sync state.activeTab -> pagerState (from Drawer / Tab clicks)
     LaunchedEffect(state.activeTab) {
         val targetPage = state.activeTab.ordinal.coerceIn(0, tabs.lastIndex)
         if (pagerState.currentPage != targetPage) {
@@ -202,7 +204,6 @@ fun LibraryScreen(
         }
     }
 
-    // Sync pagerState -> ViewModel activeTab (from Horizontal Swipe)
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
@@ -212,20 +213,6 @@ fun LibraryScreen(
                     currentOnSelectTab(tab)
                 }
             }
-    }
-
-    // Auto-scroll pill tab bar smoothly using measured tab bounds (density-independent)
-    LaunchedEffect(pagerState.currentPage, tabRowViewportWidthPx) {
-        val center = tabCenterOffsetsPx[pagerState.currentPage]
-        val target = if (center != null && tabRowViewportWidthPx > 0f) {
-            (center - tabRowViewportWidthPx * 0.5f)
-                .roundToInt()
-                .coerceIn(0, tabRowScrollState.maxValue)
-        } else {
-            with(density) { (pagerState.currentPage * 80).dp.toPx().roundToInt() }
-                .coerceIn(0, tabRowScrollState.maxValue)
-        }
-        tabRowScrollState.animateScrollTo(target)
     }
 
     LaunchedEffect(state.searchVisible) {
@@ -241,7 +228,6 @@ fun LibraryScreen(
         }
     }
 
-    // NestedScrollConnection to catch right-swipe overscroll on first tab (Songs) and open Side Drawer
     val edgeThresholdPx = with(density) { 42.dp.toPx() }
     val swipeTriggerPx = with(density) { 36.dp.toPx() }
     var overscrollRightPx by remember { mutableFloatStateOf(0f) }
@@ -276,264 +262,221 @@ fun LibraryScreen(
         }
     }
 
+    val isDrilledDown = (state.activeTab == LibraryTab.PLAYLISTS && state.selectedPlaylistId != null) ||
+        ((state.activeTab == LibraryTab.ALBUMS || state.activeTab == LibraryTab.ARTISTS || state.activeTab == LibraryTab.OTHER) &&
+            state.selectedGroupFilter != null)
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(BgMain)
             .statusBarsPadding()
     ) {
-        // Library Top Bar (40dp circular buttons inside 48dp accessible touch targets)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        // Large Apple Music Display Header (compact when drilled into a playlist/album/artist/folder)
+        if (!isDrilledDown) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                SharpIconButton(
-                    onClick = onOpenDrawer,
-                    contentDescriptionText = "Menu and Settings",
-                    testTagName = "drawer_button",
-                    touchSize = 48.dp,
-                    visualCircleSize = 40.dp
-                ) {
-                    HamburgerMenuIcon(color = TextPrimary, size = 18.dp)
-                }
-
                 Text(
-                    text = stringResource(R.string.library_title),
+                    text = tabs.getOrNull(pagerState.currentPage)?.label ?: stringResource(R.string.library_title),
                     fontFamily = OutfitFont,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    letterSpacing = (-0.44).sp,
-                    color = TextPrimary
+                    fontSize = 31.sp,
+                    letterSpacing = (-0.8).sp,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                SharpIconButton(
-                    onClick = onToggleSearch,
-                    contentDescriptionText = "Search Songs",
-                    testTagName = "search_toggle_button",
-                    touchSize = 48.dp,
-                    visualCircleSize = 40.dp
-                ) {
-                    SharpSearchIcon(
-                        color = if (state.searchVisible) accent.primary else TextSecondary,
-                        size = 18.dp
-                    )
-                }
-
-                Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     SharpIconButton(
-                        onClick = { libMenuExpanded = true },
-                        contentDescriptionText = "Library Options",
-                        testTagName = "library_menu_button",
+                        onClick = onToggleSearch,
+                        contentDescriptionText = "Search Songs",
+                        testTagName = "search_toggle_button",
                         touchSize = 48.dp,
-                        visualCircleSize = 40.dp
+                        visualCircleSize = 36.dp,
+                        visualCircleColor = if (state.searchVisible) accent.tint else SurfaceIcon
                     ) {
-                        DiamondMoreIcon(color = TextSecondary, size = 20.dp)
+                        SharpSearchIcon(
+                            color = if (state.searchVisible) accent.primary else accent.primary,
+                            size = 17.dp
+                        )
                     }
 
-                    DropdownMenu(
-                        expanded = libMenuExpanded,
-                        onDismissRequest = { libMenuExpanded = false },
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = SurfaceMenu,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Column {
+                    Box {
+                        SharpIconButton(
+                            onClick = { libMenuExpanded = true },
+                            contentDescriptionText = "Library Options",
+                            testTagName = "library_menu_button",
+                            touchSize = 48.dp,
+                            visualCircleSize = 36.dp,
+                            visualCircleColor = SurfaceIcon
+                        ) {
+                            DiamondMoreIcon(color = accent.primary, size = 18.dp)
+                        }
+
+                        DropdownMenu(
+                            expanded = libMenuExpanded,
+                            onDismissRequest = { libMenuExpanded = false },
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = SurfaceMenu,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = "Sort By",
+                                            fontFamily = InterFont,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accent.primary
+                                        )
+                                        Text(
+                                            text = state.sortOrder.label,
+                                            fontFamily = InterFont,
+                                            fontSize = 11.5.sp,
+                                            color = TextMuted
+                                        )
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = AppVectors.Sort,
+                                        contentDescription = null,
+                                        tint = accent.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    libMenuExpanded = false
+                                    sortDialogOpen = true
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = BorderSheet)
+                            DropdownMenuItem(
+                                text = {
                                     Text(
-                                        text = "Sort By",
+                                        text = "Scan Device Library",
                                         fontFamily = InterFont,
-                                        fontSize = 13.sp,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextPrimary
+                                    )
+                                },
+                                onClick = {
+                                    libMenuExpanded = false
+                                    onScanDeviceLibrary()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Load Local Audio",
+                                        fontFamily = InterFont,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = TextPrimary
+                                    )
+                                },
+                                onClick = {
+                                    libMenuExpanded = false
+                                    onLoadLocalAudio()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Hidden Songs",
+                                            fontFamily = InterFont,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = TextPrimary
+                                        )
+                                        if (state.hiddenTracks.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "${state.hiddenTracks.size}",
+                                                fontFamily = OutfitFont,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accent.primary
+                                            )
+                                        }
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = AppVectors.Visibility,
+                                        contentDescription = null,
+                                        tint = if (state.hiddenTracks.isNotEmpty()) accent.primary else TextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                modifier = Modifier.testTag("library_menu_hidden_songs"),
+                                onClick = {
+                                    libMenuExpanded = false
+                                    onOpenHiddenTracks()
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = BorderSheet)
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Settings",
+                                        fontFamily = InterFont,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = accent.primary
                                     )
-                                    Text(
-                                        text = state.sortOrder.label,
-                                        fontFamily = InterFont,
-                                        fontSize = 11.sp,
-                                        color = TextMuted
-                                    )
-                                }
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = AppVectors.Sort,
-                                    contentDescription = null,
-                                    tint = accent.primary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            },
-                            onClick = {
-                                libMenuExpanded = false
-                                sortDialogOpen = true
-                            }
-                        )
-                        HorizontalDivider(thickness = 1.dp, color = BorderSheet)
-                        if (displayState.searchedTracks.isNotEmpty()) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Play All",
-                                        fontFamily = InterFont,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = TextPrimary
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = AppVectors.PlayArrow,
-                                        contentDescription = null,
-                                        tint = accent.primary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
                                 },
                                 onClick = {
                                     libMenuExpanded = false
-                                    onPlayAll(displayState.searchedTracks)
+                                    onOpenSettings()
                                 }
                             )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Shuffle All",
-                                        fontFamily = InterFont,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = TextPrimary
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = AppVectors.Shuffle,
-                                        contentDescription = null,
-                                        tint = accent.primary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                },
-                                onClick = {
-                                    libMenuExpanded = false
-                                    onShuffleAll(displayState.searchedTracks)
-                                }
-                            )
-                            HorizontalDivider(thickness = 1.dp, color = BorderSheet)
                         }
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Scan Device Library",
-                                    fontFamily = InterFont,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = TextPrimary
-                                )
-                            },
-                            onClick = {
-                                libMenuExpanded = false
-                                onScanDeviceLibrary()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Load Local Audio",
-                                    fontFamily = InterFont,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = TextPrimary
-                                )
-                            },
-                            onClick = {
-                                libMenuExpanded = false
-                                onLoadLocalAudio()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Hidden Songs",
-                                        fontFamily = InterFont,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = TextPrimary
-                                    )
-                                    if (state.hiddenTracks.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "${state.hiddenTracks.size}",
-                                            fontFamily = OutfitFont,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = accent.primary
-                                        )
-                                    }
-                                }
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = AppVectors.Visibility,
-                                    contentDescription = null,
-                                    tint = if (state.hiddenTracks.isNotEmpty()) accent.primary else TextSecondary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            },
-                            modifier = Modifier.testTag("library_menu_hidden_songs"),
-                            onClick = {
-                                libMenuExpanded = false
-                                onOpenHiddenTracks()
-                            }
-                        )
-                        HorizontalDivider(thickness = 1.dp, color = BorderSheet)
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Settings",
-                                    fontFamily = InterFont,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = accent.primary
-                                )
-                            },
-                            onClick = {
-                                libMenuExpanded = false
-                                onOpenSettings()
-                            }
-                        )
+                    }
+
+                    SharpIconButton(
+                        onClick = onOpenDrawer,
+                        contentDescriptionText = "Menu and Settings",
+                        testTagName = "drawer_button",
+                        touchSize = 48.dp,
+                        visualCircleSize = 36.dp,
+                        visualCircleColor = SurfaceIcon
+                    ) {
+                        HamburgerMenuIcon(color = TextPrimary, size = 16.dp)
                     }
                 }
             }
         }
 
-        // Collapsible Rounded-Full Search Bar (fixed compact height, always-visible X close)
+        // Collapsible Compact Apple Music Search Bar (always-visible X close)
         AnimatedVisibility(visible = state.searchVisible) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-                    .height(48.dp)
-                    .clip(CircleShape)
+                    .padding(start = 16.dp, end = 16.dp, top = if (isDrilledDown) 10.dp else 0.dp, bottom = 10.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(SurfaceInput)
-                    .padding(start = 16.dp, end = 4.dp),
+                    .padding(start = 12.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                SharpSearchIcon(color = TextMuted, size = 16.dp)
+                Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart
@@ -542,7 +485,7 @@ fun LibraryScreen(
                         Text(
                             text = stringResource(R.string.search_tracks_hint),
                             fontFamily = InterFont,
-                            fontSize = 14.sp,
+                            fontSize = 14.5.sp,
                             color = TextDim,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -557,7 +500,7 @@ fun LibraryScreen(
                         keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
                         textStyle = TextStyle(
                             fontFamily = InterFont,
-                            fontSize = 14.sp,
+                            fontSize = 14.5.sp,
                             color = TextPrimary
                         ),
                         modifier = Modifier
@@ -569,7 +512,7 @@ fun LibraryScreen(
                 if (state.searchQuery.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .height(48.dp)
+                            .height(44.dp)
                             .clip(CircleShape)
                             .premiumClickable(pressScale = 0.94f) { onSearchQueryChange("") }
                             .padding(horizontal = 8.dp),
@@ -578,7 +521,7 @@ fun LibraryScreen(
                         Text(
                             text = stringResource(R.string.clear_action),
                             fontFamily = InterFont,
-                            fontSize = 12.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = accent.primary
                         )
@@ -592,7 +535,8 @@ fun LibraryScreen(
                     contentDescriptionText = "Close search",
                     testTagName = "library_search_close_button",
                     touchSize = 48.dp,
-                    visualCircleSize = 36.dp
+                    visualCircleSize = 30.dp,
+                    visualCircleColor = Color.Transparent
                 ) {
                     Icon(
                         imageVector = AppVectors.Close,
@@ -604,63 +548,19 @@ fun LibraryScreen(
             }
         }
 
-        // Segmented Pill Category Tabs (Zero Underline, Zero Divider)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged { tabRowViewportWidthPx = it.width.toFloat() }
-                .horizontalScroll(tabRowScrollState)
-                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val isSelected = index == pagerState.currentPage
-                Box(
-                    modifier = Modifier
-                        .onGloballyPositioned { coords ->
-                            val b = coords.boundsInParent()
-                            tabCenterOffsetsPx[index] = (b.left + b.right) * 0.5f
-                        }
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(if (isSelected) accent.primary else SurfaceIcon)
-                        .testTag("tab_${tab.label.lowercase()}")
-                        .premiumClickable(pressScale = 0.94f) {
-                            onSelectTab(tab)
-                            scope.launch {
-                                pagerState.animateScrollToPage(index)
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = tab.label,
-                        fontFamily = InterFont,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = if (isSelected) BgMain else TextSubtle,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
         // Top Linear Loading Bar when scanning
         AnimatedVisibility(visible = state.isScanning) {
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp)
-                    .padding(bottom = 4.dp)
+                    .height(2.dp)
                     .testTag("library_scan_progress"),
                 color = accent.primary,
                 trackColor = TrackBg
             )
         }
 
-        // Swipeable Content Area (HorizontalPager + Left-Edge Drawer Gesture)
+        // Swipeable Main Content Area
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -714,7 +614,16 @@ fun LibraryScreen(
                                 bottomPadding = bottomInsetPadding,
                                 onTrackClick = { track -> onTrackClick(track, searchedTracks) },
                                 onTrackMoreClick = { track -> onTrackMoreClick(track, searchedTracks) },
-                                listState = songsListState
+                                listState = songsListState,
+                                headerContent = {
+                                    ApplePlayShuffleRow(
+                                        onPlayAll = { onPlayAll(searchedTracks) },
+                                        onShuffleAll = { onShuffleAll(searchedTracks) },
+                                        trackCountLabel = "${searchedTracks.size} ${if (searchedTracks.size == 1) "song" else "songs"}",
+                                        onSortClick = { sortDialogOpen = true },
+                                        sortLabel = state.sortOrder.label
+                                    )
+                                }
                             )
                         }
                     }
@@ -726,7 +635,7 @@ fun LibraryScreen(
                             Column(modifier = Modifier.fillMaxSize()) {
                                 DrillDownHeader(
                                     title = selectedPlaylist.name,
-                                    countLabel = "${playlistTracks.size} tracks",
+                                    countLabel = "${playlistTracks.size} ${if (playlistTracks.size == 1) "song" else "songs"}",
                                     onBack = { onSelectPlaylist(null) },
                                     onPlayAll = if (playlistTracks.isNotEmpty()) {
                                         { onPlayAll(playlistTracks) }
@@ -750,7 +659,7 @@ fun LibraryScreen(
                                         subtitle = if (query.isNotEmpty()) {
                                             "Try a different search."
                                         } else if (selectedPlaylist.isFavorites) {
-                                            "Tap 3-dots on any song or inside the player to add favorites."
+                                            "Tap the heart inside the player or 3-dots on any song to add favorites."
                                         } else {
                                             "Tap the 3-dots on any song to add it here."
                                         }
@@ -782,208 +691,175 @@ fun LibraryScreen(
                                     contentPadding = PaddingValues(
                                         start = 16.dp,
                                         end = 16.dp,
-                                        top = 2.dp,
+                                        top = 4.dp,
                                         bottom = bottomInsetPadding.calculateBottomPadding() + 16.dp
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    )
                                 ) {
-                                item {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(CircleShape)
-                                            .background(SurfaceIcon)
-                                            .premiumClickable(pressScale = 0.975f, onClick = onCreatePlaylistClick)
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(accent.primary),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = AppVectors.PlaylistAdd,
-                                                contentDescription = "Create Playlist",
-                                                tint = BgMain,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        Column {
-                                            Text(
-                                                text = "Create New Playlist",
-                                                fontFamily = OutfitFont,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 14.5.sp,
-                                                color = accent.primary
-                                            )
-                                            Text(
-                                                text = "Organize custom speed & pitch sets",
-                                                fontFamily = InterFont,
-                                                fontSize = 11.5.sp,
-                                                color = TextMuted
-                                            )
-                                        }
-                                    }
-                                }
-                                item {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .minimumInteractiveComponentSize()
-                                                .clip(CircleShape)
-                                                .background(SurfaceIcon)
-                                                .premiumClickable(pressScale = 0.96f, onClick = onBackupPlaylists)
-                                                .testTag("playlists_backup_button")
-                                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = AppVectors.FileDownload,
-                                                contentDescription = null,
-                                                tint = accent.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Backup",
-                                                fontFamily = InterFont,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.sp,
-                                                color = TextPrimary,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        Row(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .minimumInteractiveComponentSize()
-                                                .clip(CircleShape)
-                                                .background(SurfaceIcon)
-                                                .premiumClickable(pressScale = 0.96f, onClick = onRestorePlaylists)
-                                                .testTag("playlists_restore_button")
-                                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = AppVectors.FileUpload,
-                                                contentDescription = null,
-                                                tint = accent.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Restore",
-                                                fontFamily = InterFont,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.sp,
-                                                color = TextPrimary,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
-                                if (summaries.isEmpty()) {
                                     item {
-                                        EmptyTabNotice(
-                                            title = if (query.isNotEmpty()) "No matching playlists" else "No playlists yet",
-                                            subtitle = if (query.isNotEmpty()) "Try another search term." else "Create a playlist above or add songs via the 3-dot menu."
-                                        )
-                                    }
-                                } else {
-                                    items(summaries, key = { it.playlist.id }) { summary ->
-                                        val pl = summary.playlist
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .heightIn(min = 60.dp)
-                                                .clip(CircleShape)
+                                                .clip(RoundedCornerShape(14.dp))
                                                 .background(SurfaceIcon)
-                                                .premiumClickable(pressScale = 0.975f) { onSelectPlaylist(pl.id) }
-                                                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                                .premiumClickable(pressScale = 0.975f, onClick = onCreatePlaylistClick)
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clip(CircleShape)
-                                                    .background(SurfaceArtInactive),
+                                                    .size(48.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(accent.primary),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
-                                                    imageVector = if (pl.isFavorites) AppVectors.Favorite else AppVectors.PlaylistPlay,
-                                                    contentDescription = null,
-                                                    tint = accent.primary,
-                                                    modifier = Modifier.size(20.dp)
+                                                    imageVector = AppVectors.PlaylistAdd,
+                                                    contentDescription = "Create Playlist",
+                                                    tint = accent.onPrimary,
+                                                    modifier = Modifier.size(22.dp)
                                                 )
                                             }
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column {
                                                 Text(
-                                                    text = pl.name,
+                                                    text = "New Playlist",
                                                     fontFamily = OutfitFont,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 14.5.sp,
-                                                    color = TextPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 16.sp,
+                                                    color = accent.primary
                                                 )
                                                 Text(
-                                                    text = "${summary.validTrackCount} songs",
+                                                    text = "Save custom song collections",
                                                     fontFamily = InterFont,
-                                                    fontSize = 11.5.sp,
+                                                    fontSize = 12.5.sp,
                                                     color = TextMuted
                                                 )
                                             }
-                                            if (!pl.isFavorites) {
-                                                SharpIconButton(
-                                                    onClick = { onRenamePlaylistClick(pl) },
-                                                    contentDescriptionText = "Rename playlist ${pl.name}",
-                                                    testTagName = "rename_playlist_${pl.id}"
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                    }
+                                    item {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            AppleActionPill(
+                                                label = "Backup",
+                                                icon = AppVectors.FileDownload,
+                                                onClick = onBackupPlaylists,
+                                                testTagName = "playlists_backup_button",
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            AppleActionPill(
+                                                label = "Restore",
+                                                icon = AppVectors.FileUpload,
+                                                onClick = onRestorePlaylists,
+                                                testTagName = "playlists_restore_button",
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                    }
+                                    if (summaries.isEmpty()) {
+                                        item {
+                                            EmptyTabNotice(
+                                                title = if (query.isNotEmpty()) "No matching playlists" else "No playlists yet",
+                                                subtitle = if (query.isNotEmpty()) "Try another search term." else "Create a playlist above or add songs via the 3-dot menu."
+                                            )
+                                        }
+                                    } else {
+                                        itemsIndexed(summaries, key = { _, it -> it.playlist.id }) { idx, summary ->
+                                            val pl = summary.playlist
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 66.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .premiumClickable(pressScale = 0.985f) { onSelectPlaylist(pl.id) }
+                                                        .padding(vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Icon(
-                                                        imageVector = AppVectors.EditRename,
-                                                        contentDescription = null,
-                                                        tint = TextMuted,
-                                                        modifier = Modifier.size(17.dp)
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(50.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(
+                                                                if (pl.isFavorites) accent.tint else SurfaceIcon
+                                                            ),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (pl.isFavorites) AppVectors.Favorite else AppVectors.PlaylistPlay,
+                                                            contentDescription = null,
+                                                            tint = accent.primary,
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(14.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = pl.name,
+                                                            fontFamily = OutfitFont,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 16.sp,
+                                                            color = TextPrimary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${summary.validTrackCount} ${if (summary.validTrackCount == 1) "song" else "songs"}",
+                                                            fontFamily = InterFont,
+                                                            fontSize = 13.sp,
+                                                            color = TextMuted
+                                                        )
+                                                    }
+                                                    if (!pl.isFavorites) {
+                                                        SharpIconButton(
+                                                            onClick = { onRenamePlaylistClick(pl) },
+                                                            contentDescriptionText = "Rename playlist ${pl.name}",
+                                                            testTagName = "rename_playlist_${pl.id}"
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = AppVectors.EditRename,
+                                                                contentDescription = null,
+                                                                tint = TextMuted,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                        SharpIconButton(
+                                                            onClick = { onDeletePlaylistClick(pl) },
+                                                            contentDescriptionText = "Delete playlist ${pl.name}",
+                                                            testTagName = "delete_playlist_${pl.id}"
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = AppVectors.DeleteOutline,
+                                                                contentDescription = null,
+                                                                tint = TextMuted,
+                                                                modifier = Modifier.size(19.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                if (idx < summaries.lastIndex) {
+                                                    HorizontalDivider(
+                                                        thickness = 0.5.dp,
+                                                        color = DividerSubtle,
+                                                        modifier = Modifier.padding(start = 64.dp)
                                                     )
                                                 }
-                                                SharpIconButton(
-                                                    onClick = { onDeletePlaylistClick(pl) },
-                                                    contentDescriptionText = "Delete playlist ${pl.name}",
-                                                    testTagName = "delete_playlist_${pl.id}"
-                                                ) {
-                                                    Icon(
-                                                        imageVector = AppVectors.DeleteOutline,
-                                                        contentDescription = null,
-                                                        tint = TextMuted,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            } else {
-                                                Spacer(modifier = Modifier.width(8.dp))
                                             }
                                         }
                                     }
                                 }
+                                LazyListFastScrollbar(
+                                    listState = playlistsListState,
+                                    bottomInsetDp = bottomInsetPadding.calculateBottomPadding(),
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                )
                             }
-                            LazyListFastScrollbar(
-                                listState = playlistsListState,
-                                bottomInsetDp = bottomInsetPadding.calculateBottomPadding(),
-                                modifier = Modifier.align(Alignment.CenterEnd)
-                            )
                         }
                     }
-                }
 
                     LibraryTab.ALBUMS -> {
                         GroupedTracksView(
@@ -1054,62 +930,80 @@ fun LibraryScreen(
                                     contentPadding = PaddingValues(
                                         start = 16.dp,
                                         end = 16.dp,
-                                        top = 2.dp,
+                                        top = 4.dp,
                                         bottom = bottomInsetPadding.calculateBottomPadding() + 16.dp
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    )
                                 ) {
-                                item {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(bottom = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        QuickOtherChip(
-                                            label = "Pick Audio",
-                                            icon = AppVectors.AudioFile,
-                                            onClick = onLoadLocalAudio,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        QuickOtherChip(
-                                            label = "Add Folder",
-                                            icon = AppVectors.Folder,
-                                            onClick = onAddMusicFolder,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                                if (grouped.isEmpty()) {
                                     item {
-                                        EmptyTabNotice(
-                                            title = if (query.isNotEmpty()) "No matching folders" else "No folders yet",
-                                            subtitle = if (query.isNotEmpty()) "Try another search term." else "Add a music folder or pick audio files from above."
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 12.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            AppleActionPill(
+                                                label = "Pick Audio",
+                                                icon = AppVectors.AudioFile,
+                                                onClick = onLoadLocalAudio,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            AppleActionPill(
+                                                label = "Add Folder",
+                                                icon = AppVectors.Folder,
+                                                onClick = onAddMusicFolder,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
-                                } else {
-                                    items(folderKeys, key = { it }) { folder ->
-                                        val count = grouped[folder]?.size ?: 0
-                                        GroupRowItem(
-                                            title = folder,
-                                            subtitle = "$count audio files",
-                                            icon = AppVectors.Folder,
-                                            onClick = { onSelectGroupFilter(folder) }
-                                        )
+                                    if (grouped.isEmpty()) {
+                                        item {
+                                            EmptyTabNotice(
+                                                title = if (query.isNotEmpty()) "No matching folders" else "No folders yet",
+                                                subtitle = if (query.isNotEmpty()) "Try another search term." else "Add a music folder or pick audio files from above."
+                                            )
+                                        }
+                                    } else {
+                                        itemsIndexed(folderKeys, key = { _, it -> it }) { idx, folder ->
+                                            val count = grouped[folder]?.size ?: 0
+                                            GroupRowItem(
+                                                title = folder,
+                                                subtitle = "$count ${if (count == 1) "file" else "files"}",
+                                                icon = AppVectors.Folder,
+                                                onClick = { onSelectGroupFilter(folder) }
+                                            )
+                                            if (idx < folderKeys.lastIndex) {
+                                                HorizontalDivider(
+                                                    thickness = 0.5.dp,
+                                                    color = DividerSubtle,
+                                                    modifier = Modifier.padding(start = 64.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
+                                LazyListFastScrollbar(
+                                    listState = foldersListState,
+                                    bottomInsetDp = bottomInsetPadding.calculateBottomPadding(),
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                )
                             }
-                            LazyListFastScrollbar(
-                                listState = foldersListState,
-                                bottomInsetDp = bottomInsetPadding.calculateBottomPadding(),
-                                modifier = Modifier.align(Alignment.CenterEnd)
-                            )
                         }
                     }
                 }
-                }
             }
         }
+
+        // Apple Music Bottom Navigation Tab Bar
+        AppleMusicTabBar(
+            tabs = tabs,
+            selectedIndex = pagerState.currentPage,
+            onTabSelected = { index, tab ->
+                onSelectTab(tab)
+                scope.launch {
+                    pagerState.animateScrollToPage(index)
+                }
+            }
+        )
     }
 
     if (sortDialogOpen) {
@@ -1125,6 +1019,190 @@ fun LibraryScreen(
 }
 
 @Composable
+private fun AppleMusicTabBar(
+    tabs: List<LibraryTab>,
+    selectedIndex: Int,
+    onTabSelected: (Int, LibraryTab) -> Unit
+) {
+    val accent = LocalAppAccent.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(TabBarSurface)
+    ) {
+        HorizontalDivider(thickness = 0.5.dp, color = DividerColor)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(60.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                val selected = index == selectedIndex
+                val tint = if (selected) accent.primary else TextMuted
+                val iconVec = when (tab) {
+                    LibraryTab.SONGS -> if (selected) AppVectors.LibraryMusicFilled else AppVectors.LibraryMusic
+                    LibraryTab.PLAYLISTS -> AppVectors.PlaylistPlay
+                    LibraryTab.ALBUMS -> if (selected) AppVectors.AlbumFilled else AppVectors.Album
+                    LibraryTab.ARTISTS -> if (selected) AppVectors.PersonFilled else AppVectors.Person
+                    LibraryTab.OTHER -> if (selected) AppVectors.FolderFilled else AppVectors.Folder
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .testTag("tab_${tab.label.lowercase()}")
+                        .semantics {
+                            role = Role.Tab
+                            contentDescription = tab.label
+                        }
+                        .premiumClickable(pressScale = 0.90f) {
+                            onTabSelected(index, tab)
+                        }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = iconVec,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = tab.label,
+                        fontFamily = InterFont,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 10.5.sp,
+                        color = tint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApplePlayShuffleRow(
+    onPlayAll: () -> Unit,
+    onShuffleAll: () -> Unit,
+    trackCountLabel: String? = null,
+    onSortClick: (() -> Unit)? = null,
+    sortLabel: String? = null
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp, bottom = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AppleActionPill(
+                label = "Play",
+                icon = AppVectors.PlayArrow,
+                onClick = onPlayAll,
+                testTagName = "play_all_button",
+                modifier = Modifier.weight(1f)
+            )
+            AppleActionPill(
+                label = "Shuffle",
+                icon = AppVectors.Shuffle,
+                onClick = onShuffleAll,
+                testTagName = "shuffle_all_button",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (trackCountLabel != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = trackCountLabel,
+                    fontFamily = InterFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    color = TextMuted
+                )
+                if (onSortClick != null && sortLabel != null) {
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .premiumClickable(pressScale = 0.94f, onClick = onSortClick)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppVectors.Sort,
+                            contentDescription = "Sort order",
+                            tint = LocalAppAccent.current.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = sortLabel,
+                            fontFamily = InterFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.5.sp,
+                            color = LocalAppAccent.current.primary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppleActionPill(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTagName: String? = null
+) {
+    val accent = LocalAppAccent.current
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceIcon)
+            .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
+            .premiumClickable(pressScale = 0.96f, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent.primary,
+            modifier = Modifier.size(19.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            fontFamily = OutfitFont,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.5.sp,
+            color = accent.primary,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun SortOrderDialog(
     currentSortOrder: SortOrder,
     onSelect: (SortOrder) -> Unit,
@@ -1135,48 +1213,55 @@ private fun SortOrderDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(SurfaceSheet)
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "Sort Library By",
+                text = "Sort By",
                 fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
-                color = TextPrimary
+                fontSize = 19.sp,
+                color = TextPrimary,
+                modifier = Modifier.padding(bottom = 8.dp)
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            SortOrder.entries.forEach { order ->
+            SortOrder.entries.forEachIndexed { idx, order ->
                 val active = order == currentSortOrder
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(if (active) accent.primary else SurfaceIcon)
-                        .premiumClickable(pressScale = 0.965f) { onSelect(order) }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (active) accent.tint else Color.Transparent)
+                        .premiumClickable(pressScale = 0.97f) { onSelect(order) }
                         .testTag("sort_option_${order.name.lowercase()}")
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = order.label,
                         fontFamily = InterFont,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 13.5.sp,
-                        color = if (active) BgMain else TextSecondary
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 15.sp,
+                        color = if (active) accent.primary else TextPrimary
                     )
                     if (active) {
                         Icon(
                             imageVector = AppVectors.Check,
                             contentDescription = "Selected",
-                            tint = BgMain,
-                            modifier = Modifier.size(18.dp)
+                            tint = accent.primary,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
+                }
+                if (idx < SortOrder.entries.lastIndex && !active) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = DividerSubtle,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    )
                 }
             }
         }
@@ -1192,6 +1277,7 @@ private fun TrackListColumn(
     onTrackClick: (AudioTrackItem) -> Unit,
     onTrackMoreClick: (AudioTrackItem) -> Unit,
     listState: LazyListState = rememberLazyListState(),
+    headerContent: (@Composable () -> Unit)? = null,
     onMoveUp: ((Int) -> Unit)? = null,
     onMoveDown: ((Int) -> Unit)? = null
 ) {
@@ -1204,82 +1290,105 @@ private fun TrackListColumn(
                 .testTag("library_song_list"),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                end = 16.dp,
-                top = 2.dp,
-                bottom = bottomPadding.calculateBottomPadding() + 12.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                end = 6.dp,
+                top = 4.dp,
+                bottom = bottomPadding.calculateBottomPadding() + 14.dp
+            )
         ) {
-        itemsIndexed(tracks, key = { _, it -> it.id }, contentType = { _, _ -> "track" }) { idx, track ->
-            val isCurrent = track.id == currentTrackId
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 60.dp)
-                    .clip(CircleShape)
-                    .background(if (isCurrent) accent.primary else SurfaceIcon)
-                    .premiumClickable(pressScale = 0.975f) { onTrackClick(track) }
-                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TrackArtworkBox(
-                    trackUri = track.uri,
-                    iconTint = accent.primary,
-                    boxSize = 40.dp,
-                    iconSize = 17.dp,
-                    shape = CircleShape,
-                    backgroundColor = if (isCurrent) BgMain else SurfaceArtInactive
-                )
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        fontFamily = OutfitFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.5.sp,
-                        letterSpacing = (-0.15).sp,
-                        color = if (isCurrent) BgMain else TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(1.dp))
-                    Text(
-                        text = "${track.artist} • ${formatTimeMs(track.durationMs)}",
-                        style = TextStyle(
-                            fontFamily = InterFont,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 11.5.sp,
-                            color = if (isCurrent) ActiveSubtextOnAccent else TextMuted,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (isCurrent) {
-                    EqualizerBars(
-                        isPlaying = isPlaying,
-                        color = BgMain,
-                        modifier = Modifier.padding(start = 6.dp, end = 2.dp)
-                    )
-                }
-
-                SharpIconButton(
-                    onClick = { onTrackMoreClick(track) },
-                    contentDescriptionText = "Options for ${track.title}",
-                    testTagName = "song_more_${track.id}",
-                    touchSize = 48.dp
-                ) {
-                    DiamondMoreIcon(
-                        color = if (isCurrent) BgMain else TextMuted,
-                        size = 22.dp
-                    )
+            if (headerContent != null) {
+                item(key = "header_actions") {
+                    Box(modifier = Modifier.padding(end = 10.dp)) {
+                        headerContent()
+                    }
                 }
             }
-        }
+            itemsIndexed(tracks, key = { _, it -> it.id }, contentType = { _, _ -> "track" }) { idx, track ->
+                val isCurrent = track.id == currentTrackId
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .premiumClickable(pressScale = 0.985f) { onTrackClick(track) }
+                            .padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            TrackArtworkBox(
+                                trackUri = track.uri,
+                                iconTint = accent.primary,
+                                boxSize = 48.dp,
+                                iconSize = 20.dp,
+                                shape = RoundedCornerShape(8.dp),
+                                backgroundColor = SurfaceArtInactive
+                            )
+                            if (isCurrent) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.Black.copy(alpha = 0.50f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    EqualizerBars(
+                                        isPlaying = isPlaying,
+                                        color = accent.primary
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.title,
+                                fontFamily = InterFont,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.5.sp,
+                                letterSpacing = (-0.2).sp,
+                                color = if (isCurrent) accent.primary else TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "${track.artist} · ${formatTimeMs(track.durationMs)}",
+                                style = TextStyle(
+                                    fontFamily = InterFont,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 13.sp,
+                                    color = TextMuted,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        SharpIconButton(
+                            onClick = { onTrackMoreClick(track) },
+                            contentDescriptionText = "Options for ${track.title}",
+                            testTagName = "song_more_${track.id}",
+                            touchSize = 48.dp
+                        ) {
+                            DiamondMoreIcon(
+                                color = TextMuted,
+                                size = 18.dp
+                            )
+                        }
+                    }
+
+                    if (idx < tracks.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = DividerSubtle,
+                            modifier = Modifier.padding(start = 62.dp, end = 10.dp)
+                        )
+                    }
+                }
+            }
         }
         LazyListFastScrollbar(
             listState = listState,
@@ -1370,15 +1479,17 @@ private fun LazyListFastScrollbar(
     }
 
     val thumbWidthDp by animateDpAsState(
-        targetValue = if (isDragging) 5.5.dp else 4.dp,
+        targetValue = if (isDragging) 5.5.dp else 3.5.dp,
         animationSpec = tween(durationMillis = 140),
         label = "fastScrollThumbWidth"
     )
     val thumbColor by animateColorAsState(
-        targetValue = if (isDragging || listState.isScrollInProgress) {
+        targetValue = if (isDragging) {
             accent.primary
+        } else if (listState.isScrollInProgress) {
+            Color.White.copy(alpha = 0.55f)
         } else {
-            TextDim.copy(alpha = 0.65f)
+            TextDim.copy(alpha = 0.40f)
         },
         animationSpec = tween(durationMillis = 180),
         label = "fastScrollThumbColor"
@@ -1419,7 +1530,7 @@ private fun LazyListFastScrollbar(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val thumbW = thumbWidthDp.toPx()
-            val rightPad = 4.dp.toPx()
+            val rightPad = 3.dp.toPx()
             val topY = (displayFraction * travelPx).coerceIn(0f, (size.height - thumbHeightPx).coerceAtLeast(0f))
             drawRoundRect(
                 color = thumbColor,
@@ -1439,7 +1550,7 @@ private fun GroupedTracksView(
     currentTrackId: String?,
     isPlaying: Boolean,
     bottomPadding: PaddingValues,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     emptyTitle: String,
     onSelectGroup: (String?) -> Unit,
     onTrackClick: (AudioTrackItem, List<AudioTrackItem>) -> Unit,
@@ -1455,7 +1566,7 @@ private fun GroupedTracksView(
         Column(modifier = Modifier.fillMaxSize()) {
             DrillDownHeader(
                 title = selectedGroup,
-                countLabel = "${tracks.size} tracks",
+                countLabel = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}",
                 onBack = { onSelectGroup(null) },
                 onPlayAll = if (tracks.isNotEmpty()) {
                     { onPlayAll(tracks) }
@@ -1491,19 +1602,25 @@ private fun GroupedTracksView(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = 2.dp,
-                    bottom = bottomPadding.calculateBottomPadding() + 12.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    top = 4.dp,
+                    bottom = bottomPadding.calculateBottomPadding() + 14.dp
+                )
             ) {
-                items(groupKeys, key = { it }) { name ->
+                itemsIndexed(groupKeys, key = { _, it -> it }) { idx, name ->
                     val count = groups[name]?.size ?: 0
                     GroupRowItem(
                         title = name,
-                        subtitle = "$count songs",
+                        subtitle = "$count ${if (count == 1) "song" else "songs"}",
                         icon = icon,
                         onClick = { onSelectGroup(name) }
                     )
+                    if (idx < groupKeys.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = DividerSubtle,
+                            modifier = Modifier.padding(start = 64.dp)
+                        )
+                    }
                 }
             }
             LazyListFastScrollbar(
@@ -1519,40 +1636,40 @@ private fun GroupedTracksView(
 private fun GroupRowItem(
     title: String,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit
 ) {
     val accent = LocalAppAccent.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(CircleShape)
-            .background(SurfaceIcon)
-            .premiumClickable(pressScale = 0.975f, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .heightIn(min = 66.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .premiumClickable(pressScale = 0.985f, onClick = onClick)
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(SurfaceArtInactive),
+                .size(50.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(SurfaceIcon),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = accent.primary,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 fontFamily = OutfitFont,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 14.5.sp,
+                fontSize = 16.sp,
                 color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1560,10 +1677,15 @@ private fun GroupRowItem(
             Text(
                 text = subtitle,
                 fontFamily = InterFont,
-                fontSize = 11.5.sp,
+                fontSize = 13.sp,
                 color = TextMuted
             )
         }
+        Spacer(modifier = Modifier.width(8.dp))
+        SharpChevronRightIcon(
+            color = TextDim,
+            size = 16.dp
+        )
     }
 }
 
@@ -1580,178 +1702,168 @@ private fun DrillDownHeader(
 ) {
     val accent = LocalAppAccent.current
     var exportMenuOpen by remember { mutableStateOf(false) }
-    Row(
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 10.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
     ) {
-        SharpIconButton(
-            onClick = onBack,
-            contentDescriptionText = "Back",
-            testTagName = "group_back_button",
-            visualCircleSize = 38.dp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = AppVectors.ArrowBack,
-                contentDescription = null,
-                tint = accent.primary,
-                modifier = Modifier.size(18.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .testTag("group_back_button")
+                    .semantics { contentDescription = "Back" }
+                    .premiumClickable(pressScale = 0.92f, onClick = onBack)
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Icon(
+                    imageVector = AppVectors.ArrowBack,
+                    contentDescription = null,
+                    tint = accent.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Back",
+                    fontFamily = InterFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp,
+                    color = accent.primary
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            if (onExportM3u8 != null || onExportJson != null) {
+                Box {
+                    SharpIconButton(
+                        onClick = { exportMenuOpen = true },
+                        contentDescriptionText = "Export playlist",
+                        testTagName = "playlist_export_button",
+                        touchSize = 48.dp,
+                        visualCircleSize = 36.dp,
+                        visualCircleColor = SurfaceIcon
+                    ) {
+                        Icon(
+                            imageVector = AppVectors.FileDownload,
+                            contentDescription = null,
+                            tint = accent.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = exportMenuOpen,
+                        onDismissRequest = { exportMenuOpen = false },
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = SurfaceMenu,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp
+                    ) {
+                        if (onExportM3u8 != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Export as M3U8",
+                                        fontFamily = InterFont,
+                                        fontSize = 14.sp,
+                                        color = TextPrimary
+                                    )
+                                },
+                                onClick = {
+                                    exportMenuOpen = false
+                                    onExportM3u8()
+                                }
+                            )
+                        }
+                        if (onExportJson != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Export as JSON",
+                                        fontFamily = InterFont,
+                                        fontSize = 14.sp,
+                                        color = TextPrimary
+                                    )
+                                },
+                                onClick = {
+                                    exportMenuOpen = false
+                                    onExportJson()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            if (onRename != null) {
+                SharpIconButton(
+                    onClick = onRename,
+                    contentDescriptionText = "Rename playlist",
+                    testTagName = "rename_playlist_header_button",
+                    touchSize = 48.dp,
+                    visualCircleSize = 36.dp,
+                    visualCircleColor = SurfaceIcon
+                ) {
+                    Icon(
+                        imageVector = AppVectors.EditRename,
+                        contentDescription = null,
+                        tint = accent.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 6.dp, top = 6.dp, bottom = 10.dp)
+        ) {
             Text(
                 text = title,
                 fontFamily = OutfitFont,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
+                fontSize = 26.sp,
+                letterSpacing = (-0.5).sp,
                 color = TextPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = countLabel,
                 fontFamily = InterFont,
-                fontSize = 11.5.sp,
+                fontSize = 13.sp,
                 color = TextMuted
             )
         }
-        if (onExportM3u8 != null || onExportJson != null) {
-            Box {
-                SharpIconButton(
-                    onClick = { exportMenuOpen = true },
-                    contentDescriptionText = "Export playlist",
-                    testTagName = "playlist_export_button",
-                    touchSize = 48.dp,
-                    visualCircleSize = 38.dp
-                ) {
-                    Icon(
-                        imageVector = AppVectors.FileDownload,
-                        contentDescription = null,
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                DropdownMenu(
-                    expanded = exportMenuOpen,
-                    onDismissRequest = { exportMenuOpen = false },
-                    modifier = Modifier.background(SurfaceMenu)
-                ) {
-                    if (onExportM3u8 != null) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Export as M3U8",
-                                    fontFamily = InterFont,
-                                    fontSize = 13.5.sp,
-                                    color = TextPrimary
-                                )
-                            },
-                            onClick = {
-                                exportMenuOpen = false
-                                onExportM3u8()
-                            }
-                        )
-                    }
-                    if (onExportJson != null) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Export as JSON",
-                                    fontFamily = InterFont,
-                                    fontSize = 13.5.sp,
-                                    color = TextPrimary
-                                )
-                            },
-                            onClick = {
-                                exportMenuOpen = false
-                                onExportJson()
-                            }
-                        )
-                    }
-                }
-            }
-        }
-        if (onRename != null) {
-            SharpIconButton(
-                onClick = onRename,
-                contentDescriptionText = "Rename playlist",
-                testTagName = "rename_playlist_header_button",
-                touchSize = 48.dp,
-                visualCircleSize = 38.dp
-            ) {
-                Icon(
-                    imageVector = AppVectors.EditRename,
-                    contentDescription = null,
-                    tint = TextSecondary,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-        }
-        if (onPlayAll != null) {
-            SharpIconButton(
-                onClick = onPlayAll,
-                contentDescriptionText = "Play all tracks",
-                testTagName = "play_all_button",
-                touchSize = 48.dp,
-                visualCircleSize = 38.dp
-            ) {
-                Icon(
-                    imageVector = AppVectors.PlayArrow,
-                    contentDescription = null,
-                    tint = accent.primary,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        }
-        if (onShuffleAll != null) {
-            SharpIconButton(
-                onClick = onShuffleAll,
-                contentDescriptionText = "Shuffle tracks",
-                testTagName = "shuffle_all_button",
-                touchSize = 48.dp,
-                visualCircleSize = 38.dp
-            ) {
-                Icon(
-                    imageVector = AppVectors.Shuffle,
-                    contentDescription = null,
-                    tint = accent.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun QuickOtherChip(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val accent = LocalAppAccent.current
-    Row(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .background(SurfaceIcon)
-            .premiumClickable(pressScale = 0.96f, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = accent.primary, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            fontFamily = InterFont,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            color = TextPrimary,
-            maxLines = 1
-        )
+        if (onPlayAll != null && onShuffleAll != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AppleActionPill(
+                    label = "Play",
+                    icon = AppVectors.PlayArrow,
+                    onClick = onPlayAll,
+                    testTagName = "play_all_button",
+                    modifier = Modifier.weight(1f)
+                )
+                AppleActionPill(
+                    label = "Shuffle",
+                    icon = AppVectors.Shuffle,
+                    onClick = onShuffleAll,
+                    testTagName = "shuffle_all_button",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 }
 
@@ -1767,29 +1879,29 @@ private fun EmptyLibraryState(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 48.dp),
+            .padding(horizontal = 32.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
+                .size(64.dp)
+                .clip(RoundedCornerShape(16.dp))
                 .background(SurfaceIcon),
             contentAlignment = Alignment.Center
         ) {
-            MusicNoteBoxIcon(color = accent.primary, size = 24.dp)
+            MusicNoteBoxIcon(color = accent.primary, size = 28.dp)
         }
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = when {
                 isScanning -> "Scanning device audio..."
-                hasQuery -> "No matching tracks found"
+                hasQuery -> "No matching songs"
                 else -> stringResource(R.string.no_tracks_title)
             },
             fontFamily = OutfitFont,
             fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
+            fontSize = 18.sp,
             color = TextPrimary,
             textAlign = TextAlign.Center
         )
@@ -1798,46 +1910,46 @@ private fun EmptyLibraryState(
             Text(
                 text = stringResource(R.string.no_tracks_subtitle),
                 fontFamily = InterFont,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 color = TextMuted,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(modifier = Modifier.height(22.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(accent.primary)
-                        .premiumClickable(pressScale = 0.94f, onClick = onScanDeviceLibrary)
+                        .premiumClickable(pressScale = 0.95f, onClick = onScanDeviceLibrary)
                         .testTag("empty_scan_button")
-                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = if (hasPermission) "Rescan Library" else "Scan Device",
-                        fontFamily = InterFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
-                        color = BgMain
+                        fontFamily = OutfitFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp,
+                        color = accent.onPrimary
                     )
                 }
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(SurfaceIcon)
-                        .premiumClickable(pressScale = 0.94f, onClick = onLoadLocalAudio)
+                        .premiumClickable(pressScale = 0.95f, onClick = onLoadLocalAudio)
                         .testTag("empty_pick_audio_button")
-                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Pick Audio",
-                        fontFamily = InterFont,
+                        fontFamily = OutfitFont,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.5.sp,
-                        color = TextPrimary
+                        fontSize = 14.5.sp,
+                        color = accent.primary
                     )
                 }
             }
@@ -1851,31 +1963,31 @@ private fun EmptyTabNotice(title: String, subtitle: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 48.dp),
+            .padding(horizontal = 28.dp, vertical = 52.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
+                .size(56.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .background(SurfaceIcon),
             contentAlignment = Alignment.Center
         ) {
-            MusicNoteBoxIcon(color = accent.primary, size = 20.dp)
+            MusicNoteBoxIcon(color = accent.primary, size = 24.dp)
         }
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = title,
             fontFamily = OutfitFont,
             fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
+            fontSize = 17.sp,
             color = TextPrimary
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
             text = subtitle,
             fontFamily = InterFont,
-            fontSize = 12.5.sp,
+            fontSize = 13.5.sp,
             color = TextMuted,
             textAlign = TextAlign.Center
         )
