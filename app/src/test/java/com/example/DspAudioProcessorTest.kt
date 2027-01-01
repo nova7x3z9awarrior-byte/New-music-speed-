@@ -2,16 +2,16 @@ package com.example
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
-import com.example.audio.DspQualityMode
-import com.example.audio.EqualizerAudioProcessor
-import com.example.audio.EqualizerSettings
-import com.example.audio.FreeverbAudioProcessor
-import com.example.audio.NaturalTimePitchAudioProcessor
-import com.example.audio.ReverbPreset
-import com.example.ui.screens.fractionToPitch
-import com.example.ui.screens.fractionToTempo
-import com.example.ui.screens.pitchToFraction
-import com.example.ui.screens.tempoToFraction
+import com.example.music.audio.DspQualityMode
+import com.example.music.audio.EqualizerAudioProcessor
+import com.example.music.audio.EqualizerSettings
+import com.example.music.audio.FreeverbAudioProcessor
+import com.example.music.audio.NaturalTimePitchAudioProcessor
+import com.example.music.audio.ReverbPreset
+import com.example.music.ui.screens.fractionToPitch
+import com.example.music.ui.screens.fractionToTempo
+import com.example.music.ui.screens.pitchToFraction
+import com.example.music.ui.screens.tempoToFraction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -179,7 +179,7 @@ class DspAudioProcessorTest {
         assertEquals(0.5f, tempoToFraction(100f), 0.001f)
         assertEquals(100f, fractionToTempo(0.5f), 0.01f)
         assertEquals(25f, fractionToTempo(0f), 0.01f)
-        assertEquals(200f, fractionToTempo(1f), 0.01f)
+        assertEquals(300f, fractionToTempo(1f), 0.01f)
 
         assertEquals(0.5f, pitchToFraction(0f), 0.001f)
         assertEquals(0f, fractionToPitch(0.5f), 0.01f)

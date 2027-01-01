@@ -2,12 +2,12 @@ package com.example
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
-import com.example.audio.EmbeddedTrackBitmapLoader
-import com.example.audio.FreeverbAudioProcessor
-import com.example.audio.ReverbPreset
-import com.example.data.PlaylistItem
-import com.example.ui.isDuplicatePlaylistName
-import com.example.ui.screens.formatAudioMimeLabel
+import com.example.music.audio.EmbeddedTrackBitmapLoader
+import com.example.music.audio.FreeverbAudioProcessor
+import com.example.music.audio.ReverbPreset
+import com.example.music.data.PlaylistItem
+import com.example.music.ui.isDuplicatePlaylistName
+import com.example.music.ui.screens.formatAudioMimeLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

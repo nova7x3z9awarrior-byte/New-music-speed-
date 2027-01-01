@@ -10,18 +10,18 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import com.example.audio.PlaybackService
-import com.example.audio.QueueShuffleOrder
-import com.example.audio.ShuffleHistoryTracker
-import com.example.audio.ShuffleOrderManager
-import com.example.data.AppPreferences
-import com.example.data.AudioTrackItem
-import com.example.data.PlaylistItem
-import com.example.data.RepeatModeState
-import com.example.ui.MusicPlayerUiState
-import com.example.ui.PlaylistSummary
-import com.example.ui.screens.CreateOrPickPlaylistDialog
-import com.example.ui.theme.MusicSpeedTheme
+import com.example.music.audio.PlaybackService
+import com.example.music.audio.QueueShuffleOrder
+import com.example.music.audio.ShuffleHistoryTracker
+import com.example.music.audio.ShuffleOrderManager
+import com.example.music.data.AppPreferences
+import com.example.music.data.AudioTrackItem
+import com.example.music.data.PlaylistItem
+import com.example.music.data.RepeatModeState
+import com.example.music.ui.MusicPlayerUiState
+import com.example.music.ui.PlaylistSummary
+import com.example.music.ui.screens.CreateOrPickPlaylistDialog
+import com.example.music.ui.theme.MusicSpeedTheme
 import android.os.Looper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -256,19 +256,19 @@ class ShuffleAndPlaylistDialogTest {
     @Test
     fun `resolveSavedShuffleOrder maps saved IDs including duplicates and rejects mismatches`() {
         val queueIds = listOf("a", "b", "a", "c")
-        val mapped = com.example.ui.resolveSavedShuffleOrder(queueIds, listOf("c", "a", "b", "a"))
+        val mapped = com.example.music.ui.resolveSavedShuffleOrder(queueIds, listOf("c", "a", "b", "a"))
         assertEquals(listOf(3, 0, 1, 2), mapped)
 
-        val mismatch = com.example.ui.resolveSavedShuffleOrder(queueIds, listOf("a", "b", "d", "c"))
+        val mismatch = com.example.music.ui.resolveSavedShuffleOrder(queueIds, listOf("a", "b", "d", "c"))
         assertEquals(null, mismatch)
 
-        val wrongSize = com.example.ui.resolveSavedShuffleOrder(queueIds, listOf("a", "b"))
+        val wrongSize = com.example.music.ui.resolveSavedShuffleOrder(queueIds, listOf("a", "b"))
         assertEquals(null, wrongSize)
     }
 
     @Test
     fun `shuffle order manager restores valid permutation and falls back on invalid`() {
-        val mgr = com.example.audio.ShuffleOrderManager(kotlin.random.Random(42))
+        val mgr = com.example.music.audio.ShuffleOrderManager(kotlin.random.Random(42))
         val restored = mgr.restore(listOf(2, 0, 3, 1), itemCount = 4, currentIndex = 2)
         assertEquals(listOf(2, 0, 3, 1), restored.toList())
 
@@ -285,8 +285,8 @@ class ShuffleAndPlaylistDialogTest {
         val t3 = AudioTrackItem(id = "3", title = "Three", artist = "A", album = "Al", folderName = "F", uri = "u3", durationMs = 1000L)
         val queue = listOf(t1, t2, t3)
 
-        assertEquals(listOf(t3, t1, t2), com.example.ui.resolveDisplayedQueueTracks(queue, true, listOf(2, 0, 1)))
-        assertEquals(listOf(t1, t2, t3), com.example.ui.resolveDisplayedQueueTracks(queue, false, listOf(2, 0, 1)))
+        assertEquals(listOf(t3, t1, t2), com.example.music.ui.resolveDisplayedQueueTracks(queue, true, listOf(2, 0, 1)))
+        assertEquals(listOf(t1, t2, t3), com.example.music.ui.resolveDisplayedQueueTracks(queue, false, listOf(2, 0, 1)))
     }
 
     @Test
@@ -295,7 +295,7 @@ class ShuffleAndPlaylistDialogTest {
         var dismissed = false
         composeRule.setContent {
             MusicSpeedTheme {
-                com.example.ui.screens.SleepTimerDialog(
+                com.example.music.ui.screens.SleepTimerDialog(
                     remainingSec = 0,
                     selectedMinutes = 0,
                     onSelectMinutes = { selected = it },
@@ -304,7 +304,7 @@ class ShuffleAndPlaylistDialogTest {
             }
         }
         composeRule.onNodeWithTag("sleep_timer_end_of_track").assertIsDisplayed().performClick()
-        assertEquals(com.example.audio.DspEngineController.SLEEP_TIMER_END_OF_TRACK, selected)
+        assertEquals(com.example.music.audio.DspEngineController.SLEEP_TIMER_END_OF_TRACK, selected)
         assertTrue(dismissed)
     }
 
@@ -336,7 +336,7 @@ class ShuffleAndPlaylistDialogTest {
             service.clearShuffleOrder()
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, exoPlayer.currentMediaItemIndex)
-            assertTrue(com.example.audio.DspEngineController.shuffleOrderIndices.value.isEmpty())
+            assertTrue(com.example.music.audio.DspEngineController.shuffleOrderIndices.value.isEmpty())
         } finally {
             controller.destroy()
         }
@@ -370,7 +370,7 @@ class ShuffleAndPlaylistDialogTest {
             exoPlayer.setMediaItems(newItems, 2, 0L)
             shadowOf(Looper.getMainLooper()).idle()
 
-            val published = com.example.audio.DspEngineController.shuffleOrderIndices.value
+            val published = com.example.music.audio.DspEngineController.shuffleOrderIndices.value
             assertEquals(5, published.size)
             assertEquals(2, published.first())
             assertEquals(setOf(0, 1, 2, 3, 4), published.toSet())

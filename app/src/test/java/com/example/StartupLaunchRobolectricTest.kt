@@ -13,13 +13,13 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.session.MediaSessionService
 import androidx.test.core.app.ApplicationProvider
-import com.example.audio.EqualizerSettings
-import com.example.audio.FreeverbAudioProcessor
-import com.example.audio.PlaybackService
-import com.example.audio.ReverbPreset
-import com.example.data.AppSettingsRepository
-import com.example.data.AudioTrackItem
-import com.example.data.RepeatModeState
+import com.example.music.audio.EqualizerSettings
+import com.example.music.audio.FreeverbAudioProcessor
+import com.example.music.audio.PlaybackService
+import com.example.music.audio.ReverbPreset
+import com.example.music.data.AppSettingsRepository
+import com.example.music.data.AudioTrackItem
+import com.example.music.data.RepeatModeState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
@@ -67,12 +67,14 @@ class StartupLaunchRobolectricTest {
         shadowOf(Looper.getMainLooper()).idle()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("drawer_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("mini_player_dock").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("drawer_button").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_menu_button").assertIsDisplayed()
         composeRule.onNodeWithTag("library_menu_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_songs").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_playlists").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("drawer_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("side_drawer").assertIsDisplayed()
     }
 
     @Test

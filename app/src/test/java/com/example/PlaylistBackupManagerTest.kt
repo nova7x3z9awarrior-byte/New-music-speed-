@@ -1,9 +1,9 @@
 package com.example
 
-import com.example.data.AudioTrackItem
-import com.example.data.ParsedPlaylistBackup
-import com.example.data.PlaylistBackupManager
-import com.example.data.PlaylistItem
+import com.example.music.data.AudioTrackItem
+import com.example.music.data.ParsedPlaylistBackup
+import com.example.music.data.PlaylistBackupManager
+import com.example.music.data.PlaylistItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

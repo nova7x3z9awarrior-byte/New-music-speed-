@@ -1,8 +1,100 @@
 <resources>
     <string name="app_name">Music Speed</string>
-    <string name="library_title">Library</string>
-    <string name="search_tracks_hint">Search tracks…</string>
+    <string name="library_title">Music</string>
+    <string name="search_tracks_hint">Search songs…</string>
     <string name="clear_action">Clear</string>
     <string name="no_tracks_title">No audio tracks loaded</string>
     <string name="no_tracks_subtitle">Scan your device music library, pick audio files, or add a music folder.</string>
+    <string name="now_playing">Now Playing</string>
+    <string name="speed_and_effects">Speed &amp; Effects</string>
+    <string name="speed_and_fx_short">Speed &amp; FX</string>
+    <string name="artwork">Artwork</string>
+    <string name="lyrics">Lyrics</string>
+    <string name="unknown_artist">Unknown Artist</string>
+    <string name="not_playing">Not Playing</string>
+    <string name="sleep_end_of_track">Sleep · End of track</string>
+    <string name="output_this_phone">This phone</string>
+    <string name="output_wired_audio">Wired audio</string>
+    <string name="output_bluetooth">Bluetooth</string>
+    <string name="output_switcher_desc">Audio output: %1$s. Tap to switch</string>
+
+    <!-- Music Settings -->
+    <string name="music_settings_title">Music Settings</string>
+    <string name="settings_section_display">Display &amp; Interface</string>
+    <string name="settings_section_music_player">Music Player</string>
+    <string name="settings_section_music_audio">Music Audio &amp; Quality</string>
+    <string name="settings_section_music_controls">Music Controls</string>
+    <string name="settings_section_music_library">Music Library Scanning</string>
+    <string name="music_setting_speed_changer">Music Speed Changer</string>
+    <string name="music_setting_speed_changer_sub">Show Speed, Pitch &amp; FX controls inside the music player</string>
+    <string name="music_setting_play_over">Play over videos &amp; other media</string>
+    <string name="music_setting_play_over_sub">Keep music playing when videos or other audio apps play</string>
+    <string name="music_setting_crossfade">Crossfade</string>
+    <string name="music_setting_crossfade_sub">Smoothly fade between consecutive songs</string>
+    <string name="music_setting_bg_playback">Background playback (Music)</string>
+    <string name="music_setting_bg_playback_sub">Keep songs playing when leaving the app</string>
+    <string name="music_setting_unplug">Pause on headphone unplug (Music)</string>
+    <string name="music_setting_unplug_sub">Stop music right away if headphones disconnect</string>
+    <string name="music_setting_quality">Audio quality mode</string>
+    <string name="music_setting_quality_balanced">R3 Light</string>
+    <string name="music_setting_quality_studio">R3 Studio</string>
+    <string name="music_setting_quality_r2">R2 Crisp</string>
+    <string name="music_setting_formants">Natural voice tone</string>
+    <string name="music_setting_formants_sub">Keep singing voices sounding natural when changing pitch</string>
+    <string name="music_setting_per_track">Per-song saved effects</string>
+    <string name="music_setting_per_track_sub">Remember custom speed, pitch, reverb &amp; EQ for each song</string>
+    <string name="music_setting_slider_thickness">Slider thickness</string>
+    <string name="music_setting_slider_thickness_sub">Adjust the thickness of tempo and pitch sliders</string>
+    <string name="music_setting_seek_step">Slider seek step</string>
+    <string name="music_setting_seek_step_sub">Jump length for quick seek controls</string>
+    <string name="music_setting_pitch_step">Pitch step size</string>
+    <string name="music_setting_pitch_step_sub">Amount changed per tap on pitch buttons</string>
+    <string name="music_setting_auto_detect">Auto-detect new songs</string>
+    <string name="music_setting_auto_detect_sub">Automatically pick up newly added songs without heavy scans</string>
+    <string name="music_setting_music_only">Music files only</string>
+    <string name="music_setting_music_only_sub">Skip voice notes, ringtones, and call recordings</string>
+    <string name="music_setting_min_duration">Minimum song length</string>
+    <string name="music_setting_min_duration_sub">Hide audio clips shorter than this duration</string>
+    <string name="music_settings_footer_tip">The full music player always opens on artwork first. When Music Speed Changer is turned on, tap Speed &amp; FX at the bottom of the player to adjust tempo, pitch, and reverb.</string>
+
+    <!-- Music Dialogs -->
+    <string name="dialog_sleep_timer_title">Sleep Timer</string>
+    <string name="dialog_sleep_end_track_desc">Playback stops when this song finishes</string>
+    <string name="dialog_sleep_remaining_desc">Playback stops automatically in %1$s</string>
+    <string name="dialog_sleep_default_desc">Automatically pause playback after a duration</string>
+    <string name="dialog_sleep_off">Off</string>
+    <string name="dialog_sleep_minutes">%1$d min</string>
+    <string name="dialog_sleep_end_of_track">End of Track</string>
+    <string name="dialog_hidden_songs_title">Hidden Songs</string>
+    <string name="dialog_hidden_restore_all">Restore All</string>
+    <string name="dialog_hidden_empty">No songs are currently hidden. Use "Hide song" in any song\'s 3-dot menu to hide tracks you don\'t want in your library.</string>
+    <string name="dialog_hidden_restore">Restore</string>
+    <string name="dialog_close">Close</string>
+    <string name="dialog_add_to_playlist">Add to Playlist</string>
+    <string name="dialog_create_new_playlist">Create New Playlist</string>
+    <string name="dialog_create_new_playlist_sub">Start a new playlist with this song</string>
+    <string name="dialog_your_playlists">YOUR PLAYLISTS</string>
+    <string name="dialog_no_playlists">No playlists yet. Tap above to create one.</string>
+    <string name="dialog_song_count_one">1 song</string>
+    <string name="dialog_song_count_many">%1$d songs</string>
+    <string name="dialog_added_suffix">%1$s • Added</string>
+    <string name="dialog_in_playlist">In playlist</string>
+    <string name="dialog_done">Done</string>
+    <string name="dialog_playlist_name_label">Playlist name</string>
+    <string name="dialog_playlist_name_hint">Enter playlist name</string>
+    <string name="dialog_back">Back</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_create">Create</string>
+    <string name="dialog_apply">Apply</string>
+    <string name="dialog_set_tempo_title" formatted="false">Set Tempo (%)</string>
+    <string name="dialog_set_pitch_title">Set Pitch (Semitones)</string>
+    <string name="dialog_set_tempo_desc" formatted="false">Enter exact playback speed between 25% and 300%</string>
+    <string name="dialog_set_pitch_desc">Enter exact semitones from -12.00 to +12.00</string>
+    <string name="dialog_tempo_label" formatted="false">Tempo (%)</string>
+    <string name="dialog_pitch_label">Pitch (st)</string>
+    <string name="dialog_error_valid_number">Enter a valid number</string>
+    <string name="dialog_error_tempo_range" formatted="false">Range: 25 to 300%</string>
+    <string name="dialog_error_pitch_range">Range: -12.00 to +12.00 st</string>
+    <string name="dialog_reset_tempo" formatted="false">Reset 100%</string>
+    <string name="dialog_reset_pitch">Reset 0.00</string>
 </resources>

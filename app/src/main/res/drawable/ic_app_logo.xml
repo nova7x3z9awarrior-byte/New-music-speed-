@@ -5,33 +5,17 @@
     android:viewportWidth="1000"
     android:viewportHeight="1000">
 
-    <!-- Rounded Square Clip Boundary (0 to 1000 with corner radius ~165) -->
+    <!-- Full Square Clip Mask -->
     <group>
         <clip-path
-            android:pathData="M165,0
-                L835,0
-                C926,0 1000,74 1000,165
-                L1000,835
-                C1000,926 926,1000 835,1000
-                L165,1000
-                C74,1000 0,926 0,835
-                L0,165
-                C0,74 74,0 165,0 Z" />
+            android:pathData="M0,0 L1000,0 L1000,1000 L0,1000 Z" />
 
-        <!-- Full White Rounded Square Base -->
+        <!-- Full Black Square Background -->
         <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M165,0
-                L835,0
-                C926,0 1000,74 1000,165
-                L1000,835
-                C1000,926 926,1000 835,1000
-                L165,1000
-                C74,1000 0,926 0,835
-                L0,165
-                C0,74 74,0 165,0 Z" />
+            android:fillColor="#FF000000"
+            android:pathData="M0,0 L1000,0 L1000,1000 L0,1000 Z" />
 
-        <!-- Red Wave (Extended slightly past edges so clipping stays crisp) -->
+        <!-- Red Wave (Edge-to-edge) -->
         <path
             android:fillColor="#FFF51F3A"
             android:pathData="M-20,445
@@ -43,35 +27,35 @@
                 L-20,1020
                 Z" />
 
-        <!-- Three Black Curved Lines -->
+        <!-- Three White Curved Lines -->
         <path
-            android:fillColor="#FF000000"
-            android:pathData="M285,525
-                C365,565 470,590 570,590
-                C625,590 675,580 705,565
-                C730,555 748,575 738,597
-                C725,623 650,645 565,645
-                C455,645 355,620 270,580
-                C242,566 255,512 285,525 Z" />
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M285,560
+                C365,600 470,625 570,625
+                C625,625 675,615 705,600
+                C730,590 748,610 738,632
+                C725,658 650,680 565,680
+                C455,680 355,655 270,615
+                C242,601 255,547 285,560 Z" />
 
         <path
-            android:fillColor="#FF000000"
-            android:pathData="M225,640
-                C325,690 445,715 565,715
-                C635,715 700,702 745,682
-                C775,669 795,692 780,717
-                C760,750 665,775 560,775
-                C425,775 300,745 205,695
-                C172,677 190,623 225,640 Z" />
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M225,675
+                C325,725 445,750 565,750
+                C635,750 700,737 745,717
+                C775,704 795,727 780,752
+                C760,785 665,810 560,810
+                C425,810 300,780 205,730
+                C172,712 190,658 225,675 Z" />
 
         <path
-            android:fillColor="#FF000000"
-            android:pathData="M165,755
-                C285,810 425,835 575,835
-                C665,835 740,820 790,798
-                C820,785 840,810 825,835
-                C800,872 685,895 570,895
-                C410,895 265,865 150,810
-                C115,793 128,738 165,755 Z" />
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M165,790
+                C285,845 425,870 575,870
+                C665,870 740,855 790,833
+                C820,820 840,845 825,870
+                C800,907 685,930 570,930
+                C410,930 265,900 150,845
+                C115,828 128,773 165,790 Z" />
     </group>
 </vector>
